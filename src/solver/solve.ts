@@ -6,6 +6,7 @@ import { STATUS_TRAITS } from '../data/status';
 import { initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, soleTarget, canNp, canSkill, isHarmful, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit } from '../engine/state';
 import { fireNp } from '../engine/np';
 import { damageBound, type BoundCtx } from './bound';
+import type { UpgradeHints } from './upgrades';
 
 /*
  * Depth-first 3T solver: turn t clears wave t with NPs.
@@ -120,6 +121,8 @@ export interface SolveResult {
   solutions: Solution[]; best: Partial | null; exhausted: boolean; stats: SolveStats;
   /** Only when there is no solution, filled by findClosest (solve itself leaves it null): see NearMiss. */
   closest: NearMiss | null;
+  /** Only when there is no solution, filled by the worker (findUpgrades). */
+  upgrades?: UpgradeHints;
 }
 
 const MAX_NP_PER_TURN = 3;

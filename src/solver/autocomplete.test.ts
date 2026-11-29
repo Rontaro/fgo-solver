@@ -3,7 +3,7 @@ import type { CompactServant, Effect } from '../data/types';
 import type { Quest, TeamMember } from '../engine/state';
 import { altria, castoria, kaleidoscope, mcCombat, constants, member } from '../engine/test-helpers';
 import type { RawQuest } from '../engine/quest';
-import { solve } from './solve';
+import { solve, type Solution } from './solve';
 import { autocomplete, candidateScore, equippedMember, type AutocompleteRequest, type CeFill, type Slot } from './autocomplete';
 import { handleMessage, type OutMsg, type SolvePayload, type AutocompletePayload } from './worker-handler';
 
@@ -182,5 +182,21 @@ describe('worker handleMessage', () => {
     const out = await run({ kind: 'team', team: [alt], rawQuest, maxMs: 100, ...common });
     expect(out).toHaveLength(1);
     expect(out[0].type === 'error' && out[0].reasons).toEqual(['wave 1: call deck']);
+  });
+});
+
+describe('autocomplete cache (earlier runs)', () => {
+  it('a cached team is not solved again, its solutions are reported, new complete solves are added', async () => {
+    const first = spy();
+    const cache = new Map<string, readonly Solution[]>();
+    const r1 = await autocomplete(req(twoFree, { cache }), { solve: first.solve, yieldNow });
+    expect(cache.size).toBe(r1.triedTeams);
+    const second = spy();
+    const seen: unknown[] = [];
+    const r2 = await autocomplete(req(twoFree, { cache, opts: { maxMs: 10_000, maxPerTeam: 1000, onSolution: (s) => seen.push(s) } }), { solve: second.solve, yieldNow });
+    expect(second.teams.length).toBe(0);
+    expect(r2.triedTeams).toBe(r1.triedTeams);
+    expect(r2.results.map((x) => x.solutions)).toEqual(r1.results.map((x) => x.solutions));
+    expect(seen.length).toBe(r1.results.reduce((a, x) => a + x.solutions.length, 0));
   });
 });

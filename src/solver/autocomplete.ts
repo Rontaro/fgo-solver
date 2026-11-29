@@ -85,7 +85,17 @@ export interface AutocompleteRequest {
   maxCandidates?: number;
   /** Event CEs for the auto-picked members (absent: they stay without a CE). */
   ceFill?: CeFill;
+  /**
+   * Complete (exhausted) solves of earlier runs on the same quest and MC, by
+   * teamKey: a team found here is not solved again. New complete solves are
+   * added to it.
+   */
+  cache?: Map<string, readonly Solution[]>;
 }
+
+/** A team's identity for SolveCache: every member's key and stats, in slot order. */
+export const teamKey = (team: readonly TeamMember[]) => team.map((m) =>
+  [m.key, m.svt.id, m.lv, m.npLv, m.skillLv.join('/'), m.append2Lv, m.fou, m.ce?.id ?? '-', m.ceLv, m.ceMlb ? 1 : 0].join(':')).join('|');
 
 export interface AutocompleteResult {
   results: { team: TeamMember[]; solutions: Solution[] }[];
@@ -202,8 +212,10 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
   const results: AutocompleteResult['results'] = [];
   let triedTeams = 0;
   let allExhausted = true;
+  // A cache hit takes no time: yield only after a real solve (a timer per hit would cost more than the hit saves).
+  let solved = false;
   for (let c = 0; c < combos.length; c++) {
-    if (c > 0) await yieldNow();
+    if (solved) { await yieldNow(); solved = false; }
     const remaining = opts.maxMs - (now() - t0);
     if (opts.cancel?.cancelled || remaining <= 0) return { results, triedTeams, exhausted: false };
 
@@ -222,6 +234,15 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
       if (m) team.push(m);
     }
 
+    const key = req.cache && teamKey(team);
+    const hit = key !== undefined ? req.cache!.get(key) : undefined;
+    if (hit) {
+      for (const s of hit) opts.onSolution?.(s, team);
+      triedTeams++;
+      results.push({ team, solutions: [...hit] });
+      continue;
+    }
+    solved = true;
     const r: SolveResult = solve(team, req.mc, req.mcLv, req.quest, req.constants, {
       maxMs: Math.min(opts.maxPerTeam, remaining),
       cancel: opts.cancel,
@@ -229,6 +250,7 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
     });
     triedTeams++;
     if (!r.exhausted) allExhausted = false;
+    else if (key !== undefined) req.cache!.set(key, r.solutions);
     results.push({ team, solutions: r.solutions });
   }
   return { results, triedTeams, exhausted: allExhausted };

@@ -8,6 +8,7 @@ import type { OwnedCE, OwnedServant } from '../roster/types';
 import { compareSolutions, type NearMiss, type Partial, type Solution, type SolveStats } from '../solver/solve';
 import { equippedMember, type CeFill, type Slot } from '../solver/autocomplete';
 import type { InMsg, OutMsg, Progress } from '../solver/worker-handler';
+import type { UpgradeHints } from '../solver/upgrades';
 import { defaultMc, describeTurns, formatTurns, ownedToMember, slotEnemyNames, supportMember, SUPPORT_POOL_CAP, type CeChoice } from './members';
 import { QuestPicker, type PickedQuest, type QuestPreset } from './QuestPicker';
 import { eventCeFill, eventCesFor } from './eventCes';
@@ -24,6 +25,8 @@ import { useT } from '../i18n';
 
 const store = new IdbRosterStore();
 const MC_LV = 10;
+/** Team solves kept between autocomplete runs (see solveCache). */
+const SOLVE_CACHE_CAP = 20_000;
 const MAX_SHOWN = 50;
 // Off unless VITE_ENABLE_FGA=true (set in .env.local for personal use; the public build never has it).
 const FGA = import.meta.env.VITE_ENABLE_FGA === 'true';
@@ -50,6 +53,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const [stats, setStats] = useState<Progress | SolveStats | null>(null);
   const [best, setBest] = useState<Partial | null | undefined>(undefined);
   const [closest, setClosest] = useState<NearMiss | null>(null);
+  const [upgrades, setUpgrades] = useState<UpgradeHints | null>(null);
   const [exhausted, setExhausted] = useState<boolean | null>(null);
   const [stoppedByUser, setStoppedByUser] = useState(false);
   const [error, setError] = useState<{ message: string; reasons?: readonly string[] } | null>(null);
@@ -57,6 +61,8 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const [showText, setShowText] = useState(false);
   const [byBonus, setByBonus] = useState(false);
   const worker = useRef<Worker | null>(null);
+  /** Complete autocomplete solves of this session, by scope (data, quest, MC) then teamKey. */
+  const solveCache = useRef<{ scope: string; entries: Map<string, Solution[]> }>({ scope: '', entries: new Map() });
   const jobId = useRef(0);
   const members = useRef(new Map<string, TeamMember>());
   // The event CEs the last autocomplete run equipped (keys "<base>@<tag>", see equippedMember).
@@ -161,10 +167,14 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
       // Event node: auto-picked members wear the event CEs (owned copies; the support the best one MLB).
       const rosterCes = slots.flatMap((s) => ((s.kind === 'roster' || s.kind === 'list') && s.ceNo !== null ? [s.ceNo] : []));
       ceFill = eventCes.length ? eventCeFill(eventCes, ownedCes, rosterCes, quest.eventId) : undefined;
+      // Same data, quest, MC and support stats: reuse the complete solves of earlier runs.
+      const scope = JSON.stringify([dataVersionOf(data), quest.id, quest.phase, quest.eventId, mc.id, MC_LV, getSettings().support]);
+      if (solveCache.current.scope !== scope) solveCache.current = { scope, entries: new Map() };
       msg = { type: 'solve', id, payload: { ...common, kind: 'autocomplete', slots: acSlots, roster, supportPool, ceFill,
+        cache: [...solveCache.current.entries],
         maxPerTeam: Math.max(1000, Math.min(5000, common.maxMs / 10)) } };
     } else {
-      msg = { type: 'solve', id, payload: { ...common, kind: 'team', team } };
+      msg = { type: 'solve', id, payload: { ...common, kind: 'team', team, ownKeys: team.filter((m) => m.key.startsWith('r')).map((m) => m.key) } };
     }
     members.current = map;
     ceFillRef.current = ceFill;
@@ -172,7 +182,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     setRun({ kind: isAuto ? 'autocomplete' : 'team', front: k.slice(0, 3), back: k.slice(3), mc, quest: quest.label,
       q: { id: quest.id, phase: quest.phase, label: quest.label, eventId: quest.eventId }, slotNames: slotEnemyNames(quest.raw) });
     setSavedKeys(new Set());
-    setFound([]); setStats(null); setBest(undefined); setClosest(null); setExhausted(null); setStoppedByUser(false); setError(null); setRunning(true);
+    setFound([]); setStats(null); setBest(undefined); setClosest(null); setUpgrades(null); setExhausted(null); setStoppedByUser(false); setError(null); setRunning(true);
 
     w.onmessage = (e: MessageEvent<OutMsg>) => {
       const m = e.data;
@@ -180,8 +190,14 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
       if (m.type === 'solution') setFound((f) => [...f, { solution: m.solution, team: m.team }]);
       else if (m.type === 'progress') setStats(m.stats);
       else if (m.type === 'done') {
-        if ('best' in m.result) { setBest(m.result.best); setClosest(m.result.closest ?? null); setStats(m.result.stats); }
+        if ('best' in m.result) { setBest(m.result.best); setClosest(m.result.closest ?? null); setUpgrades(m.result.upgrades ?? null); setStats(m.result.stats); }
         else setStats((s) => ({ triedTeams: (m.result as { triedTeams: number }).triedTeams, solutions: s && 'solutions' in s ? s.solutions : 0, ms: s?.ms ?? 0 }));
+        if (m.cache) {
+          const entries = solveCache.current.entries;
+          for (const [k, v] of m.cache) entries.set(k, v);
+          // Bounded: drop the oldest entries past the cap.
+          for (const k of entries.keys()) { if (entries.size <= SOLVE_CACHE_CAP) break; entries.delete(k); }
+        }
         setExhausted(m.result.exhausted); setRunning(false); w.terminate();
       } else if (m.type === 'error') { setError({ message: m.message, reasons: m.reasons }); setRunning(false); w.terminate(); }
     };
@@ -289,6 +305,25 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-gold-500/30 bg-night-950/60 p-3 text-sm">
             <span className="text-gold-300">{t.eventCeHint}</span>
             {unusedEventCes.slice(0, 8).map((c) => <FaceIcon key={c.collectionNo} face={c.face} name={c.name} size={32} />)}
+          </div>
+        )}
+        {!running && run && found.length === 0 && !error && upgrades && (upgrades.hints.length > 0 || upgrades.member || upgrades.several || upgrades.hopeless) && (
+          <div className="space-y-2 rounded-lg border border-gold-500/30 bg-night-950/60 p-4 text-sm">
+            <p className="font-semibold text-gold-200">{t.upgradesTitle}</p>
+            {upgrades.hints.length > 0 && (
+              <ul className="space-y-1">
+                {upgrades.hints.map((u, i) => (
+                  <li key={i} className="flex items-center gap-2">
+                    <FaceIcon face={unit(u.key)?.svt.face} name={name(u.key)} size={28} />
+                    <span>{name(u.key)}: {t.upgrade[u.kind](u.npLv ?? 0)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {upgrades.member && <p>{t.upgradeMember(name(upgrades.member))}</p>}
+            {upgrades.several && <p>{t.upgradeSeveral}</p>}
+            {upgrades.hopeless && <p className="text-night-300">{t.upgradeHopeless}</p>}
+            <p className="text-xs text-night-400">{t.upgradesNote}</p>
           </div>
         )}
         {!running && run && found.length === 0 && !error && closest && (
