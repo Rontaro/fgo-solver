@@ -19,9 +19,16 @@ const EVENT_SAMPLE = arg('--events', 100);
 const TOP = arg('--top', 25);
 const VERBOSE = process.argv.includes('--verbose');
 
+const MIN_GAP_MS = 100;
+let lastFetch = 0;
+
 async function quest(id, phase) {
   const file = `${CACHE_DIR}/NA-${id}-${phase}.json`;
   try { return JSON.parse(await readFile(file, 'utf8')); } catch { /* not cached */ }
+  // Atlas asks to keep quest requests at about 10 per second.
+  const wait = lastFetch + MIN_GAP_MS - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastFetch = Date.now();
   const res = await fetch(`${BASE}/nice/NA/quest/${id}/${phase}`, { headers: HEADERS });
   if (res.status !== 200) throw new Error(`GET quest ${id}/${phase} -> HTTP ${res.status}`);
   const q = await res.json();
