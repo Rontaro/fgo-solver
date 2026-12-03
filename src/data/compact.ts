@@ -42,10 +42,13 @@ const BUFF_KIND: Record<string, EffectKind> = {
   upCommandatk: 'cardUp',
   // Flat extra damage per hit-sequence, added after flooring (engine dmgPlus).
   addDamage: 'dmgPlus',
+  // Stars at each turn end (read only by star-cost options, Skill.starOption).
+  regainStar: 'regainStar',
 };
 // Functions we model. Only on allies.
 const FUNC_KIND: Record<string, EffectKind> = {
   gainNp: 'gainNp', shortenSkill: 'shortenSkill', replaceMember: 'orderChange',
+  gainStar: 'gainStar',
 };
 
 // On allies: survival, stars, crits, defence, taunt, debuff resist, face cards.
@@ -55,7 +58,7 @@ const FUNC_KIND: Record<string, EffectKind> = {
 const IGNORED_BUFFS_ALLY = new Set([
   'invincible', 'specialInvincible', 'avoidance', 'upDefence', 'upDefencecommandall',
   'upCriticaldamage', 'upCriticalpoint', 'upCriticalrate', 'upStarweight', 'upDropstar',
-  'upTolerance', 'upToleranceSubstate', 'regainNp', 'regainHp', 'regainStar', 'guts', 'gutsRatio',
+  'upTolerance', 'upToleranceSubstate', 'regainNp', 'regainHp', 'guts', 'gutsRatio',
   'upHate', 'avoidState', 'upGrantstate', 'upGivegainHp', 'upGainHp', 'addMaxhp', 'upDamagedropnp',
   'upResistInstantdeath', 'upNonresistInstantdeath',
   // Turns face cards into another type (Altria's Dragon's Core): face cards are
@@ -122,10 +125,11 @@ const IGNORED_BUFFS_ENEMY = new Set([
   'upAtk', 'downCriticaldamage',
 ]);
 const IGNORED_FUNCS_ALLY = new Set([
-  'gainStar', 'gainHp', 'gainHpPer', 'none',
+  'gainHp', 'gainHpPer', 'none',
   // Self HP loss that cannot kill (HP stops at 1): survival only.
   'lossHpSafe',
-  // Stars lost, popup text, face-card reshuffle: no effect on NPs.
+  // Stars lost (outside a star-cost option, see starOptionOf), popup text,
+  // face-card reshuffle: no effect on NPs.
   'lossStar', 'displayBuffstring', 'cardReset',
   // NP gain scaled by a buff count: helpful only, not modelled yet.
   'gainNpBuffIndividualSum',
@@ -564,6 +568,9 @@ const DEFER_KINDS = new Set<EffectKind>(['atkUp', 'cardUp', 'npDmgUp', 'powerUp'
  * holder itself and converts to a DEFER_KIND under no condition (or is
  * ignored). Returns the effects, or a reason string.
  */
+// Star effects run by a trigger (deferred or on entry) are not modelled: ignored, as before stars were.
+const notStar = (e: Effect) => e.kind !== 'gainStar' && e.kind !== 'regainStar';
+
 function deferredOf(f: any, at: Deferred['at'], opts: ConvOpts): Effect[] | string {
   const target = TARGET[f.funcTargetType];
   if (!target || target === 'orderChange') return 'target';
@@ -597,7 +604,7 @@ function deferredOf(f: any, at: Deferred['at'], opts: ConvOpts): Effect[] | stri
     const lvSvals = svals.map((v) => g.svals?.[(v.Value2 ?? 1) - 1] ?? g.svals?.[0]);
     if (lvSvals.some((v) => !v)) return 'noLevel';
     const inner: string[] = [];
-    const es = convertFunctions([{ ...g, svals: lvSvals }], inner, { triggers: opts.triggers, allowLoss: true, drops: opts.drops });
+    const es = convertFunctions([{ ...g, svals: lvSvals }], inner, { triggers: opts.triggers, allowLoss: true, drops: opts.drops }).filter(notStar);
     if (inner.length) return inner[0];
     for (const e of es) {
       if (e.target !== 'self' || !DEFER_KINDS.has(e.kind)) return 'inner:' + e.kind + '@' + e.target;
@@ -629,7 +636,7 @@ function entryOf(f: any, opts: ConvOpts): Effect[] | string {
   const fns = (skill.functions ?? []).map((g: any) => ({ ...g, svals: [g.svals?.[(v0.Value2 ?? 1) - 1] ?? g.svals?.[0]] }));
   if (fns.some((g: any) => !g.svals[0])) return 'noLevel';
   const inner: string[] = [];
-  const es = convertFunctions(fns, inner, { triggers: opts.triggers, drops: opts.drops, start: true, selfTraits: opts.selfTraits });
+  const es = convertFunctions(fns, inner, { triggers: opts.triggers, drops: opts.drops, start: true, selfTraits: opts.selfTraits }).filter(notStar);
   if (inner.length) return inner[0];
   if (es.some((e) => e.entry || e.onField || e.deferred)) return 'nested';
   return es.map((e) => ({ ...e, lv: svals.map(() => e.lv[0]), entry: true as const }));
@@ -872,6 +879,34 @@ export interface PartDrops { part: string; drops: string[]; }
 
 const uniq = (xs: string[]) => [...new Set(xs)];
 
+/**
+ * A skill's "expend C. Stars" option (Kukulcan): the script offers two
+ * buttons on every level, the first with no condition, the second needing
+ * STAR_HIGHER N; the functions of option 1 (every sval ActSelectIndex 1) lose
+ * N stars (lossStar) and run the rest. Those are converted like plain ones
+ * (ActSelectIndex stripped); an option with anything unsupported, or any
+ * other shape (Prelati, Flora: options without a star cost), gives null and
+ * stays dropped (optionOnly), as does one that would be last-turn only.
+ */
+function starOptionOf(s: any, base: ConvOpts): Skill['starOption'] | null {
+  const info: any[] = s.script?.SelectAddInfo ?? [];
+  if (!info.length) return null;
+  let cost = 0;
+  for (const lv of info) {
+    const btn: any[] = lv?.btn ?? [];
+    const c0: any[] = btn[0]?.conds ?? [], c1: any[] = btn[1]?.conds ?? [];
+    if (btn.length !== 2 || !c0.every((c) => c.cond === 'NONE') || c1.length !== 1 || c1[0].cond !== 'STAR_HIGHER') return null;
+    cost = Math.max(cost, c1[0].value);
+  }
+  const opt = (s.functions as any[]).filter((f) => f.funcTargetTeam !== 'enemy' && f.svals?.length > 0 && f.svals.every((v: any) => v.ActSelectIndex === 1));
+  if (opt.some((f) => f.funcType === 'lossStar' && f.svals.some((v: any) => v.Value > cost))) return null;
+  const strip = (f: any) => ({ ...f, svals: f.svals.map(({ ActSelectIndex: _i, ...v }: any) => v) });
+  const unsupported: string[] = [], restrict: string[] = [];
+  const effects = convertFunctions(opt.filter((f) => f.funcType !== 'lossStar').map(strip), unsupported, { ...base, restrict });
+  // Kept with no effects too (Kukulcan S2: evade only): the choice still shows in game (FGA export).
+  return unsupported.length || restrict.length ? null : { cost, effects };
+}
+
 function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
   // Same num appears once per upgrade (rank-up/interlude): highest priority wins.
   const byNum = new Map<number, any>();
@@ -880,11 +915,13 @@ function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
     // Per skill: what it cannot model makes only this skill unavailable.
     const unsupported: string[] = [], restrict: string[] = [], drops: string[] = [];
     const effects = convertFunctions(s.functions, unsupported, { ...base, restrict, drops });
+    const starOption = starOptionOf(s, base);
     if (drops.length) report?.push({ part: 's' + s.num, drops: uniq(drops) });
     return {
       num: s.num, cooldown: s.coolDown, effects,
       ...(unsupported.length && { unsupported: uniq(unsupported) }),
       ...(restrict.length && { lastTurnOnly: uniq(restrict) }),
+      ...(starOption && { starOption }),
     };
   });
 }
@@ -1173,7 +1210,9 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     const cOpts: ConvOpts = { selfTraits: cTraits, triggers, hpMin: cross.hpBase, svtId: cross.id };
     const cUns: string[] = [];
     const cPassives = passivesOf(cross, cOpts, cUns, [], new Set());
-    if (cUns.length || JSON.stringify(cPassives) !== JSON.stringify(passives)) unsupported.push('func:transformServant:passives');
+    // Star effects aside: they only feed star options, and the base form's stay.
+    const noStars = (es: Effect[]) => JSON.stringify(es.filter(notStar));
+    if (cUns.length || noStars(cPassives) !== noStars(passives)) unsupported.push('func:transformServant:passives');
     else {
       forms = {
         low: high,

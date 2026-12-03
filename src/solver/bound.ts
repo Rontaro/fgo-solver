@@ -1,7 +1,7 @@
 import type { CompactMC, Constants, Effect, NoblePhantasm } from '../data/types';
 import { inForm } from '../data/forms';
 import { STATUS_TRAITS } from '../data/status';
-import { affKey, affinity, effectActive, isEnemyDebuff, layoutOf, usableServant, type BattleState, type Buff, type Enemy, type Quest, type Unit } from '../engine/state';
+import { affKey, affinity, effectActive, isEnemyDebuff, layoutOf, skillEffects, usableServant, type BattleState, type Buff, type Enemy, type Quest, type Unit } from '../engine/state';
 import { npDamage } from '../engine/damage';
 import { specificRate } from '../engine/np';
 
@@ -77,7 +77,7 @@ function bestTriangle(u: Unit, en: Enemy, base: number, pool: readonly Unit[]): 
     if (v !== undefined && v > t) t = v;
   };
   for (const b of [...u.buffs, ...(u.dormant ?? [])]) look(b.classRel);
-  for (const cu of pool) for (const e of [...cu.svt.skills.flatMap((k) => k.effects), ...(cu.svt.np?.extra ?? [])]) look(e.classRel);
+  for (const cu of pool) for (const e of [...cu.svt.skills.flatMap(skillEffects), ...(cu.svt.np?.extra ?? [])]) look(e.classRel);
   return t;
 }
 
@@ -86,7 +86,7 @@ export function damageBound(s: BattleState, c: BoundCtx): BoundFail | null {
   const { quest } = c;
   const T = s.wave;
   const front = s.front.filter((u): u is Unit => u !== null);
-  const mayDie = front.some((u) => [...u.svt.skills.flatMap((k) => k.effects), ...(u.svt.np?.extra ?? [])].some((e) => e.kind === 'selfDeath' || e.kind === 'allyDeath'));
+  const mayDie = front.some((u) => [...u.svt.skills.flatMap(skillEffects), ...(u.svt.np?.extra ?? [])].some((e) => e.kind === 'selfDeath' || e.kind === 'allyDeath'));
   for (let W = T; W < quest.waves.length; W++) {
     // One order change per battle: at most one back unit ever joins.
     const swapOpen = !s.swapped && s.back.length > 0 &&
@@ -153,7 +153,8 @@ export function damageBound(s: BattleState, c: BoundCtx): BoundFail | null {
           const lv = cu.skillLv[i] - 1;
           const n = usesUntil(T, W, cu.cd[i], sk.cooldown[lv], c.hasShorten);
           if (n === 0) return;
-          for (const e of sk.effects) {
+          // Its star option counts as always picked (optimistic).
+          for (const e of skillEffects(sk)) {
             const v = e.lv[lv]?.value ?? 0;
             if (v > 0 && reaches(e.target, cu.key, u) && effectActive(e, s.cond)) put(e, v * n);
             else if (v > 0 && effectActive(e, s.cond)) putDebuff(e, v * n);

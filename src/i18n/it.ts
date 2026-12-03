@@ -235,6 +235,8 @@ export const it: Messages = {
     targetTitle: (slot) => `Bersaglio del turno (posizione ${slot} in campo)`,
     on: (name) => ` su ${name}`,
     skill: (name, num) => `${name} skill ${num}`,
+    starOpt: ', spendendo stelle',
+    starOptShort: '★',
     mc: (name, num) => `${name} (skill MC ${num})`,
     orderChange: 'Order change',
     margins: 'Margini per wave',

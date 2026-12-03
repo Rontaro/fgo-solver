@@ -1,5 +1,5 @@
 import { formOf, inForm } from '../data/forms';
-import type { CompactServant, CompactCE, CompactMC, Constants, Effect, EffectKind, LevelVal, Card } from '../data/types';
+import type { CompactServant, CompactCE, CompactMC, Constants, Effect, EffectKind, LevelVal, Card, Skill } from '../data/types';
 
 /*
  * Immutability convention: every exported function returns a new state and
@@ -8,7 +8,7 @@ import type { CompactServant, CompactCE, CompactMC, Constants, Effect, EffectKin
  * table are shared between states, so cloning is cheap for the solver.
  */
 
-export type BuffKind = Extract<EffectKind, 'atkUp' | 'cardUp' | 'npDmgUp' | 'powerUp' | 'npGainUp' | 'ocUp' | 'dmgPlus' | 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff'>;
+export type BuffKind = Extract<EffectKind, 'atkUp' | 'cardUp' | 'npDmgUp' | 'powerUp' | 'npGainUp' | 'ocUp' | 'dmgPlus' | 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar'>;
 export interface Buff {
   readonly kind: BuffKind; readonly value: number; readonly turns: number; readonly count: number;
   readonly cards?: readonly Card[]; readonly opTraits?: readonly number[];
@@ -130,7 +130,19 @@ export interface BattleState {
   readonly cond: QuestCond;
   /** Index of the quest's last wave: Skill.lastTurnOnly skills are only usable on it. */
   readonly lastWave: number;
+  /**
+   * Critical stars on hand this turn (spent by Skill.starOption, raised by
+   * skill gainStar), and the ones gathered for the next turn (NP gainStar).
+   * At the end of the turn the hand is played (stars go to the cards) and the
+   * next hand is starsNext plus the regainStar buffs of the front line. Star
+   * drops from hits are not counted (a lower bound). Capped at MAX_STARS.
+   */
+  readonly stars: number;
+  readonly starsNext: number;
 }
+export const MAX_STARS = 99;
+/** A skill's effects plus those of its star option (Skill.starOption): what it can do at best. */
+export const skillEffects = (k: Skill): readonly Effect[] => (k.starOption ? [...k.effects, ...k.starOption.effects] : k.effects);
 export interface QuestCond { readonly fieldTraits: readonly number[]; readonly eventId: number; }
 export interface TeamMember {
   svt: CompactServant; lv: number; npLv: number; skillLv: [number, number, number]; append2Lv: number;
@@ -295,11 +307,11 @@ export const isHarmful = (e: Effect): boolean =>
   // classRel may lower a relation (Semiramis: Assassin vs Caster x1): harmful-capable.
   // transform may be worse (an AoE NP on a single boss): never forced either.
   (e.kind === 'lossNp' && !e.deferred) || e.kind === 'lossHp' || e.kind === 'selfDeath' || e.kind === 'allyDeath' || e.kind === 'classRel' || e.kind === 'transform' || e.kind === 'clearBuffs' || e.kind === 'removeTraitBuffs' || CONTROL.has(e.kind) || e.lv.some((v) => v.value < 0);
-const MOD_FIELD: Record<Exclude<BuffKind, 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff'>, keyof Mods> = {
+const MOD_FIELD: Record<Exclude<BuffKind, 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar'>, keyof Mods> = {
   atkUp: 'atkMod', cardUp: 'cardMod', npDmgUp: 'npDmgMod', powerUp: 'powerMod',
   npGainUp: 'npGainMod', ocUp: 'ocUp', dmgPlus: 'dmgPlus',
 };
-export const isBuffKind = (k: EffectKind): k is BuffKind => k in MOD_FIELD || k === 'buffRate' || k === 'classRel' || k === 'traitBuff' || CONTROL.has(k);
+export const isBuffKind = (k: EffectKind): k is BuffKind => k in MOD_FIELD || k === 'buffRate' || k === 'classRel' || k === 'traitBuff' || k === 'regainStar' || CONTROL.has(k);
 const NO_PENDING: readonly Pending[] = [];
 
 // --- affinity ------------------------------------------------------------
@@ -421,6 +433,8 @@ export function soleTarget(s: Pick<BattleState, 'enemies' | 'field' | 'target' |
 /** Shell an effect writes to: the front line, plus the enemies for our debuffs (replaced, never mutated). */
 export interface EffectDraft {
   front: Front; cond: QuestCond;
+  /** Stars on hand (skills): gainStar adds to it. Absent: gainStar is a no-op here (NPs count theirs apart, npStars). */
+  stars?: number;
   enemies?: readonly Enemy[]; field?: readonly number[]; target?: number; npsFired?: number;
 }
 
@@ -433,6 +447,10 @@ export interface EffectDraft {
  */
 export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: string | null, targetKey?: string, enemyTarget?: number): void {
   if (v.value === 0 || e.kind === 'orderChange' || !effectActive(e, d.cond)) return;
+  if (e.kind === 'gainStar') {
+    if (d.stars !== undefined && !e.deferred) d.stars = Math.min(MAX_STARS, d.stars + v.value);
+    return;
+  }
   if (isEnemyDebuff(e.kind) || e.kind === 'enemyStatus') {
     if ((e.target !== 'enemy' && e.target !== 'enemyAll') || !d.enemies || !d.field) return;
     const es = d.enemies.slice();
@@ -577,7 +595,7 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
     turn: 1, wave: 0,
     front: units.slice(0, 3), back: units.slice(3),
     enemies, ...waveState(lay), mcCd: mc.skills.map(() => 0), swapped: false,
-    aff: affTable(constants, units, enemies), cond, lastWave: quest.waves.length - 1,
+    aff: affTable(constants, units, enemies), cond, lastWave: quest.waves.length - 1, stars: 0, starsNext: 0,
   });
 }
 
@@ -601,7 +619,8 @@ export function syncAuras<S extends { front: readonly (Unit | null)[]; back: rea
   return { ...s, front: s.front.map((u) => (u ? fix(u) : null)), back: s.back.map(fix) };
 }
 
-export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, targetKey?: string): BattleState {
+/** opt: also pick the skill's star-cost option (Skill.starOption), spending its stars first. */
+export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, targetKey?: string, opt?: boolean): BattleState {
   const d = draft(state);
   const ui = frontIndex(d.front, unitKey);
   const u = d.front[ui]!;
@@ -612,7 +631,13 @@ export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, ta
   if (!canSkill(u)) throw new Error(`${unitKey} cannot use skills (seal / stun)`);
   if (skill.lastTurnOnly?.length && state.wave !== state.lastWave) throw new Error(`${unitKey} skill ${num} is usable on the last turn only`);
   const idx = u.skillLv[i] - 1;
+  if (opt) {
+    if (!skill.starOption) throw new Error(`${unitKey} skill ${num} has no star option`);
+    if (d.stars < skill.starOption.cost) throw new Error(`${unitKey} skill ${num}: not enough stars`);
+    d.stars -= skill.starOption.cost;
+  }
   for (const e of skill.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey);
+  if (opt) for (const e of skill.starOption!.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey);
   const after = d.front[ui]!;
   const cd: [number, number, number] = [after.cd[0], after.cd[1], after.cd[2]];
   cd[i] = skill.cooldown[idx];
@@ -692,8 +717,11 @@ export function endTurn(state: BattleState): BattleState {
   // act); the enemy allow-list in quest.ts relies on it. enemies includes the
   // reserve (not entered yet, full HP), so this covers field and reserve.
   if (state.enemies.some((e) => e.hp > 0)) throw new Error('endTurn with living enemies');
+  // Star regeneration of the units on the field this turn (before buffs tick).
+  let stars = state.starsNext;
+  for (const u of state.front) for (const b of u?.buffs ?? []) if (b.kind === 'regainStar') stars += b.value;
   return {
-    ...state,
+    ...state, stars: Math.min(MAX_STARS, stars), starsNext: 0,
     front: state.front.map((u) => (u ? tick(u) : null)),
     mcCd: state.mcCd.some((c) => c > 0) ? state.mcCd.map((c) => Math.max(0, c - 1)) : state.mcCd,
     turn: state.turn + 1, target: -1, npsFired: 0,
@@ -738,7 +766,7 @@ export function mods(unit: Unit, enemy: Enemy, card: Card): Mods {
   const m: Mods = { atkMod: 0, cardMod: 0, npDmgMod: 0, powerMod: 0, npGainMod: 0, ocUp: 0, dmgPlus: 0 };
   const rates = unit.buffs.filter((b) => b.kind === 'buffRate');
   for (const b of unit.buffs) {
-    if (b.kind === 'buffRate' || b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun' || b.kind === 'classRel' || b.kind === 'traitBuff' || !buffApplies(b, enemy, card)) continue;
+    if (b.kind === 'buffRate' || b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun' || b.kind === 'classRel' || b.kind === 'traitBuff' || b.kind === 'regainStar' || !buffApplies(b, enemy, card)) continue;
     m[MOD_FIELD[b.kind]] += rates.length ? rated(b, rates) : b.value;
   }
   return m;

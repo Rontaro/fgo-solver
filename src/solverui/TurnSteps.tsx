@@ -43,10 +43,10 @@ function Item({ it, unit, enemy }: { it: TurnItem; unit: Lookup; enemy: (slot: n
   }
   if (it.kind === 'skill') {
     const target = unit(it.target);
-    const label = t.skill(unit(it.unit)?.svt.name ?? '?', it.num) + (it.target ? t.on(target?.svt.name ?? '?') : '');
+    const label = t.skill(unit(it.unit)?.svt.name ?? '?', it.num) + (it.opt ? t.starOpt : '') + (it.target ? t.on(target?.svt.name ?? '?') : '');
     return (
       <span className="flex items-center gap-1" title={label}>
-        <Unit m={unit(it.unit)} label={`S${it.num}`} />
+        <Unit m={unit(it.unit)} label={`S${it.num}${it.opt ? t.starOptShort : ''}`} />
         {it.target && <><Arrow /><Unit m={target} size={28} /></>}
       </span>
     );

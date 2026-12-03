@@ -57,7 +57,12 @@ export type EffectKind =
   // Debuffs on enemies (target enemy / enemyAll), see Enemy.debuffs in the
   // engine: DEF down (Atlas downDefence) and card resistance down
   // (downDefencecommandall, Effect.cards = the attacking cards it applies to).
-  | 'defDown' | 'cardResDown';
+  | 'defDown' | 'cardResDown'
+  // Critical stars (BattleState.stars), only read by star-cost skill options
+  // (Skill.starOption): gainStar adds `value` stars now (skills) or for the
+  // next turn (NPs); regainStar is a buff giving `value` stars at the end of
+  // each turn its holder is on the front line.
+  | 'gainStar' | 'regainStar';
 
 // value 0 = "not guaranteed at this level" (chance-based or a failed dependent
 // follow-up): the effect does nothing there. The solver must treat orderChange
@@ -170,6 +175,15 @@ export interface Skill {
    * runs when the battle is won that turn. The strings are the reasons. Omitted when empty.
    */
   lastTurnOnly?: string[];
+  /**
+   * The skill's "expend C. Stars" option (Atlas script SelectAddInfo: option 0
+   * "do not expend", option 1 needing STAR_HIGHER `cost` and running lossStar
+   * `cost`, e.g. Kukulcan): `effects` run after the skill's own ones when the
+   * player picks it, which needs at least `cost` stars (`effects` may be
+   * empty: nothing we model, but the choice still shows in game). Omitted when
+   * the skill has no such option.
+   */
+  starOption?: { cost: number; effects: Effect[] };
 }
 
 export interface NoblePhantasm {

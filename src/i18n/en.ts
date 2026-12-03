@@ -236,6 +236,8 @@ export const en = {
     targetTitle: (slot: number) => `Turn target (field position ${slot})`,
     on: (name: string) => ` on ${name}`,
     skill: (name: string, num: number) => `${name} skill ${num}`,
+    starOpt: ', expending C. Stars',
+    starOptShort: '★',
     mc: (name: string, num: number) => `${name} (MC skill ${num})`,
     orderChange: 'Order change',
     margins: 'Margins per wave',

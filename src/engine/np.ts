@@ -1,7 +1,7 @@
 import type { Effect, LevelVal, NoblePhantasm } from '../data/types';
 import { npDamage } from './damage';
 import { splitHits, hitsOnEnemy, npRefund } from './npgain';
-import { affKey, applyEffect, canNp, syncAuras, triangleOf, mods, buffApplies, gaugeCap, livingSlots, refillField, chooseTarget, npTarget, debuffSum, consumeDebuffs, type BattleState, type Buff, type EffectDraft, type Enemy } from './state';
+import { MAX_STARS, affKey, effectActive, applyEffect, canNp, syncAuras, triangleOf, mods, buffApplies, gaugeCap, livingSlots, refillField, chooseTarget, npTarget, debuffSum, consumeDebuffs, type BattleState, type Buff, type EffectDraft, type Enemy } from './state';
 
 export interface NpResult { state: BattleState; killedAll: boolean; minMargin: number; }
 
@@ -44,6 +44,13 @@ function applyExtras(d: EffectDraft, extras: readonly Effect[], pre: boolean, oc
     if (!!e.pre !== pre || e.target === 'ptOne') continue;
     applyEffect(d, e, extraVal(e, ocLv, npLv), key, undefined, target);
   }
+}
+
+/** Stars the NP's gainStar extras gather for the next turn (BattleState.starsNext). */
+function npStars(state: BattleState, extras: readonly Effect[], ocLv: number, npLv: number): number {
+  let n = state.starsNext;
+  for (const e of extras) if (e.kind === 'gainStar' && !e.deferred && effectActive(e, state.cond)) n += extraVal(e, ocLv, npLv)?.value ?? 0;
+  return Math.min(MAX_STARS, n);
 }
 
 /**
@@ -152,7 +159,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   const after = post.enemies!;
   // A unit that died (selfDeath) takes its auras with it.
   const died = front.some((x, i) => !x && state.front[i]);
-  const next = refillField({ ...state, front, enemies: after, npsFired: state.npsFired + 1 });
+  const next = refillField({ ...state, front, enemies: after, npsFired: state.npsFired + 1, starsNext: npStars(state, np.extra, ocLv, npLv) });
   return { state: died ? syncAuras(next) : next, killedAll: after.every((e) => e.hp <= 0), minMargin };
 }
 
@@ -172,6 +179,6 @@ function fireEffectsOnly(state: BattleState, front: (BattleState['front'][number
   applyExtras(d, np.extra, true, ocLv, u0.npLv, u0.key, target);
   applyExtras(d, np.extra, false, ocLv, u0.npLv, u0.key, target);
   const died = front.some((x, i) => !x && state.front[i]);
-  const next = refillField({ ...state, front, enemies: d.enemies!, npsFired: state.npsFired + 1 });
+  const next = refillField({ ...state, front, enemies: d.enemies!, npsFired: state.npsFired + 1, starsNext: npStars(state, np.extra, ocLv, u0.npLv) });
   return { state: died ? syncAuras(next) : next, killedAll: false, minMargin: Infinity };
 }

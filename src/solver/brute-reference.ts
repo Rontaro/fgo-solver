@@ -26,7 +26,7 @@ export function bruteMinActions(team: readonly TeamMember[], mc: CompactMC, mcLv
   const plainMcs = mc.skills.flatMap((_, i) => (swapMcs.includes(i) ? [] : [i]));
   const memo = new Map<string, number>();
   const key = (s: BattleState) => JSON.stringify(
-    [s.wave, s.front, s.back, s.enemies.map((e) => e.hp), s.field, s.mcCd, s.swapped],
+    [s.wave, s.front, s.back, s.enemies.map((e) => e.hp), s.field, s.mcCd, s.swapped, s.stars, s.starsNext],
     (k, v) => (k === 'svt' ? undefined : v),
   );
   // One target per turn, chosen before the NPs: every living field slot, then
@@ -51,7 +51,10 @@ export function bruteMinActions(team: readonly TeamMember[], mc: CompactMC, mcLv
         const id = u.key + sk.num;
         if (done.has(id) || u.cd[sk.num - 1] > 0) continue;
         const tg = sk.effects.some((e) => e.target === 'ptOne') ? frontKeys(s) : [undefined];
-        res.push({ id, opts: tg.map((t) => (x: BattleState) => castSkill(x, u.key, sk.num, t)) });
+        const opts = tg.map((t) => (x: BattleState) => castSkill(x, u.key, sk.num, t));
+        // The star-cost option (castSkill throws without the stars).
+        if (sk.starOption) opts.push(...tg.map((t) => (x: BattleState) => castSkill(x, u.key, sk.num, t, true)));
+        res.push({ id, opts });
       }
     }
     for (const i of plainMcs) {

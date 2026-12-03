@@ -1,3 +1,4 @@
+import type { CompactServant } from '../data/types';
 import type { TeamMember } from '../engine/state';
 import type { Solution } from '../solver/solve';
 
@@ -12,8 +13,13 @@ import type { Solution } from '../solver/solve';
  * are written together at the end, after at most one enemy target: the one of
  * the first single-target NP. The attack itself is implied (FGA fills the rest
  * of the turn with face cards).
+ *
+ * A skill with a star-cost option (Kukulcan) opens a two-button choice in
+ * game: FGA's special targets [Ch2A] (do not expend) / [Ch2B] (expend), after
+ * the skill letter; with an ally target too, both go in a multi-target group
+ * "([Ch2X]<ally>)" (FGA SkillMakerChoice2Target: choice first, then the ally).
  */
-export function toFgaCommand(solution: Solution, team: readonly Pick<TeamMember, 'key'>[]): string {
+export function toFgaCommand(solution: Solution, team: readonly (Pick<TeamMember, 'key'> & { svt?: CompactServant })[]): string {
   const front: (string | undefined)[] = team.slice(0, 3).map((m) => m.key);
   const back: (string | undefined)[] = team.slice(3).map((m) => m.key);
   const pos = (key: string | undefined) => (key === undefined ? -1 : front.indexOf(key));
@@ -27,7 +33,10 @@ export function toFgaCommand(solution: Solution, team: readonly Pick<TeamMember,
       if (s.kind === 'skill') {
         const p = pos(s.unit);
         if (p < 0) throw new Error(`unit ${s.unit} not on the front line`);
-        out += 'abcdefghi'[p * 3 + (s.num ?? 1) - 1] + target(s.target);
+        const svt = team.find((m) => m.key === s.unit)?.svt;
+        const choice = svt?.skills.find((k) => k.num === s.num)?.starOption ? (s.opt ? '[Ch2B]' : '[Ch2A]') : '';
+        const to = target(s.target);
+        out += 'abcdefghi'[p * 3 + (s.num ?? 1) - 1] + (choice && to ? `(${choice}${to})` : choice + to);
       } else if (s.kind === 'mc') {
         if (s.swap) {
           const [i, j] = s.swap;

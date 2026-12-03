@@ -39,7 +39,7 @@ export function defaultMc(mcs: CompactMC[]): CompactMC | undefined {
 
 /** One rendered step of a turn; unit keys refer to TeamMember.key. */
 export type TurnItem =
-  | { kind: 'skill'; unit: string | undefined; num: number; target?: string }
+  | { kind: 'skill'; unit: string | undefined; num: number; target?: string; opt?: true }
   | { kind: 'mc'; num: number; name?: string; target?: string }
   | { kind: 'swap'; out: string | undefined; inn: string | undefined }
   | { kind: 'np'; unit: string | undefined }
@@ -56,7 +56,7 @@ export function describeTurns(turns: Step[][], front: (string | null)[], back: (
     return [one(s)];
   }));
   function one(s: Step): TurnItem {
-    if (s.kind === 'skill') return { kind: 'skill', unit: s.unit, num: s.num ?? 1, ...(s.target && { target: s.target }) };
+    if (s.kind === 'skill') return { kind: 'skill', unit: s.unit, num: s.num ?? 1, ...(s.target && { target: s.target }), ...(s.opt && { opt: true as const }) };
     if (s.swap) {
       const [i, j] = s.swap;
       const out = f[i], inn = b[j];
@@ -89,7 +89,7 @@ export function formatTurns(turns: Step[][], front: (string | null)[], back: (st
     const to = 'target' in s && s.target ? ` → ${name(s.target)}` : '';
     if (s.kind === 'np') return `NP ${name(s.unit)}`;
     if (s.kind === 'target') return msg.target(s.slot + 1);
-    if (s.kind === 'skill') return `${name(s.unit)} S${s.num}${to}`;
+    if (s.kind === 'skill') return `${name(s.unit)} S${s.num}${s.opt ? ` ${msg.starOptShort}` : ''}${to}`;
     if (s.kind === 'swap') return `${msg.orderChange}: ${name(s.out)} ↔ ${name(s.inn)}`;
     return `${s.name ?? `MC ${s.num}`}${to}`;
   }).join(' · '));

@@ -16,6 +16,7 @@ const files = {
   'chen-gong.json': '/nice/NA/servant/504400?lore=false', // NP: sacrifices an ally (allyDeath)
   'melusine.json': '/nice/NA/servant/304800?lore=false', // forms: S3 transform (data/forms.ts)
   'oberon.json': '/nice/NA/servant/316?lore=false', // buffRate, end-of-turn triggers (966456, 966458)
+  'kukulcan.json': '/nice/NA/servant/2501100?lore=false', // star-cost skill options (SelectAddInfo STAR_HIGHER)
   // Chaldea battle_test.dart scenarios (JP data, as Chaldea's own game data).
   'jp-altria.json': '/nice/JP/servant/100100?lore=false',
   'jp-koyanskaya-light.json': '/nice/JP/servant/604200?lore=false',
@@ -43,10 +44,12 @@ const files = {
   'koyanskaya-bond.json': '/nice/NA/equip/1462', // bond CE: party aura while on field (OnField)
   'black-grail.json': '/nice/NA/equip/48', // self DoT (reduceHp)
   'aerial-drive.json': '/nice/NA/equip/683', // event encounter bonus
+  'cradle-song.json': '/nice/NA/equip/9407000?lore=false', // Kukulcan star options test (50% start charge MLB)
   'mc-combat.json': '/nice/NA/MC/20',
   'quest-prison-ruins.json': '/nice/NA/quest/93030214/3',
   'quest-ghost-room.json': '/nice/NA/quest/94136713/1', // field trait 94000160, war 9175 (event 80494)
   'quest-ghost-invention.json': '/nice/NA/quest/94136714/1', // same war, Ishtar/Oberon golden test
+  'quest-calakmul.json': '/nice/NA/quest/93031314/3?lore=false', // LB7 free quest, Kukulcan star options
   'class-attack-rate.json': '/export/NA/NiceClassAttackRate.json',
   'class-relation.json': '/export/NA/NiceClassRelation.json',
   'attribute-relation.json': '/export/NA/NiceAttributeRelation.json',

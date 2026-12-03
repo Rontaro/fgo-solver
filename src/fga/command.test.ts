@@ -29,4 +29,11 @@ describe('toFgaCommand', () => {
   it('targets the enemy of a single-target NP', () => {
     expect(toFgaCommand(sol([[sk('A', 2), np('B', 2)]]), team)).toBe('bt35');
   });
+  it('answers the star choice of a skill with a star option ([Ch2A] / [Ch2B])', () => {
+    const svt = { skills: [1, 2, 3].map((num) => ({ num, cooldown: [], effects: [], ...(num !== 3 && { starOption: { cost: 10, effects: [] } }) })) } as any;
+    const t2 = [{ key: 'A', svt }, ...team.slice(1)];
+    const opt = (num: number, target?: string): Step => ({ ...sk('A', num, target), opt: true });
+    expect(toFgaCommand(sol([[sk('A', 1), opt(1), sk('A', 3), np('A')]]), t2)).toBe('a[Ch2A]a[Ch2B]c4');
+    expect(toFgaCommand(sol([[opt(2, 'B'), sk('A', 2, 'C')]]), t2)).toBe('b([Ch2B]2)b([Ch2A]3)');
+  });
 });

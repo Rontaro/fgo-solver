@@ -1,9 +1,9 @@
-import type { Card, CompactMC, Constants, Effect } from '../data/types';
+import type { Card, CompactMC, Constants, Effect, Skill } from '../data/types';
 import { inForm } from '../data/forms';
 import { STATUS_TRAITS } from '../data/status';
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
-import { initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, soleTarget, canNp, canSkill, isHarmful, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit } from '../engine/state';
+import { initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, soleTarget, canNp, canSkill, isHarmful, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit } from '../engine/state';
 import { fireNp } from '../engine/np';
 import { damageBound, type BoundCtx } from './bound';
 import type { UpgradeHints } from './upgrades';
@@ -89,6 +89,8 @@ export interface Step {
    * single-target NPs hit it while it lives, then the auto target.
    */
   targetIndex?: number;
+  /** Skill steps: the skill's star-cost option is picked (Skill.starOption). */
+  opt?: true;
 }
 export interface Solution { turns: Step[][]; margins: number[]; actions: number; usesSwap: boolean; }
 /** wave and turn are 1-based. */
@@ -149,7 +151,7 @@ function missingShare(s: BattleState, wave: readonly Enemy[]): number {
 const allDead = (s: BattleState) => s.enemies.every((e) => e.hp <= 0);
 
 function applyStep(s: BattleState, st: Step, mc: CompactMC, mcLv: number): BattleState {
-  if (st.kind === 'skill') return castSkill(s, st.unit!, st.num as 1 | 2 | 3, st.target);
+  if (st.kind === 'skill') return castSkill(s, st.unit!, st.num as 1 | 2 | 3, st.target, st.opt);
   if (st.kind === 'mc') return castMc(s, st.num! - 1, mc, mcLv, st.target, st.swap);
   if (allDead(s)) throw new Error('NP fired at a dead wave');
   return fireNp(s, st.unit!, st.targetIndex).state;
@@ -171,6 +173,11 @@ function blocker(s: BattleState, st: Step): string | null {
   if (st.kind === 'skill') {
     if (u.cd[st.num! - 1] > 0) return `${st.unit} skill ${st.num} on cooldown`;
     if (!canSkill(u)) return `${st.unit} skills sealed`;
+    if (st.opt) {
+      const cost = u.svt.skills.find((k) => k.num === st.num)?.starOption?.cost;
+      if (cost === undefined) return `${st.unit} skill ${st.num} has no star option`;
+      if (s.stars < cost) return `${st.unit} skill ${st.num}: not enough stars`;
+    }
     return onFront(st.target) ? null : `${st.target} is not on the front line`;
   }
   if (u.gauge < 10000) return `${st.unit} NP gauge below 100%`;
@@ -323,8 +330,12 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
    * exact hash.
    */
   const orders = new Map<string, Move[]>();
+  const skillOf = (skills: readonly Skill[] | undefined, num: number): readonly Effect[] => {
+    const k = skills?.find((x) => x.num === num);
+    return k ? skillEffects(k) : [];
+  };
   const effectsOf = (s: BattleState, m: Move): readonly Effect[] =>
-    m.kind === 'mc' ? mc.skills[m.index].effects : s.front[m.slot]?.svt.skills.find((k) => k.num === m.num)?.effects ?? [];
+    m.kind === 'mc' ? mc.skills[m.index].effects : skillOf(s.front[m.slot]?.svt.skills, m.num);
   const has = (s: BattleState, m: Move, kind: Effect['kind']) => effectsOf(s, m).some((e) => e.kind === kind);
   const orderFor = (s: BattleState): Move[] => {
     const key = s.front.map((u) => u?.key ?? '-').join('/');
@@ -357,8 +368,15 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
   const left = (wave: number) => quest.waves.length - wave;
   // Cooldowns can only be capped when nothing in the team cuts them.
   const hasShorten = [mc.skills.flatMap((k) => k.effects), ...team.map((m) => [
-    ...m.svt.skills.flatMap((k) => k.effects), ...(m.svt.np?.extra ?? []),
+    ...m.svt.skills.flatMap(skillEffects), ...(m.svt.np?.extra ?? []),
   ])].some((es) => es.some((e) => e.kind === 'shortenSkill'));
+  // Stars covering every star option of the team that does something we
+  // model, each used once in a turn (per servant, its costlier form): a hand
+  // (or a next hand) of at least this many is as good as any larger one.
+  const starNeed = team.reduce((sum, m) => sum + [m.svt, ...Object.values(m.svt.forms ?? {})].reduce((a, k) =>
+    Math.max(a, k.skills.reduce((b, x) => b + (x.starOption?.effects.length ? x.starOption.cost : 0), 0)), 0), 0);
+  // Stars only matter when such an option exists.
+  const starsMatter = starNeed > 0;
   const boundCtx: BoundCtx = {
     quest, constants, mc, mcLv, swapMcs, hasShorten,
     // Every MC skill is a buff source, the order-change ones included: their
@@ -371,7 +389,7 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
   const capCd = (c: number, wave: number) => (hasShorten ? c : Math.min(c, left(wave)));
   /** Whether a buff on u can still change one of its NPs from this wave on. */
   const buffMatters = (b: Buff, u: Unit, wave: number) =>
-    helps(b, u) && !(b.kind === 'npGainUp' && wave === lastWave) && !(b.opTraits && !traitAhead(wave, b.opTraits));
+    b.kind !== 'regainStar' && helps(b, u) && !(b.kind === 'npGainUp' && wave === lastWave) && !(b.opTraits && !traitAhead(wave, b.opTraits));
   // Per wave, keyed by the buff object (buffs are shared between states).
   const buffKeys = quest.waves.map(() => new WeakMap<Buff, number>());
   const buffKey = (b: Buff, wave: number) => {
@@ -441,7 +459,20 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
    * turn (a list position, a swap slot) use the slot-ordered hash.
    */
   const partyHash = (s: BattleState, canon = true) =>
-    `${s.wave}|${line(s.front.map((u) => unitHash(u, s.wave)), canon)}|${backHash(s, canon)}|${s.mcCd.map((c) => capCd(c, s.wave)).join(',')}${s.swapped ? 'S' : ''}`;
+    `${s.wave}|${line(s.front.map((u) => unitHash(u, s.wave)), canon)}|${backHash(s, canon)}|${s.mcCd.map((c) => capCd(c, s.wave)).join(',')}${s.swapped ? 'S' : ''}${starsMatter ? starHash(s) : ''}`;
+  /**
+   * Stars on hand and for next turn (capped at starNeed), and the star
+   * regeneration of every unit (front and back: a back unit may come in), as
+   * value:turns per unit build.
+   */
+  const starHash = (s: BattleState) => {
+    let h = `*${Math.min(s.stars, starNeed)},${Math.min(s.starsNext, starNeed)}`;
+    for (const u of [...s.front, ...s.back]) {
+      const r = u?.buffs.filter((b) => b.kind === 'regainStar');
+      if (r?.length) h += `;${buildOf.get(u!.key)}=${r.map((b) => `${b.value}:${b.turns < 0 ? -1 : Math.min(b.turns, left(s.wave))}`).sort().join('.')}`;
+    }
+    return h;
+  };
   const stateHashes = [new WeakMap<BattleState, string>(), new WeakMap<BattleState, string>()];
   const stateHash = (s: BattleState, canon: boolean) => {
     const cache = stateHashes[canon ? 1 : 0];
@@ -526,6 +557,12 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
       if (e.target === 'ptOne') needTarget = true;
       if (e.kind === 'transform' && v?.value) { relevant = true; continue; } // a form change: always worth trying
       if (!v || v.value === 0 || e.kind === 'orderChange' || e.kind === 'lossNp' || isHarmful(e)) continue;
+      // Stars: for a star option this turn when the hand is short (gainStar),
+      // or a later turn (regainStar).
+      if (e.kind === 'gainStar' || e.kind === 'regainStar') {
+        if (e.kind === 'gainStar' ? s.stars < starNeed : starsMatter && !last) relevant = true;
+        continue;
+      }
       if (e.target === 'enemy' || e.target === 'enemyAll') {
         // A debuff on enemies counts when it lands on a debuffable enemy and
         // some front-line NP is of a card it applies to.
@@ -574,6 +611,25 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
           });
         } catch { /* engine refused the move: treat it as unavailable */ }
       }
+      // The star option, when the stars are there and its own effects can matter.
+      // Tried before the plain use: it is the stronger one for the NPs.
+      let plain = out.splice(0);
+      const so = sk.starOption;
+      // The plain use is dominated when the hand covers every star option of
+      // the team, this one included (see starsLeftOver).
+      if (prune && so && pickable(so) && s.stars >= starNeed) plain = [];
+      if (so && s.stars >= so.cost && targetsOf(s, so.effects, u.skillLv[m.num - 1] - 1, u.key, last)) {
+        const all = skillEffects(sk);
+        for (const target of targetsOf(s, all, u.skillLv[m.num - 1] - 1, u.key, last) ?? []) {
+          try {
+            out.push({
+              state: castSkill(s, u.key, m.num, target, true), step: { kind: 'skill', unit: u.key, num: m.num, ...(target !== undefined && { target }), opt: true },
+              ...(all.some(isHarmful) && { optional: true }),
+            });
+          } catch { /* unavailable */ }
+        }
+      }
+      out.push(...plain);
       return out;
     }
     if (s.mcCd[m.index] > 0) return out;
@@ -673,6 +729,7 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
     if (!visit(`${pos === 0 ? '' : lastKey(s)}M${pos}|${stateHash(s, pos === 0)}`)) return;
     if (pos === order.length) {
       if (prune && s.wave !== lastWave && wastedCharge(s)) { stats.delayPrunes++; return; }
+      if (prune && starsMatter && starsLeftOver(s)) { stats.delayPrunes++; return; }
       firePhase(s);
       return;
     }
@@ -703,7 +760,7 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
           const c = s.front[m.slot];
           if (!c || c.cd[m.num - 1] > 0) continue;
           const sk = c.svt.skills.find((k) => k.num === m.num);
-          if (sk) need -= chargeTo(sk.effects, c.skillLv[m.num - 1] - 1, c.key, u);
+          if (sk) need -= chargeTo(skillEffects(sk), c.skillLv[m.num - 1] - 1, c.key, u);
         } else if (s.mcCd[m.index] === 0) {
           need -= chargeTo(mc.skills[m.index].effects, mcIdx, null, u);
         }
@@ -712,6 +769,35 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
       best = Math.min(best, need);
     }
     return best === Infinity ? 10000 : best;
+  }
+  /**
+   * Stars left over (before firing): a skill used without its star option
+   * while the stars on hand never dropped below the option's cost after it.
+   * The stars on hand are lost at the turn end, so the same line with the
+   * option picked there (explored too: same steps, same targets, since the
+   * option has no ally target) only adds its effects, which are all helpful.
+   * Without a star gain after the step, the stars only go down, so the hand
+   * at the end is the lowest point.
+   */
+  /** A star option whose effects only help and target no ally: picking it is never worse. */
+  function pickable(so: NonNullable<Skill['starOption']>): boolean {
+    return so.effects.length > 0 && !so.effects.some((e) => isHarmful(e) || e.target === 'ptOne' || e.deferred);
+  }
+
+  function starsLeftOver(s: BattleState): boolean {
+    const steps = cur();
+    const skillAt = (x: Step) => (x.kind === 'mc' ? mc.skills[x.num! - 1]
+      : [...s.front, ...s.back].find((u) => u?.key === x.unit)?.svt.skills.find((k) => k.num === x.num));
+    let gainAfter = false;
+    for (let i = steps.length - 1; i >= 0; i--) {
+      const x = steps[i];
+      if (x.kind === 'np') continue;
+      const sk = skillAt(x);
+      const so = x.kind === 'skill' && !x.opt ? sk?.starOption : undefined;
+      if (!gainAfter && so && pickable(so) && s.stars >= so.cost) return true;
+      if (sk && skillEffects(sk).some((e) => e.kind === 'gainStar')) gainAfter = true;
+    }
+    return false;
   }
   /**
    * Wasted charge (non-last turns, before firing): a step whose only effects
@@ -730,7 +816,8 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
     for (let i = from; i < steps.length; i++) {
       const x = steps[i];
       const sk = x.kind === 'mc' ? mc.skills[x.num! - 1] : s.front.find((u) => u?.key === x.unit)?.svt.skills.find((k) => k.num === x.num);
-      if (!sk || !sk.effects.every((e) => e.kind === 'gainNp' && !e.deferred)) continue;
+      // Star effects count only when stars matter (then the step is not pure charge).
+      if (!sk || x.opt || !sk.effects.every((e) => (e.kind === 'gainNp' && !e.deferred) || (!starsMatter && (e.kind === 'gainStar' || e.kind === 'regainStar')))) continue;
       const caster = x.kind === 'mc' ? null : s.front.find((u) => u?.key === x.unit)!;
       const idx = caster ? caster.skillLv[x.num! - 1] - 1 : mcIdx;
       if (s.wave + sk.cooldown[idx] < quest.waves.length) continue;
@@ -738,6 +825,7 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
         if (!u?.svt.np) return true;
         let g = 0;
         for (const e of sk.effects) {
+          if (e.kind !== 'gainNp') continue;
           const v = e.lv[idx]?.value ?? 0;
           if (e.target === 'ptAll' || (e.target === 'ptOne' && x.target === u.key) ||
             (caster && (e.target === 'self' ? caster.key === u.key : e.target === 'ptOther' && caster.key !== u.key))) g += v;
@@ -871,17 +959,22 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
    * in the same state. That line is explored (the no-swap branch of this turn
    * with the same steps, then the swap next turn).
    */
+  // Not when stars matter and either unit regains stars: who is on the field
+  // at the turn end decides the next turn's stars.
   function swapDelayed(end: BattleState): boolean {
     const sw = cur().find((x) => x.swap);
     if (!sw) return false;
     const [fi, bi] = sw.swap!;
-    return end.front[fi] === turnStarts[turnStarts.length - 1].back[bi];
+    const start = turnStarts[turnStarts.length - 1];
+    const regen = (u: Unit | null | undefined) => !!u?.buffs.some((b) => b.kind === 'regainStar');
+    if (starsMatter && (regen(start.back[bi]) || regen(start.front[fi]))) return false;
+    return end.front[fi] === start.back[bi];
   }
   const stepKeys = new WeakMap<Step, string>();
   const stepKey = (x: Step) => {
     let k = stepKeys.get(x);
     if (k === undefined) {
-      k = `${x.kind[0]}${x.unit ?? ''},${x.num ?? ''},${x.target ?? ''},${x.swap ?? ''},${x.targetIndex ?? ''};`;
+      k = `${x.kind[0]}${x.unit ?? ''},${x.num ?? ''},${x.target ?? ''},${x.swap ?? ''},${x.targetIndex ?? ''}${x.opt ? '*' : ''};`;
       stepKeys.set(x, k);
     }
     return k;
@@ -898,7 +991,9 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
   /** Whether the skill a step used has a deferred effect. */
   // Also true for a skill with a demerit (isHarmful): using it a turn later is
   // not "at least as good" (the demerit lasts into later turns).
+  // And for a star option: the stars on hand do not carry over to next turn.
   function deferredStep(x: Step, s: BattleState): boolean {
+    if (x.opt) return true;
     if (x.kind === 'mc') return mc.skills[x.num! - 1].effects.some((e) => e.deferred || isHarmful(e));
     const u = [...s.front, ...s.back].find((v) => v?.key === x.unit)!;
     return !!u.svt.skills.find((k) => k.num === x.num)?.effects.some((e) => e.deferred || isHarmful(e));

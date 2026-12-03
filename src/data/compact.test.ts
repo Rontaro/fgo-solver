@@ -659,9 +659,9 @@ describe('per-part marks, deferred effects, buff effectiveness (real fixtures)',
     expect(s.np!.unsupported).toEqual(['buff:invincible@enemy']);
     // S1: NP damage up carries the trait S3 amplifies.
     expect(s.skills[0].effects[0]).toMatchObject({ kind: 'npDmgUp', buffTraits: [3030] });
-    // S2: charge now, NP drain on the target at the end of the turn.
+    // S2: charge now, NP drain on the target at the end of the turn, 20 stars.
     expect(s.skills[1].effects.map((e) => [e.kind, e.target, e.deferred])).toEqual([
-      ['gainNp', 'ptOne', undefined], ['lossNp', 'ptOne', { at: 'turnEnd', turns: 1 }],
+      ['gainNp', 'ptOne', undefined], ['lossNp', 'ptOne', { at: 'turnEnd', turns: 1 }], ['gainStar', 'self', undefined],
     ]);
     expect(lv10(s.skills[1].effects[1]).value).toBe(2000);
     expect(s.skills[1].lastTurnOnly).toBeUndefined();
