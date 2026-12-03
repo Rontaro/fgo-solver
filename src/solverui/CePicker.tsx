@@ -5,6 +5,15 @@ import type { OwnedCE } from '../roster/types';
 import { useT } from '../i18n';
 import { Modal } from './Modal';
 import { commonCes, filterCes } from './picker';
+import type { Card } from '../data/types';
+import {
+  applyCeFilter, CE_GROUPS, ceEffects, emptyCeFilter, fmtValue, groupOf, groupUnit, groupValue, isConditional, isFilterEmpty,
+  type CeFilter, type CeGroup,
+} from './ceFilter';
+
+const CARDS: readonly Card[] = ['arts', 'buster', 'quick'];
+const chip = (on: boolean) => `rounded-full border px-2.5 py-0.5 text-xs ${on
+  ? 'border-gold-500 bg-gold-900/60 text-gold-200' : 'border-night-700 bg-night-800 text-night-300 hover:border-night-500'}`;
 
 const MAX_SHOWN = 150;
 
@@ -23,9 +32,33 @@ export function CePicker({ title, ces, value, onChange, onClose, ownedCes = [], 
   const tt = useT();
   const t = tt.picker;
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<CeFilter>(emptyCeFilter);
+  const [showFilters, setShowFilters] = useState(false);
+  const patchFilter = (p: Partial<CeFilter>) => setFilter((f) => ({ ...f, ...p }));
+  const toggleGroup = (g: CeGroup) => setFilter((f) => {
+    const groups = f.groups.includes(g) ? f.groups.filter((x) => x !== g) : [...f.groups, g];
+    // The minimum belongs to the first group: reset it when that one changes.
+    return { ...f, groups, min: groups[0] === f.groups[0] ? f.min : 0, cards: groups.includes('card') ? f.cards : [] };
+  });
+  const filtered = !isFilterEmpty(filter);
+  const ownedNos = useMemo(() => new Set(ownedCes.map((o) => o.collectionNo)), [ownedCes]);
   const common = useMemo(() => commonCes(ces), [ces]);
-  // Simulable CEs first; filterCes already sorts newest first and sort is stable.
-  const found = useMemo(() => filterCes(ces, query).sort((a, b) => Number(a.unsupported.length > 0) - Number(b.unsupported.length > 0)), [ces, query]);
+  // Simulable CEs first; both lists come sorted and sort is stable.
+  const found = useMemo(() => applyCeFilter(filterCes(ces, query), filter, value.ceMlb, ownedNos)
+    .sort((a, b) => Number(a.unsupported.length > 0) - Number(b.unsupported.length > 0)), [ces, query, filter, value.ceMlb, ownedNos]);
+  const first = filter.groups[0];
+  // Tooltip: the effects the solver models, at this MLB state.
+  const describe = (c: CompactCE) => {
+    const parts = ceEffects(c, value.ceMlb).flatMap((e) => {
+      const g = groupOf(e);
+      if (!g) return [];
+      const cards = e.cards?.length ? ` ${e.cards.map((x) => t.ceCards[x]).join('/')}` : '';
+      const v = g === 'classRel' ? '' : ` ${fmtValue(g, groupValue({ effects: [e], effectsMlb: [e] }, false, g))}`;
+      const who = e.target === 'self' ? '' : ` (${t.ceTargets.party})`;
+      return [`${t.ceGroups[g]}${cards}${v}${who}${isConditional(e) ? ` [${t.ceCond}]` : ''}`];
+    });
+    return parts.length ? parts.join(' · ') : t.ceNoEffects;
+  };
   const shown = found.slice(0, MAX_SHOWN);
 
   const pick = (no: number | null) => {
@@ -42,11 +75,12 @@ export function CePicker({ title, ces, value, onChange, onClose, ownedCes = [], 
     return (
       <button key={c.collectionNo} type="button" onClick={bad ? undefined : () => pick(c.collectionNo)}
         aria-disabled={bad || undefined} aria-pressed={on}
-        title={bad ? `${c.name}: ${t.ceUnusable(c.unsupported.join(', '))}` : c.name}
+        title={bad ? `${c.name}: ${t.ceUnusable(c.unsupported.join(', '))}` : `${c.name}\n${describe(c)}`}
         className={`flex w-20 shrink-0 flex-col items-center gap-0.5 rounded p-1 text-center focus:outline-none ${on ? 'bg-gold-900/60 ring-1 ring-gold-500' : ''} ${bad
           ? 'cursor-not-allowed opacity-40' : 'hover:bg-night-800 focus:bg-night-800'}`}>
         <FaceIcon face={c.face} name={c.name} size={56} />
         <span className="line-clamp-2 text-[11px] leading-tight text-night-300">{c.name}</span>
+        {first && <span className="text-[11px] font-semibold text-gold-300">{fmtValue(first, groupValue(c, value.ceMlb, first, filter))}</span>}
       </button>
     );
   };
@@ -69,16 +103,85 @@ export function CePicker({ title, ces, value, onChange, onClose, ownedCes = [], 
         <button type="button" onClick={() => pick(null)}
           className="ml-auto rounded border border-night-700 bg-night-800 px-3 py-1 text-night-200 hover:border-night-500">{tt.team.noCe}</button>
       </div>
-      <input type="search" autoFocus value={query} onChange={(e) => setQuery(e.target.value)}
-        placeholder={t.ceSearch} aria-label={t.ceSearchLabel}
-        className="w-full rounded border border-night-700 bg-night-800 px-3 py-2 text-sm text-night-100 placeholder:text-night-500 focus:border-gold-500 focus:outline-none" />
-      {!query && eventCes.length > 0 && (
+      <div className="flex gap-2">
+        <input type="search" autoFocus value={query} onChange={(e) => setQuery(e.target.value)}
+          placeholder={t.ceSearch} aria-label={t.ceSearchLabel}
+          className="min-w-0 flex-1 rounded border border-night-700 bg-night-800 px-3 py-2 text-sm text-night-100 placeholder:text-night-500 focus:border-gold-500 focus:outline-none" />
+        <button type="button" aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}
+          className={`shrink-0 rounded border px-3 py-1 text-sm ${filtered ? 'border-gold-500 text-gold-200' : 'border-night-700 text-night-200 hover:border-night-500'} bg-night-800`}>
+          {t.ceFilters}{filtered ? ' •' : ''}
+        </button>
+      </div>
+      {showFilters && (
+        <div className="space-y-2 rounded border border-night-800 bg-night-900/60 p-2 text-sm">
+          <div className="flex flex-wrap gap-1" role="group" aria-label={t.ceFilters}>
+            {CE_GROUPS.map((g) => (
+              <button key={g} type="button" aria-pressed={filter.groups.includes(g)} onClick={() => toggleGroup(g)} className={chip(filter.groups.includes(g))}>
+                {t.ceGroups[g]}
+              </button>
+            ))}
+          </div>
+          {filter.groups.includes('card') && (
+            <div className="flex flex-wrap gap-1" role="group" aria-label={t.ceGroups.card}>
+              {CARDS.map((c) => (
+                <button key={c} type="button" aria-pressed={filter.cards.includes(c)} className={chip(filter.cards.includes(c))}
+                  onClick={() => patchFilter({ cards: filter.cards.includes(c) ? filter.cards.filter((x) => x !== c) : [...filter.cards, c] })}>
+                  {t.ceCards[c]}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <label className="flex items-center gap-1.5">
+              <span className="text-night-400">{t.ceTarget}</span>
+              <select value={filter.target} onChange={(e) => patchFilter({ target: e.target.value as CeFilter['target'] })}
+                className="rounded border border-night-700 bg-night-800 px-2 py-1 text-night-100">
+                {(['any', 'self', 'party'] as const).map((x) => <option key={x} value={x}>{t.ceTargets[x]}</option>)}
+              </select>
+            </label>
+            {first && (
+              <label className="flex items-center gap-1.5">
+                <span className="text-night-400">{t.ceMin(t.ceGroups[first])}</span>
+                <input type="number" min={0} value={filter.min || ''} onChange={(e) => patchFilter({ min: Math.max(0, Number(e.target.value) || 0) })}
+                  className="w-20 rounded border border-night-700 bg-night-800 px-2 py-1 text-night-100 focus:border-gold-500 focus:outline-none" />
+                {groupUnit(first) && <span className="text-night-400">{groupUnit(first)}</span>}
+              </label>
+            )}
+            {first && (
+              <label className="flex items-center gap-1.5">
+                <span className="text-night-400">{t.ceSort}</span>
+                <select value={filter.sort} onChange={(e) => patchFilter({ sort: e.target.value as CeFilter['sort'] })}
+                  className="rounded border border-night-700 bg-night-800 px-2 py-1 text-night-100">
+                  <option value="new">{t.ceSortNew}</option>
+                  <option value="value">{t.ceSortValue}</option>
+                </select>
+              </label>
+            )}
+            <label className="flex items-center gap-1.5" title={t.ceAlwaysTitle}>
+              <input type="checkbox" checked={filter.always} onChange={(e) => patchFilter({ always: e.target.checked })} /> {t.ceAlways}
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input type="checkbox" checked={filter.bonus} onChange={(e) => patchFilter({ bonus: e.target.checked })} /> {t.ceBonus}
+            </label>
+            {ownedCes.length > 0 && (
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={filter.owned} onChange={(e) => patchFilter({ owned: e.target.checked })} /> {t.ceOwned}
+              </label>
+            )}
+          </div>
+          <div className="flex items-center gap-3 text-xs text-night-500">
+            <span>{t.ceFound(found.length)} · {value.ceMlb ? t.ceMlbNote : t.ceBaseNote}</span>
+            {filtered && <button type="button" onClick={() => setFilter(emptyCeFilter())} className="ml-auto text-gold-400 hover:text-gold-300">{t.ceReset}</button>}
+          </div>
+        </div>
+      )}
+      {!query && !filtered && eventCes.length > 0 && (
         <div>
           <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-gold-400">{t.eventCes}</p>
           <div className="flex gap-1 overflow-x-auto pb-1">{eventCes.map(tile)}</div>
         </div>
       )}
-      {!query && common.length > 0 && (
+      {!query && !filtered && common.length > 0 && (
         <div>
           <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-night-400">{t.common}</p>
           <div className="flex gap-1 overflow-x-auto pb-1">{common.map(tile)}</div>
