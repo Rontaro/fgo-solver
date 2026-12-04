@@ -108,7 +108,9 @@ describe.skipIf(!existsSync(`${DIR}/corpus.json`))('Laplace corpus', () => {
         .map((d) => `${row.keyName!.get(m.key)} ${d.part}: ${d.drops.join(' ')}`)))];
       // Kept with a trait condition (holderTraits) no member has: in practice a trait some
       // buff grants in battle, which the engine does not track, so the effect never lands.
-      const traits = new Set(b.team.flatMap((m) => m.svt.traits));
+      // Traits a seal / stun (My Fair Soldier) or a mark (guts, invincible) of the team gives are tracked.
+      const traits = new Set(b.team.flatMap((m) => [...m.svt.traits, ...m.svt.skills.flatMap((k) => k.effects)
+        .filter((e) => ['sealNp', 'sealSkill', 'stun', 'mark'].includes(e.kind)).flatMap((e) => e.buffTraits ?? [])]));
       for (const st of steps) {
         const m = b.team.find((x) => x.key === st.unit);
         const effects = st.kind === 'np' ? [...(m?.svt.np?.extra ?? [])] : st.kind === 'skill' ? m?.svt.skills.find((k) => k.num === st.num)?.effects ?? [] : [];

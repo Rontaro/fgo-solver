@@ -988,8 +988,9 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
         n += (e.lv[idx]?.value ?? 0) * (u.buffs.filter((b) => b.kind === 'traitBuff' && b.buffTraits?.some((t) => e.buffTraits?.includes(t))).length + 5);
         continue;
       }
-      if (e.kind !== 'gainNp') continue;
-      const v = e.lv[idx]?.value ?? 0;
+      if (e.kind !== 'gainNp' && e.kind !== 'gainNpPerEnemy') continue;
+      // Per enemy: at most three on the field.
+      const v = (e.lv[idx]?.value ?? 0) * (e.kind === 'gainNpPerEnemy' ? 3 : 1);
       const hits = e.target === 'ptAll' || e.target === 'ptOne' ||
         (caster !== null && (e.target === 'self' ? caster === u.key : e.target === 'ptOther' && caster !== u.key));
       if (v > 0 && hits) n += v;

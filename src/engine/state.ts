@@ -335,7 +335,7 @@ const MOD_FIELD: Record<Exclude<BuffKind, 'buffRate' | 'sealNp' | 'sealSkill' | 
 };
 /** The unit's fixed traits, or a mark (guts) it holds, include one of these. */
 export const hasTraits = (u: Unit, ts: readonly number[]): boolean =>
-  u.svt.traits.some((t) => ts.includes(t)) || u.buffs.some((b) => b.kind === 'mark' && !!b.buffTraits?.some((t) => ts.includes(t)));
+  u.svt.traits.some((t) => ts.includes(t)) || u.buffs.some((b) => (b.kind === 'mark' || CONTROL.has(b.kind)) && !!b.buffTraits?.some((t) => ts.includes(t)));
 export const isBuffKind = (k: EffectKind): k is BuffKind => k in MOD_FIELD || k === 'buffRate' || k === 'classRel' || k === 'traitBuff' || k === 'regainStar' || k === 'regainNp' || k === 'mcValueUp' || k === 'mark' || k === 'afterNp' || CONTROL.has(k);
 const NO_PENDING: readonly Pending[] = [];
 
@@ -494,6 +494,11 @@ function syncDraft(d: EffectDraft): void {
  */
 export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: string | null, targetKey?: string, enemyTarget?: number): void {
   if (v.value === 0 || e.kind === 'orderChange' || !effectActive(e, d.cond)) return;
+  if (e.kind === 'gainNpPerEnemy') {
+    const n = d.field && d.enemies ? d.field.filter((ei) => ei >= 0 && d.enemies![ei].hp > 0).length : 0;
+    if (n) applyEffect(d, { ...e, kind: 'gainNp' }, { ...v, value: v.value * n }, casterKey, targetKey, enemyTarget);
+    return;
+  }
   if (e.kind === 'gainStar') {
     if (d.stars !== undefined && !e.deferred) d.stars = Math.min(MAX_STARS, d.stars + v.value);
     return;
@@ -622,6 +627,8 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
     for (const e of svt.passives) {
       const v = e.lv[0];
       if (castBlocked) break; // conservative: its own passive buffs are dropped too
+      // An NP charge at battle start (Lady Avalon's 高速詠唱（妖）: 20%).
+      if (v && e.kind === 'gainNp' && e.target === 'self' && !e.holderTraits && effectActive(e, cond)) { gauge += v.value; continue; }
       if (v && v.value !== 0 && v.turns === -1 && e.target === 'self' && isBuffKind(e.kind) && effectActive(e, cond)) buffs.push({ ...toBuff(e, e.kind, v), passive: true });
     }
     // Append 3: a permanent self ATK up vs a class (passive: cannot be removed).

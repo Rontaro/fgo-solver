@@ -70,6 +70,9 @@ const IGNORED_BUFFS_ALLY = new Set([
   // Turns face cards into another type (Altria's Dragon's Core): face cards are
   // out of the model and the NP card itself is unchanged.
   'changeCommandCardType',
+  // Seals one card type (Nocknarea S3 "Arts Seal"): Chaldea checks it only in
+  // canCommandCard, never in canNP, so it blocks face cards, never the NP.
+  'donotActCommandtype',
   // Hit through enemy invincible/evade: it can only help (the only enemy
   // invincible we model, Oberon's NP, is counted as 0 damage: conservative).
   'pierceInvincible', 'breakAvoidance',
@@ -136,6 +139,8 @@ const IGNORED_BUFFS_ENEMY = new Set([
   // Enemy attack / crit damage up or down: enemies never attack in the model.
   'upAtk', 'downCriticaldamage',
 ]);
+/** Counters on the servant itself that only run out after more uses than a battle has (Alice's robins). */
+const SELF_COUNTER_TRAITS = new Set([2886]);
 const IGNORED_FUNCS_ALLY = new Set([
   'gainHp', 'gainHpPer', 'none',
   // Self HP loss that cannot kill (HP stops at 1): survival only.
@@ -344,11 +349,17 @@ function classify(f: any, ctx: Ctx = { depth: 0, flip: false }): Class {
   const side = sideOf(f, ctx);
   if (!side) return { cls: 'unsupported', reason: 'target:' + f.funcTargetType };
   const at = side === 'enemy' ? '@enemy' : '';
+  // Alice S3 spends one of her 13 "robins" (2886, a passive counter whose end
+  // only seals S3 itself): a battle never uses S3 often enough to run out.
+  if (f.funcType === 'shortenBuffcount' && side === 'ally' && f.funcTargetType === 'self'
+    && svalSets(f).flat().every((v: any) => (v.TargetList ?? []).length && v.TargetList.every((t: number) => SELF_COUNTER_TRAITS.has(t)))) return { cls: 'ignore' };
   if (f.funcType === 'addState' || f.funcType === 'addStateShort') {
     const t: string | undefined = f.buffs?.[0]?.type;
     if (!t) return { cls: 'unsupported', reason: 'buff:none' };
     if (side === 'ally' && BUFF_KIND[t]) return { cls: 'apply', kind: BUFF_KIND[t] };
     // Guts: survival only, but its trait (3024) is checked by others: a mark at depth 0, else ignored.
+    // Invincible: survival only, but Charlemagne S1 checks its trait (3022) on himself: a mark too.
+    if (side === 'ally' && t === 'invincible' && ctx.depth === 0 && !ctx.flip && markTraitsOf(f).length) return { cls: 'apply', kind: 'mark' };
     if (side === 'ally' && (t === 'guts' || t === 'gutsRatio')) return ctx.depth === 0 && !ctx.flip && markTraitsOf(f).length ? { cls: 'apply', kind: 'mark' } : { cls: 'ignore' };
     if (side === 'enemy' && ENEMY_DEBUFF_KIND[t] && ctx.depth === 0 && !ctx.flip) return { cls: 'apply', kind: ENEMY_DEBUFF_KIND[t] };
     // A status some buffs check (burn, curse...): recorded on the enemy.
@@ -558,8 +569,53 @@ function fieldCond(f: any, ownFields?: Set<number>): { f: any; whenField?: numbe
   return { f: { ...f, buffs: [{ ...b, script: rest }, ...f.buffs.slice(1)] }, whenField: [t] };
 }
 
-/** Buff traits a mark carries (EffectKind mark): guts (3024). */
-const MARK_TRAITS = new Set([3024]);
+/**
+ * A state trait (outside the buff families 3000-3999) a buff of the skill
+ * gives its targets: Nocknarea S2's "My Fair Soldier" (2873).
+ */
+const stateTraitsOf = (f: any): number[] => (f.buffs?.[0]?.vals ?? []).map((t: any) => t.id).filter((id: number) => id > 0 && (id < 3000 || id >= 4000));
+
+/**
+ * Skills and NPs: a buff whose script INDIVIDUALITIE names a state trait an
+ * earlier buff of the same skill gives the same targets for at least as long
+ * (Nocknarea S2: ATK up while "My Fair Soldier"): the condition holds for the
+ * buff's whole life, so it is kept as Effect.holderTraits (checked when the
+ * effect lands, where the state buff is already on).
+ */
+function grantedCond(f: any, granted: Map<number, { type: string; turns: number[] }>): { f: any; holderTraits?: number[] } {
+  const b = f.buffs?.[0];
+  const t = b?.script?.INDIVIDUALITIE?.id;
+  const g = typeof t === 'number' ? granted.get(t) : undefined;
+  if (!g || g.type !== f.funcTargetType || (f.functvals ?? []).length
+    || !Object.keys(b.script).every((k: string) => k === 'INDIVIDUALITIE' || k === 'ProgressSelfTurn')) return { f };
+  const svals: any[] = f.svals ?? [];
+  if (svals.some((v, i) => { const gt = g.turns[i] ?? g.turns[0]; const bt = v.Turn ?? -1; return gt !== -1 && (bt === -1 || bt > gt); })) return { f };
+  const { INDIVIDUALITIE: _i, ...rest } = b.script;
+  return { f: { ...f, buffs: [{ ...b, script: rest }, ...f.buffs.slice(1)] }, holderTraits: [t] };
+}
+
+/**
+ * Lady Avalon S3: a certain (ForceAddState) addIndividuality of trait T on
+ * every enemy, then moveState onto the caster (DependFunc: subState of T on
+ * enemyAll), then gainNpBuffIndividualSum / subState of T on the caster: the
+ * traits T it pulls, so the charge is per enemy (gainNpPerEnemy).
+ */
+function pullTraits(funcs: any[]): Set<number> {
+  const out = new Set<number>();
+  funcs.forEach((m, i) => {
+    const dep = m.svals?.[0]?.DependFunc;
+    const t = dep?.traitVals?.[0]?.id;
+    if (m.funcType !== 'moveState' || m.funcTargetType !== 'self' || dep?.funcType !== 'subState' || dep?.funcTargetType !== 'enemyAll'
+      || dep?.traitVals?.length !== 1 || typeof t !== 'number') return;
+    const add = funcs.slice(0, i).find((a) => (a.funcType === 'addState' || a.funcType === 'addStateShort') && a.funcTargetType === 'enemyAll'
+      && a.buffs?.[0]?.type === 'addIndividuality' && (a.svals ?? []).every((v: any) => v.Value === t && v.ForceAddState === 1 && (v.Rate ?? 1000) >= 1000));
+    if (add && (m.svals ?? []).every((v: any) => (v.Rate ?? 1000) >= 1000)) out.add(t);
+  });
+  return out;
+}
+
+/** Buff traits a mark carries (EffectKind mark): guts (3024), invincible (3022). */
+const MARK_TRAITS = new Set([3024, 3022]);
 const markTraitsOf = (f: any): number[] => (f.buffs?.[0]?.vals ?? []).map((t: any) => t.id).filter((id: number) => MARK_TRAITS.has(id));
 /** A guts buff: its own conditions (who may revive it) do not matter to a mark. */
 function markNorm(f: any): any {
@@ -568,7 +624,8 @@ function markNorm(f: any): any {
   return { ...f, buffs: [{ ...b, script: {}, ckSelfIndv: [], ckOpIndv: [] }, ...f.buffs.slice(1)] };
 }
 
-const ALLY_TARGETS = new Set(['ptOne', 'ptAll', 'ptOther', 'ptFull', 'ptOtherFull']);
+// self: a condition on the caster itself, on a mark's trait (Charlemagne S1: when he is the one made invincible).
+const ALLY_TARGETS = new Set(['self', 'ptOne', 'ptAll', 'ptOther', 'ptFull', 'ptOtherFull']);
 /**
  * A function's functvals on an ally target (team player, a pt* target): the
  * traits the target must have (any of them), returned as Effect.holderTraits
@@ -580,6 +637,8 @@ const ALLY_TARGETS = new Set(['ptOne', 'ptAll', 'ptOther', 'ptFull', 'ptOtherFul
 function allyCond(f: any): { f: any; holderTraits?: number[] } {
   const tv: number[] = (f.functvals ?? []).map((t: any) => t.id);
   if (!tv.length || !tv.every((t) => t > 0) || f.funcTargetTeam === 'enemy' || !ALLY_TARGETS.has(f.funcTargetType)) return { f };
+  // On the caster itself: only a trait a mark carries (fixed traits are checked by plain()).
+  if (f.funcTargetType === 'self' && !tv.every((t) => MARK_TRAITS.has(t))) return { f };
   // IncludePassiveIndividuality: passive buffs' traits count too; the engine checks marks (guts) as well.
   const strip = (v: any) => { const { IncludePassiveIndividuality: _p, ...o } = v; return o; };
   const out = { ...f, functvals: [] };
@@ -862,7 +921,23 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
   const drop = (tag: string) => { if (!tag.endsWith(':enemyStatus')) opts.drops?.push(tag); };
   let prevOk = false;
   let afterDamage = false;
+  // State traits given by earlier buffs of these functions (see grantedCond).
+  const granted = new Map<number, { type: string; turns: number[] }>();
+  // Traits pulled from every enemy onto the caster (see pullTraits).
+  const pulled = pullTraits(funcs);
   for (const f0 of funcs) {
+    const pt: number[] = (f0.traitVals ?? []).map((t: any) => t.id);
+    if (pulled.size && f0.funcTargetType === 'self' && pt.length === 1 && pulled.has(pt[0])) {
+      prevOk = false;
+      // The count: one per enemy (the caster's moved trait buffs); the removal clears them.
+      if (f0.funcType === 'gainNpBuffIndividualSum') {
+        const e: Effect = { kind: 'gainNpPerEnemy', target: 'self', lv: (f0.svals ?? []).map((v: any) => ({ value: v.Value ?? 0, turns: -1, count: -1 })) };
+        if (opts.npDamage && !afterDamage) e.pre = true;
+        out.push(e);
+      }
+      continue;
+    }
+    if (f0.funcType === 'moveState' && pulled.has(f0.svals?.[0]?.DependFunc?.traitVals?.[0]?.id)) { prevOk = false; continue; }
     if (opts.npDamage && f0 === opts.npDamage) { prevOk = true; afterDamage = true; continue; }
     const stripped = opts.start ? stripOnField(f0) : { f: f0, onField: false };
     const onField = stripped.onField;
@@ -873,7 +948,11 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     // female or unknown gender; Ashiya Douman S3: by alignment) likewise, checked
     // by the engine on each target when the effect lands (allyCond).
     const { f: fw, whenField } = fieldCond(markNorm(stripped.f), opts.ownFields);
-    const { f: f1, holderTraits } = opts.start ? holderCond(fw) : allyCond(fw);
+    const gc = opts.start ? { f: fw } : grantedCond(fw, granted);
+    const { f: f1, holderTraits } = opts.start ? holderCond(fw) : gc.holderTraits ? gc : allyCond(fw);
+    if ((fw.funcType === 'addState' || fw.funcType === 'addStateShort') && fw.funcTargetTeam !== 'enemy') {
+      for (const t of stateTraitsOf(fw)) granted.set(t, { type: fw.funcTargetType, turns: (fw.svals ?? []).map((v: any) => v.Turn ?? -1) });
+    }
     const { f: f2, stackMax } = traitBuffKeys(f1);
     const { f, grow } = opts.start ? growKeys(f2) : { f: f2, grow: undefined };
     // team=enemy: only runs when an enemy casts it. Never for our side.
@@ -1005,7 +1084,8 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     // a bonus). A non-helpful one is unsupported, quest conditions included.
     if (!isPlain && (!qc || NOT_HELPFUL.has(c.kind) || demerit)) {
       if (NOT_HELPFUL.has(c.kind) || demerit) unsupported.push('cond:' + f.funcType);
-      else drop('cond:' + c.kind);
+      // A mark is no bonus by itself (only what checks it is).
+      else if (c.kind !== 'mark') drop('cond:' + c.kind);
       continue;
     }
     if (demerit) {
@@ -1017,6 +1097,11 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
         turns: v.Turn ?? -1, count: v.Count ?? -1,
       }));
       const e: Effect = { kind: c.kind, target: TARGET[f.funcTargetType], lv: lvAll(svals) };
+      // Only on targets with one of these traits (allyCond): Charlemagne S1's NP seal when he is invincible.
+      if (holderTraits) e.holderTraits = holderTraits;
+      // A seal / stun that gives a state trait (My Fair Soldier): conditions read it (hasTraits).
+      const st = CONTROL_KINDS.has(c.kind) ? stateTraitsOf(f) : [];
+      if (st.length) e.buffTraits = st;
       if (opts.npExtras && sets.length === 5 && sets.some((s) => JSON.stringify(s) !== JSON.stringify(svals))) e.oc = sets.map(lvAll);
       if (c.kind === 'removeTraitBuffs') {
         // How many it removes (Value): without one we cannot tell.

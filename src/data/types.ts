@@ -47,6 +47,9 @@ export type EffectKind =
   // NP charge of value per buff of the target carrying one of Effect.buffTraits
   // (Atlas gainNpBuffIndividualSum, Chloe (Summer) S3; traitBuffs only).
   | 'gainNpPerBuff'
+  // NP charge of value per enemy alive on the field (Lady Avalon S3: a trait
+  // put on every enemy, moved to herself, then gainNpBuffIndividualSum on it).
+  | 'gainNpPerEnemy'
   // Kills the first other ally on the field, in slot order, skipping allies
   // with one of Effect.exceptTraits (Atlas forceInstantDeath on
   // ptSelfAnotherFirst, e.g. Chen Gong's NP). Same replacement as selfDeath.

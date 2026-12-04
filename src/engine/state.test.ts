@@ -10,6 +10,9 @@ import arcRaw from '../../test/fixtures/archetype-earth.json';
 import sojuroRaw from '../../test/fixtures/sojuro.json';
 import chloeRaw from '../../test/fixtures/jp-chloe-summer.json';
 import chloeTriggers from '../../test/fixtures/jp-chloe-summer-triggers.json';
+import nockRaw from '../../test/fixtures/jp-nocknarea.json';
+import avalonRaw from '../../test/fixtures/jp-lady-avalon.json';
+import charlesRaw from '../../test/fixtures/jp-charlemagne.json';
 import { compactServant } from '../data/compact';
 
 const lv = (value: number, turns = -1, count = -1) => ({ value, turns, count });
@@ -600,5 +603,56 @@ describe('Chloe (Summer): manuscripts after NPs, S3 charge per manuscript, S2 re
     // Alone on the field: she stays.
     const alone = end(useSkill(start([member(chloe, 'chl'), member(altria, 'alt')].slice(0, 1)), 'chl', 2, 'chl'));
     expect(alone.front[0]?.key).toBe('chl');
+  });
+});
+
+describe('Nocknarea: My Fair Soldier gates S2 ATK up and S1 NP charge; S3 Arts Seal is harmless', () => {
+  const nock = compactServant(nockRaw as any, new Map());
+  it('converts all three skills', () => {
+    expect(nock.skills.map((k) => k.unsupported)).toEqual([undefined, undefined, undefined]);
+    expect(nock.skills[1].effects[1]).toMatchObject({ kind: 'sealSkill', target: 'ptOther', buffTraits: [2873] });
+    expect(nock.skills[1].effects[2]).toMatchObject({ kind: 'atkUp', target: 'ptOther', holderTraits: [2873] });
+    expect(nock.skills[0].effects[1]).toMatchObject({ kind: 'gainNp', target: 'ptAll', holderTraits: [2873] });
+  });
+  it('S1 charges only the allies S2 made My Fair Soldiers; S2 seals their skills', () => {
+    const s0 = start([member(nock, 'nock'), member(altria, 'alt'), member(siegfried, 'sieg')]);
+    const g = (s: BattleState, k: string) => unit(s, k).gauge;
+    const before = useSkill(s0, 'nock', 1);
+    expect(g(before, 'alt')).toBe(g(s0, 'alt'));
+    let s = useSkill(s0, 'nock', 2);
+    expect(canSkill(unit(s, 'alt'))).toBe(false);
+    expect(canSkill(unit(s, 'nock'))).toBe(true);
+    expect(mods(unit(s, 'alt'), enemy(), 'buster').atkMod).toBeGreaterThan(mods(unit(s0, 'alt'), enemy(), 'buster').atkMod);
+    expect(mods(unit(s, 'nock'), enemy(), 'buster').atkMod).toBe(mods(unit(s0, 'nock'), enemy(), 'buster').atkMod);
+    s = useSkill(s, 'nock', 1);
+    expect(g(s, 'alt')).toBe(g(s0, 'alt') + 3000);
+    expect(g(s, 'nock')).toBe(g(s0, 'nock'));
+  });
+});
+
+describe('Lady Avalon S3: NP per enemy on the field', () => {
+  const avalon = compactServant(avalonRaw as any, new Map());
+  it('charges 20% per living enemy', () => {
+    expect(avalon.skills[2].unsupported).toBeUndefined();
+    expect(avalon.skills[2].effects.find((e) => e.kind === 'gainNpPerEnemy')).toMatchObject({ target: 'self' });
+    const s0 = start([member(avalon, 'av'), member(altria, 'alt'), member(siegfried, 'sieg')]);
+    const n = s0.field.filter((i) => i >= 0 && s0.enemies[i].hp > 0).length;
+    expect(n).toBeGreaterThan(1);
+    // Her class passive charges 20% at battle start.
+    expect(unit(s0, 'av').gauge).toBe(2000);
+    const s = useSkill(s0, 'av', 3);
+    expect(unit(s, 'av').gauge - unit(s0, 'av').gauge).toBe(2000 * n);
+    expect(unit(s, 'alt').gauge).toBe(unit(s0, 'alt').gauge);
+  });
+});
+
+describe('Charlemagne S1 (upgraded): his own NP seal only when he made himself invincible', () => {
+  const raw = charlesRaw as any;
+  const charles = compactServant({ ...raw, skills: raw.skills.filter((k: any) => k.num !== 1 || k.id === 2055351) }, new Map());
+  it('seals his NP when targeting himself, not when targeting an ally', () => {
+    expect(charles.skills[0].unsupported).toBeUndefined();
+    const s0 = start([member(charles, 'ch'), member(altria, 'alt'), member(siegfried, 'sieg')]);
+    expect(canNp(unit(useSkill(s0, 'ch', 1, 'ch'), 'ch'))).toBe(false);
+    expect(canNp(unit(useSkill(s0, 'ch', 1, 'alt'), 'ch'))).toBe(true);
   });
 });
