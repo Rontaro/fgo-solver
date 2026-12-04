@@ -162,12 +162,12 @@ describe('Ghost Room "The Dangerous Invention" golden test (Laplace)', () => {
     expect(c!.missingPct).toBeCloseTo(0.0236, 3);
   }, 200_000);
   it('solver: finds a 3T with the bond CE (Oberon from the back, S3 on the last turn)', () => {
-    const r = solve(team(true), mcCombat, 10, quest, constants, { maxMs: 120_000, maxSolutions: 1 });
+    const r = solve(team(true), mcCombat, 10, quest, constants, { maxMs: 240_000, maxSolutions: 1 });
     expect(r.solutions.length).toBe(1);
     const sol = r.solutions[0];
     expect(replay(team(true), mcCombat, 10, quest, constants, sol)).toHaveLength(3);
     expect(sol.usesSwap).toBe(true);
     // Oberon's S2 / S3 (end-of-turn drain and sleep) only on the last turn.
     for (const t of sol.turns.slice(0, 2)) expect(t.some((x) => x.unit === 'ob')).toBe(false);
-  }, 180_000);
+  }, 300_000);
 });

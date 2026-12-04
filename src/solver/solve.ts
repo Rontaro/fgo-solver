@@ -3,7 +3,7 @@ import { inForm } from '../data/forms';
 import { STATUS_TRAITS } from '../data/status';
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
-import { initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, soleTarget, canNp, canSkill, isHarmful, skillEffects, mcValueUp, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit } from '../engine/state';
+import { initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, skillEffects, mcValueUp, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit } from '../engine/state';
 import { fireNp } from '../engine/np';
 import { damageBound, type BoundCtx } from './bound';
 import type { UpgradeHints } from './upgrades';
@@ -452,7 +452,11 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
   };
   // Some NP gives NP charge to other units (see wastedCharge).
   // Some skill removes field traits (subField): the quest's traits are part of the state.
-  const subField = team.some((m) => m.svt.skills.some((k) => skillEffects(k).some((e) => e.kind === 'subField')));
+  // Traits that conditions of the team check (Effect.holderTraits): marks carrying them matter.
+  const markChecked = new Set(team.flatMap((m) => [...m.svt.skills.flatMap((k) => skillEffects(k)), ...(m.svt.np?.extra ?? [])].flatMap((e) => e.holderTraits ?? [])));
+  // Field traits change during the battle (Tezcatlipoca S3, Archetype: EARTH's NP): part of the state.
+  const fieldFx = (e: Effect) => e.kind === 'subField' || e.kind === 'addField';
+  const subField = team.some((m) => m.svt.skills.some((k) => skillEffects(k).some(fieldFx)) || !!m.svt.np?.extra.some(fieldFx) || !!m.svt.supportNp?.extra.some(fieldFx));
   const partyChargeNp = team.some((m) => [m.svt.np, m.svt.supportNp].some((np) => np?.extra.some((e) => e.kind === 'gainNp' && e.target !== 'self')));
   /** Most NP charge a support NP can give the others (CompactServant.supportNp), 0 for none. */
   const supportCharge = (u: Unit) => {
@@ -675,7 +679,9 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
       if (last && (e.kind === 'npGainUp' || e.kind === 'regainNp')) continue;
       if (e.opTraits && !traitAhead(s.wave, e.opTraits)) continue;
       // shortenSkill: on the last turn only when it brings a skill back for this turn.
-      const counts = (u: Unit | null): u is Unit => !!u && (!e.holderTraits || u.svt.traits.some((t) => e.holderTraits!.includes(t))) && (e.kind === 'shortenSkill'
+      // A mark (guts) counts only when some effect of the team checks its traits.
+      if (e.kind === 'mark') { if (e.buffTraits?.some((t) => markChecked.has(t))) relevant = true; continue; }
+      const counts = (u: Unit | null): u is Unit => !!u && (!e.holderTraits || hasTraits(u, e.holderTraits)) && (e.kind === 'shortenSkill'
         ? !last || u.cd.some((c) => c > 0 && c <= v.value) : helps(e, u));
       if (e.target === 'ptOne') {
         for (const u of s.front) if (counts(u)) { targets.add(u.key); relevant = true; }
@@ -975,6 +981,8 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
   function chargeTo(effects: readonly Effect[], idx: number, caster: string | null, u: Unit): number {
     let n = 0;
     for (const e of effects) {
+      // A gauge multiplier: at most value/1000 of a full bar (an upper bound for the bounds).
+      if (e.kind === 'multiplyNp' && (e.target === 'ptAll' || e.target === 'ptOne' || (caster !== null && e.target === 'self' && caster === u.key))) { n += Math.trunc(10000 * (e.lv[idx]?.value ?? 0) / 1000); continue; }
       if (e.kind !== 'gainNp') continue;
       const v = e.lv[idx]?.value ?? 0;
       const hits = e.target === 'ptAll' || e.target === 'ptOne' ||

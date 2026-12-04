@@ -22,7 +22,11 @@ const ALL_CARDS: Card[] = ['arts', 'buster', 'quick'];
 type Side = 'ally' | 'enemy';
 const SIDE: Record<string, Side> = {
   self: 'ally', ptOne: 'ally', ptAll: 'ally', ptOther: 'ally', ptFull: 'ally', ptOtherFull: 'ally',
-  ptselectOneSub: 'ally',
+  ptselectOneSub: 'ally', ptOneOther: 'ally',
+  // Every other unit on the field (Miyu S3's trait): only ignored effects use it (TARGET has none).
+  fieldOther: 'ally',
+  // The ally with the lowest HP ratio (Percival's NP heal): only ignored effects use it.
+  ptOneHpLowestRate: 'ally',
   enemy: 'enemy', enemyAll: 'enemy',
 };
 const TARGET: Record<string, TargetKind> = {
@@ -49,7 +53,7 @@ const BUFF_KIND: Record<string, EffectKind> = {
 };
 // Functions we model. Only on allies.
 const FUNC_KIND: Record<string, EffectKind> = {
-  gainNp: 'gainNp', shortenSkill: 'shortenSkill', replaceMember: 'orderChange',
+  gainNp: 'gainNp', gainMultiplyNp: 'multiplyNp', shortenSkill: 'shortenSkill', replaceMember: 'orderChange',
   gainStar: 'gainStar',
 };
 
@@ -60,7 +64,7 @@ const FUNC_KIND: Record<string, EffectKind> = {
 const IGNORED_BUFFS_ALLY = new Set([
   'invincible', 'specialInvincible', 'avoidance', 'upDefence', 'upDefencecommandall',
   'upCriticaldamage', 'upCriticalpoint', 'upCriticalrate', 'upStarweight', 'upDropstar',
-  'upTolerance', 'upToleranceSubstate', 'regainHp', 'guts', 'gutsRatio',
+  'upTolerance', 'upToleranceSubstate', 'regainHp',
   'upHate', 'avoidState', 'upGrantstate', 'upGivegainHp', 'upGainHp', 'addMaxhp', 'upDamagedropnp',
   'upResistInstantdeath', 'upNonresistInstantdeath',
   // Turns face cards into another type (Altria's Dragon's Core): face cards are
@@ -69,6 +73,8 @@ const IGNORED_BUFFS_ALLY = new Set([
   // Hit through enemy invincible/evade: it can only help (the only enemy
   // invincible we model, Oberon's NP, is counted as 0 damage: conservative).
   'pierceInvincible', 'breakAvoidance',
+  // Ignores the enemy's damage cut (Sojuro's NP): we keep the cut, an under-estimate.
+  'pierceSubdamage',
   // Damage cut / defence down on our side: survival only, enemies do not attack
   // in the model.
   'subSelfdamage', 'downDefence', 'downDefencecommandall',
@@ -121,6 +127,8 @@ const IGNORED_BUFFS_ENEMY = new Set([
   'upFuncHpReduce', 'upNonresistInstantdeath',
   // Enemy healing received down / blocked: we do not model enemy healing.
   'downGainHp', 'donotRecovery',
+  // Enemy NP gain when damaged down (Amakusa S2): their charge never matters.
+  'downDropnp',
   // Enemy immunity to debuffs: we never count our debuffs on enemies.
   'avoidState',
   // Flat damage received up on the enemy (Melusine's NP): extra damage we do not count.
@@ -336,6 +344,8 @@ function classify(f: any, ctx: Ctx = { depth: 0, flip: false }): Class {
     const t: string | undefined = f.buffs?.[0]?.type;
     if (!t) return { cls: 'unsupported', reason: 'buff:none' };
     if (side === 'ally' && BUFF_KIND[t]) return { cls: 'apply', kind: BUFF_KIND[t] };
+    // Guts: survival only, but its trait (3024) is checked by others: a mark at depth 0, else ignored.
+    if (side === 'ally' && (t === 'guts' || t === 'gutsRatio')) return ctx.depth === 0 && !ctx.flip && markTraitsOf(f).length ? { cls: 'apply', kind: 'mark' } : { cls: 'ignore' };
     if (side === 'enemy' && ENEMY_DEBUFF_KIND[t] && ctx.depth === 0 && !ctx.flip) return { cls: 'apply', kind: ENEMY_DEBUFF_KIND[t] };
     // A status some buffs check (burn, curse...): recorded on the enemy.
     if (side === 'enemy' && IGNORED_BUFFS_ENEMY.has(t) && statusTraitsOf(f).length && ctx.depth === 0 && !ctx.flip) return { cls: 'apply', kind: 'enemyStatus' };
@@ -399,6 +409,15 @@ function classify(f: any, ctx: Ctx = { depth: 0, flip: false }): Class {
   if (side === 'ally' && f.funcType === 'moveState' && f.svals?.[0]?.DependFunc?.funcType === 'subState'
     && SIDE[f.svals[0].DependFunc.funcTargetType] === 'ally'
     && (f.svals[0].DependFunc.traitVals ?? []).length && f.svals[0].DependFunc.traitVals.every((t: any) => DEBUFF_TRAITS.has(t.id))) return { cls: 'ignore' };
+  // Our skill heals the enemies (Benienma S3): skills come before any damage
+  // in a wave, at full HP. Not an enemy's own heal (trigger, flip).
+  if (side === 'enemy' && ctx.depth === 0 && !ctx.flip && f.funcType === 'gainHp') return { cls: 'ignore' };
+  // Longer buffs on us / longer DoT on enemies (Cait Cu S1): helpful, not counted.
+  if (ctx.depth === 0 && !ctx.flip && f.funcType === 'extendBuffturn' && svalSets(f).every((set) => set.every((v: any) => (v.Value ?? 0) > 0))) {
+    const tl: number[] = f.svals?.[0]?.TargetList ?? [];
+    if (side === 'ally' && tl.length && !tl.some((t) => DEBUFF_TRAITS.has(t))) return { cls: 'ignore', drop: 'func:extendBuffturn' };
+    if (side === 'enemy' && tl.length && tl.every((t) => DEBUFF_TRAITS.has(t))) return { cls: 'ignore' };
+  }
   if (side === 'ally' && f.funcType === 'subState') {
     const tv: number[] = (f.traitVals ?? []).map((t: any) => t.id);
     if (tv.length && tv.every((id) => DEBUFF_TRAITS.has(id) || UNMODELLED_BUFF_TRAITS.has(id))) return { cls: 'ignore' };
@@ -486,6 +505,8 @@ interface ConvOpts {
   svtId?: number;
   /** The servant id it transforms into, modelled as its 'high' form (crossTarget). */
   crossTo?: number;
+  /** Field traits the servant's own skills / NP add (addFieldChangeToField): see Effect.whenField. */
+  ownFields?: Set<number>;
 }
 
 /**
@@ -515,6 +536,31 @@ function holderCond(f: any): { f: any; holderTraits?: number[] } {
   return { f: out, holderTraits: traits };
 }
 
+/**
+ * A buff whose script INDIVIDUALITIE names a field trait the servant's own kit
+ * adds (ConvOpts.ownFields: Archetype: EARTH's Millennium Castle): the
+ * condition is removed and returned as Effect.whenField (the buff sleeps while
+ * the field lacks it).
+ */
+function fieldCond(f: any, ownFields?: Set<number>): { f: any; whenField?: number[] } {
+  const b = f.buffs?.[0];
+  const t = b?.script?.INDIVIDUALITIE?.id;
+  if (!ownFields || typeof t !== 'number' || !ownFields.has(t) || (f.functvals ?? []).length
+    || !Object.keys(b.script).every((k: string) => k === 'INDIVIDUALITIE' || k === 'ProgressSelfTurn')) return { f };
+  const { INDIVIDUALITIE: _i, ...rest } = b.script;
+  return { f: { ...f, buffs: [{ ...b, script: rest }, ...f.buffs.slice(1)] }, whenField: [t] };
+}
+
+/** Buff traits a mark carries (EffectKind mark): guts (3024). */
+const MARK_TRAITS = new Set([3024]);
+const markTraitsOf = (f: any): number[] => (f.buffs?.[0]?.vals ?? []).map((t: any) => t.id).filter((id: number) => MARK_TRAITS.has(id));
+/** A guts buff: its own conditions (who may revive it) do not matter to a mark. */
+function markNorm(f: any): any {
+  const b = f.buffs?.[0];
+  if (!b || (b.type !== 'guts' && b.type !== 'gutsRatio') || f.funcTargetTeam === 'enemy') return f;
+  return { ...f, buffs: [{ ...b, script: {}, ckSelfIndv: [], ckOpIndv: [] }, ...f.buffs.slice(1)] };
+}
+
 const ALLY_TARGETS = new Set(['ptOne', 'ptAll', 'ptOther', 'ptFull', 'ptOtherFull']);
 /**
  * A function's functvals on an ally target (team player, a pt* target): the
@@ -527,7 +573,11 @@ const ALLY_TARGETS = new Set(['ptOne', 'ptAll', 'ptOther', 'ptFull', 'ptOtherFul
 function allyCond(f: any): { f: any; holderTraits?: number[] } {
   const tv: number[] = (f.functvals ?? []).map((t: any) => t.id);
   if (!tv.length || !tv.every((t) => t > 0) || f.funcTargetTeam === 'enemy' || !ALLY_TARGETS.has(f.funcTargetType)) return { f };
-  return { f: { ...f, functvals: [] }, holderTraits: tv };
+  // IncludePassiveIndividuality: passive buffs' traits count too; the engine checks marks (guts) as well.
+  const strip = (v: any) => { const { IncludePassiveIndividuality: _p, ...o } = v; return o; };
+  const out = { ...f, functvals: [] };
+  for (const k of ['svals', ...OC_SVALS]) if (f[k]) out[k] = f[k].map(strip);
+  return { f: out, holderTraits: tv };
 }
 
 /**
@@ -765,7 +815,8 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     // Skills, NPs, Mystic Codes: functvals on an ally target (Mary Anning S1:
     // female or unknown gender; Ashiya Douman S3: by alignment) likewise, checked
     // by the engine on each target when the effect lands (allyCond).
-    const { f: f1, holderTraits } = opts.start ? holderCond(stripped.f) : allyCond(stripped.f);
+    const { f: fw, whenField } = fieldCond(markNorm(stripped.f), opts.ownFields);
+    const { f: f1, holderTraits } = opts.start ? holderCond(fw) : allyCond(fw);
     const { f: f2, stackMax } = traitBuffKeys(f1);
     const { f, grow } = opts.start ? growKeys(f2) : { f: f2, grow: undefined };
     // team=enemy: only runs when an enemy casts it. Never for our side.
@@ -829,6 +880,18 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
       continue;
     }
     if (f.funcType === 'transformServant' && idleTransform(f)) continue;
+    // A field of our own (Archetype: EARTH's NP): its traits join the field.
+    if (f.funcType === 'addFieldChangeToField' && f.funcTargetType === 'self' && opts.ownFields) {
+      prevOk = false;
+      const v0 = svals[0] ?? {};
+      const add: number[] = v0.FieldIndividuality ?? [];
+      if (add.length && add.every((t) => t > 0 && opts.ownFields!.has(t)) && svals.every((v: any) => (v.Rate ?? 1000) >= 1000)) {
+        const e: Effect = { kind: 'addField', target: 'self', lv: svals.map((v: any) => ({ value: 1, turns: v.Turn ?? -1, count: -1 })), addTraits: add };
+        if (opts.npDamage && !afterDamage) e.pre = true;
+        out.push(e);
+      }
+      continue;
+    }
     // Field trait removal on our side (Tezcatlipoca S3), and the Mystic Code
     // boost passive (masterSkillValueUp): both guaranteed and unconditioned only.
     const bt0: string | undefined = f.buffs?.[0]?.type;
@@ -874,6 +937,8 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     const c = classify(f, ctx);
     if (c.cls === 'ignore') { if (c.drop) drop(c.drop); continue; }
     if (c.cls === 'unsupported') { unsupported.push(c.reason); continue; }
+    // A target only the ignore lists accept (ptOneOther: Mash S2's invincible).
+    if (!TARGET[f.funcTargetType]) { unsupported.push('target:' + f.funcTargetType); continue; }
     const demerit = !!c.demerit;
     // Helpful effect under a condition we cannot evaluate: dropped (we only lose
     // a bonus). A non-helpful one is unsupported, quest conditions included.
@@ -915,6 +980,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     if (opts.start && (f.funcTargetType === 'ptFull' || f.funcTargetType === 'ptOtherFull')) e.full = true;
     if (onField) e.onField = true;
     if (holderTraits) e.holderTraits = holderTraits;
+    if (whenField) e.whenField = whenField;
     if (opts.npExtras && sets.length === 5 && sets.some((s) => JSON.stringify(s) !== JSON.stringify(svals))) {
       e.oc = sets.map((s, i) => lvOf(s, setOk[i]));
     }
@@ -963,6 +1029,11 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     if (grow) {
       if (!isGrowKind(c.kind)) { drop('grow:' + c.kind); continue; }
       e.grow = grow;
+    }
+    if (c.kind === 'mark') {
+      // Count -1: a guts is spent on death, never by our attacks.
+      e.lv = e.lv.map((v) => ({ ...v, value: 1, count: -1 }));
+      e.buffTraits = markTraitsOf(f);
     }
     if (c.kind === 'traitBuff') {
       // Its value is only "present" (Atlas Value is the trait it adds: not ours).
@@ -1081,6 +1152,8 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
     damageNpStateIndividualFix: ['Target', 'Correction', 'IncludeIgnoreIndividuality'],
     damageNpRare: ['Target', 'Correction', 'TargetRarityList'],
     damageNpHpratioLow: ['Target'],
+    // Beast Ereshkigal: Value2 + Correction * battle point phase (Chaldea); taken at phase 0.
+    damageNpBattlePointPhase: ['Target', 'Correction', 'Value2', 'DamageRateBattlePointPhase'],
     // AddIndividualty: read by neither Chaldea's damage.dart nor us (Lord Logres, Mash, Altria Caster Berserker).
     damageNpIndividual: ['AddIndividualty', 'AddIndividualtyList'],
     damageNpIndividualSum: ['Target', 'TargetList', 'Correction', 'Value2', 'ParamAddMaxCount', 'IncludeIgnoreIndividuality', 'IgnoreIndivUnreleaseable'],
@@ -1296,7 +1369,12 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
   const selfTraits = new Set<number>(svt.traits.map((t: any) => t.id));
   const hides = FORM_HIDES[svt.id];
   const cross = hides ? null : crossTarget(svt, others);
-  const base: ConvOpts = { selfTraits, triggers, hpMin: svt.hpBase, ...(cross && { crossTo: cross.id }) };
+  // Field traits its own skills / NPs add: passive buffs keyed on them wait for the field.
+  const ownFields = new Set<number>();
+  for (const p of [...svt.skills, ...svt.noblePhantasms]) for (const f of p.functions ?? []) {
+    if (f.funcType === 'addFieldChangeToField') for (const v of f.svals ?? []) for (const t of v.FieldIndividuality ?? []) ownFields.add(t);
+  }
+  const base: ConvOpts = { selfTraits, triggers, hpMin: svt.hpBase, ...(cross && { crossTo: cross.id }), ...(ownFields.size && { ownFields }) };
   // A form change (e.g. Mélusine, Ptolemaios) swaps skills and NP: the highest
   // priority skill/NP picked below may only exist after it. Checked on every
   // skill and NP variant, not only the chosen ones.
@@ -1306,6 +1384,11 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
   }
   const append2 = svt.appendPassive?.find((a: any) => a.num === 101)?.skill;
   const append5 = append5Of(svt.appendPassive?.find((a: any) => a.num === 104)?.skill);
+  // Append 3: ATK up vs a class (self, permanent; one sval per append level). Kept only when fully plain.
+  const a3skill = svt.appendPassive?.find((a: any) => a.num === 102)?.skill;
+  const a3uns: string[] = [];
+  const append3 = a3skill ? convertFunctions(a3skill.functions, a3uns, { ...base, drops: [] }) : [];
+  const a3ok = !a3uns.length && append3.length > 0 && append3.every((e) => e.target === 'self' && e.kind === 'atkUp' && e.lv.every((v) => v.turns === -1));
   const eventPassives = eventPassivesOf(svt, unsupported, base);
   const castBlock = new Set<number>();
   const passiveDrops: string[] = [];
@@ -1355,6 +1438,7 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     ...(eventPassives.length && { eventPassives }),
     append2: append2 ? append2.functions[0].svals.map((v: any) => v.Value) : [],
     ...(append5 && { append5 }),
+    ...(a3ok && { append3 }),
     np,
     ...(supportNp && { supportNp }),
     unsupported: uniq(unsupported),

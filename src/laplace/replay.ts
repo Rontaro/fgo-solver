@@ -107,6 +107,7 @@ export function build(t: CorpusTeam, l: Lookup): Built | { skip: string } {
       skillLv: [0, 1, 2].map((k) => Math.min(10, Math.max(1, s.skillLvs[k] ?? 10))) as [number, number, number],
       append2Lv: Math.min(s.appendLvs?.[1] ?? 0, svt.append2.length), fou: s.atkFou ?? 0,
       ...(svt.append5 && s.appendLvs?.[4] && { append5Lv: Math.min(10, s.appendLvs[4]) }),
+      ...(svt.append3 && s.appendLvs?.[2] && { append3Lv: Math.min(10, s.appendLvs[2]) }),
       ce, ceLv: ce ? Math.min(Math.max(1, s.equip!.lv ?? 1), ce.atkGrowth.length) : 1, ceMlb: !!s.equip?.limitBreak,
     });
   });

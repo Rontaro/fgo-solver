@@ -6,6 +6,9 @@ import {
 } from './state';
 import { fireNp } from './np';
 import { castoria, altria, siegfried, kaleidoscope, mcCombat, prisonRuins, constants, member } from './test-helpers';
+import arcRaw from '../../test/fixtures/archetype-earth.json';
+import sojuroRaw from '../../test/fixtures/sojuro.json';
+import { compactServant } from '../data/compact';
 
 const lv = (value: number, turns = -1, count = -1) => ({ value, turns, count });
 const fill = (value: number, turns = -1, count = -1) => Array.from({ length: 10 }, () => lv(value, turns, count));
@@ -529,5 +532,33 @@ describe('per-part marks, deferred effects, buff effectiveness, cast block', () 
     // Without the blocker in the party the buff lands.
     const t = useSkill(start([member(altria, 'a'), member(merlin, 'm')]), 'm', 1);
     expect(mods(unit(t, 'a'), enemy(), 'buster').atkMod).toBe(200);
+  });
+});
+
+describe('field of our own and gauge multiplier', () => {
+  const dmg = (a: BattleState, b: BattleState) => a.enemies.reduce((t, e, i) => t + e.hp - b.enemies[i].hp, 0);
+  it("Archetype: EARTH: the passive card ups sleep until her NP raises Millennium Castle", () => {
+    const arc = compactServant(arcRaw as any);
+    expect(arc.np!.extra[0]).toMatchObject({ kind: 'addField', addTraits: [2829] });
+    expect(arc.passives.filter((e) => e.whenField?.includes(2829))).toHaveLength(3);
+    let s = initBattle([member(arc, 'arc', { npLv: 1 })], mcCombat, 10, prisonRuins, constants);
+    expect(s.front[0]!.dormant).toHaveLength(3);
+    s = { ...s, front: [{ ...s.front[0]!, gauge: 30000 }] };
+    const r1 = fireNp(s, 'arc');
+    expect(r1.state.cond.fieldTraits).toContain(2829);
+    expect(r1.state.front[0]!.dormant ?? []).toHaveLength(0);
+    // The field comes before the damage: the first NP already has the +30% arts (same damage as the second).
+    const r2 = fireNp({ ...r1.state, front: [{ ...r1.state.front[0]!, gauge: 30000 }], enemies: s.enemies }, 'arc');
+    expect(dmg(s, r2.state)).toBe(dmg(s, r1.state));
+    const noField = fireNp({ ...s, front: [{ ...s.front[0]!, svt: { ...arc, np: { ...arc.np!, extra: arc.np!.extra.slice(1) } } }] }, 'arc');
+    expect(dmg(s, r1.state) / dmg(s, noField.state)).toBeCloseTo(1.3, 1);
+  });
+  it('Sojuro S2 doubles his gauge (gainMultiplyNp)', () => {
+    const so = compactServant(sojuroRaw as any);
+    expect(so.skills[1].unsupported).toBeUndefined();
+    expect(so.skills[1].effects[0]).toMatchObject({ kind: 'multiplyNp', target: 'self' });
+    let s = initBattle([member(so, 'so')], mcCombat, 10, prisonRuins, constants);
+    s = { ...s, front: [{ ...s.front[0]!, gauge: 4000 }] };
+    expect(useSkill(s, 'so', 2).front[0]!.gauge).toBe(8000);
   });
 });

@@ -87,7 +87,20 @@ const ENEMY_SELF_BUFFS_OK = new Set([
   // delayFunction at a turn end (ours too), when the wave is already dead.
   'commandattackAfterFunction', 'commandattackBeforeFunction', 'attackAfterFunction', 'attackBeforeFunction',
   'selfturnstartFunction', 'selfturnendFunction', 'delayFunction',
+  // Its chance to inflict death / its DoT stronger / its own death immunity: nothing of our damage.
+  'upGrantInstantdeath', 'upFuncHpReduce', 'avoidInstantdeath',
 ]);
+/**
+ * Death / damage / entry triggers whose skill (Atlas skill id, checked by
+ * hand: raw quests carry only the id) cannot change our damage or its HP pool.
+ */
+const SAFE_ENEMY_TRIGGERS: Record<number, string> = {
+  960590: 'Handover: allies NP damage up (their NP, never fired)',
+  970391: 'SHARK PIRATES entry: text only',
+  966523: 'Mors death: DoT on us',
+  966524: 'Mors on damage: DoT on us',
+};
+const TRIGGER_TYPES = new Set(['deadFunction', 'entryFunction', 'damageFunction']);
 /** Buffs that enter our damage formula (see Enemy.defUp / dmgCut). */
 const MODELLED: Record<string, 'defUp' | 'dmgCut'> = { upDefence: 'defUp', subSelfdamage: 'dmgCut' };
 interface Defence { defUp: number; dmgCut: number; noDebuff: boolean; }
@@ -119,6 +132,8 @@ function checkPassive(where: string, funcs: readonly RawFunc[], out: string[], s
         const vs = (f.svals ?? []).map((x) => x.Value ?? 0);
         if (vs.some((v) => v < 0)) out.push(`${where}: buff ${t} with a negative value`);
         else (f.funcTargetType === 'self' ? self : side)[k] += Math.max(0, ...vs);
+      } else if (TRIGGER_TYPES.has(t) && (f.svals ?? []).length && f.svals!.every((v) => v.Value !== undefined && SAFE_ENEMY_TRIGGERS[v.Value])) {
+        // a known harmless trigger
       } else if (!ENEMY_SELF_BUFFS_OK.has(t)) out.push(`${where}: buff ${t}`);
     } else if (!ENEMY_SELF_FUNCS_OK.has(f.funcType)) out.push(`${where}: ${f.funcType}`);
   }

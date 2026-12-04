@@ -152,7 +152,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   }
   front[ui] = { ...u, buffs, gauge: Math.min(gaugeCap(u.npLv), u.gauge + refund) };
 
-  const post: EffectDraft = { front, cond: state.cond, enemies, field: state.field };
+  const post: EffectDraft = { front, cond: pre.cond, enemies, field: state.field };
   applyExtras(post, np.extra, false, ocLv, npLv, unitKey, turnTarget);
 
   // enemies holds the reserve too (full HP until it enters): every enemy dead
@@ -160,7 +160,8 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   const after = post.enemies!;
   // A unit that died (selfDeath) takes its auras with it.
   const died = front.some((x, i) => !x && state.front[i]);
-  const next = refillField({ ...state, front, enemies: after, npsFired: state.npsFired + 1, starsNext: npStars(state, np.extra, ocLv, npLv) });
+  // cond: field traits an extra changed (addField, subField).
+  const next = refillField({ ...state, front, cond: post.cond, enemies: after, npsFired: state.npsFired + 1, starsNext: npStars(state, np.extra, ocLv, npLv) });
   return { state: died ? syncAuras(next) : next, killedAll: after.every((e) => e.hp <= 0), minMargin };
 }
 
@@ -180,6 +181,6 @@ function fireEffectsOnly(state: BattleState, front: (BattleState['front'][number
   applyExtras(d, np.extra, true, ocLv, u0.npLv, u0.key, target);
   applyExtras(d, np.extra, false, ocLv, u0.npLv, u0.key, target);
   const died = front.some((x, i) => !x && state.front[i]);
-  const next = refillField({ ...state, front, enemies: d.enemies!, npsFired: state.npsFired + 1, starsNext: npStars(state, np.extra, ocLv, u0.npLv) });
+  const next = refillField({ ...state, front, cond: d.cond, enemies: d.enemies!, npsFired: state.npsFired + 1, starsNext: npStars(state, np.extra, ocLv, u0.npLv) });
   return { state: died ? syncAuras(next) : next, killedAll: false, minMargin: Infinity };
 }

@@ -5,6 +5,14 @@ export type TargetKind = 'self' | 'ptOne' | 'ptAll' | 'ptOther' | 'enemy' | 'ene
 export type EffectKind =
   | 'atkUp' | 'cardUp' | 'npDmgUp' | 'powerUp' | 'npGainUp' | 'ocUp'
   | 'gainNp' | 'shortenSkill' | 'orderChange'
+  // NP gauge times (1000 + value) / 1000 (Atlas gainMultiplyNp, Sojuro S2: x2), capped.
+  | 'multiplyNp'
+  // Adds Effect.addTraits to the field (Atlas addFieldChangeToField, Archetype:
+  // EARTH's NP: Millennium Castle). Buffs with Effect.whenField wake up.
+  | 'addField'
+  // A buff we do not model that conditions others check by its traits (guts:
+  // Tezcatlipoca S1's ATK up for allies with guts): kept with Effect.buffTraits only.
+  | 'mark'
   | 'dmgPlus'              // flat damage (addDamage), added after flooring (engine dmgPlus)
   // Buff effectiveness up (Atlas buffRate, e.g. Oberon S3): while active, every
   // buff of its holder that carries one of Effect.rateOf (buff traits) counts
@@ -100,6 +108,14 @@ export interface Effect {
   eventId?: number;
   /** subField: the field traits it removes. */
   subTraits?: number[];
+  /** addField: the field traits added. */
+  addTraits?: number[];
+  /**
+   * A buff active only while the field has one of these traits (a passive's
+   * buff script INDIVIDUALITIE naming a field its own kit creates: Archetype:
+   * EARTH's card ups in Millennium Castle). Dormant otherwise.
+   */
+  whenField?: number[];
   /** buffRate: the buff traits it amplifies (Atlas script.UpBuffRateBuffIndiv). */
   rateOf?: number[];
   /**
@@ -253,6 +269,12 @@ export interface CompactServant {
   passives: Effect[];
   eventPassives?: EventPassive[]; // omitted when empty
   append2: number[];       // starting NP charge per append level, in 0.01%
+  /**
+   * Append 3 "Anti-<class> Attack" (Atlas upAtk vs a class trait, self,
+   * permanent): Effect.lv has one entry per append level. Omitted when absent
+   * or not modelled.
+   */
+  append3?: Effect[];
   /**
    * Append 5 "Skill Reload" (Atlas shortenSkillAfterUseSkill, Value 1, once
    * per skill): per append level, how many skill uses get their cooldown cut
