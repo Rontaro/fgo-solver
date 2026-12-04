@@ -8,7 +8,7 @@ import type { CompactServant, CompactCE, CompactMC, Constants, Effect, EffectKin
  * table are shared between states, so cloning is cheap for the solver.
  */
 
-export type BuffKind = Extract<EffectKind, 'atkUp' | 'cardUp' | 'npDmgUp' | 'powerUp' | 'npGainUp' | 'ocUp' | 'dmgPlus' | 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar' | 'regainNp'>;
+export type BuffKind = Extract<EffectKind, 'atkUp' | 'cardUp' | 'npDmgUp' | 'powerUp' | 'npGainUp' | 'ocUp' | 'dmgPlus' | 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar' | 'regainNp' | 'mcValueUp'>;
 export interface Buff {
   readonly kind: BuffKind; readonly value: number; readonly turns: number; readonly count: number;
   readonly cards?: readonly Card[]; readonly opTraits?: readonly number[];
@@ -22,6 +22,10 @@ export interface Buff {
   readonly classRel?: Record<string, Record<string, number>>;
   /** From a passive, a CE or an event passive (battle start): cannot be removed (clearBuffs). */
   readonly passive?: true;
+  /** stun: Effect.noSwap (the holder cannot be swapped out). */
+  readonly noSwap?: true;
+  /** Effect.fieldTraits of the effect that gave it: a subField that removes them all removes it. */
+  readonly field?: readonly number[];
 }
 /**
  * A deferred effect waiting on its holder (Effect.deferred): it runs at the
@@ -37,6 +41,11 @@ export interface Unit {
   readonly buffs: readonly Buff[];
   /** Deferred effects on this unit (see Pending). */
   readonly pending: readonly Pending[];
+  /**
+   * Append 5 "Skill Reload": cooldown cuts left (CompactServant.append5), and
+   * the skills (bit num-1) already cut once. Omitted when none.
+   */
+  readonly reload?: number; readonly reloaded?: number;
   /** The buffs it casts fail (CompactServant.castBlockTraits of a party member). */
   readonly castBlocked?: true;
   /** HP left, tracked only for servants with lossHp effects (CompactServant.hp, no HP fou). */
@@ -66,6 +75,8 @@ export interface Enemy {
   readonly debuffs?: readonly EnemyDebuff[];
   /** Traits of our statuses on it (EffectKind enemyStatus, data/status.ts), within its wave. */
   readonly status?: readonly number[];
+  /** Made invincible by our NP (EffectKind enemyInvincible): our damage on it is 0 for the rest of the turn. */
+  readonly invincible?: true;
 }
 /**
  * A debuff on an enemy (EffectKind defDown / cardResDown). count: attacks it
@@ -146,6 +157,8 @@ export const skillEffects = (k: Skill): readonly Effect[] => (k.starOption ? [..
 export interface QuestCond { readonly fieldTraits: readonly number[]; readonly eventId: number; }
 export interface TeamMember {
   svt: CompactServant; lv: number; npLv: number; skillLv: [number, number, number]; append2Lv: number;
+  /** Append 5 "Skill Reload" level (CompactServant.append5), 0 = none. Optional: 0. */
+  append5Lv?: number;
   fou: number; ce: CompactCE | null; ceLv: number; ceMlb: boolean; key: string;
 }
 /**
@@ -199,10 +212,13 @@ const views = new WeakMap<CompactServant, CompactServant>();
 export function usableServant(svt: CompactServant): CompactServant {
   let v = views.get(svt);
   if (!v) {
-    const bad = svt.skills.some((k) => k.unsupported?.length) || !!svt.np?.unsupported?.length;
+    // A support NP stands in only for a servant with no damage NP at all (not for an unsupported one).
+    const dropSupport = !!svt.supportNp && (!!svt.np || !!svt.supportNp.unsupported?.length);
+    const bad = svt.skills.some((k) => k.unsupported?.length) || !!svt.np?.unsupported?.length || dropSupport;
     v = bad ? {
       ...svt, skills: svt.skills.filter((k) => !k.unsupported?.length),
       np: svt.np?.unsupported?.length ? null : svt.np,
+      supportNp: dropSupport ? undefined : svt.supportNp,
     } : svt;
     views.set(svt, v);
   }
@@ -306,12 +322,12 @@ export const canSkill = (u: Unit): boolean => !u.buffs.some((b) => b.kind === 's
 export const isHarmful = (e: Effect): boolean =>
   // classRel may lower a relation (Semiramis: Assassin vs Caster x1): harmful-capable.
   // transform may be worse (an AoE NP on a single boss): never forced either.
-  (e.kind === 'lossNp' && !e.deferred) || e.kind === 'lossHp' || e.kind === 'selfDeath' || e.kind === 'allyDeath' || e.kind === 'classRel' || e.kind === 'transform' || e.kind === 'clearBuffs' || e.kind === 'removeTraitBuffs' || CONTROL.has(e.kind) || e.lv.some((v) => v.value < 0);
-const MOD_FIELD: Record<Exclude<BuffKind, 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar' | 'regainNp'>, keyof Mods> = {
+  (e.kind === 'lossNp' && !e.deferred) || e.kind === 'lossHp' || e.kind === 'selfDeath' || e.kind === 'allyDeath' || e.kind === 'classRel' || e.kind === 'transform' || e.kind === 'clearBuffs' || e.kind === 'removeTraitBuffs' || e.kind === 'subField' || e.kind === 'enemyInvincible' || CONTROL.has(e.kind) || e.lv.some((v) => v.value < 0);
+const MOD_FIELD: Record<Exclude<BuffKind, 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar' | 'regainNp' | 'mcValueUp'>, keyof Mods> = {
   atkUp: 'atkMod', cardUp: 'cardMod', npDmgUp: 'npDmgMod', powerUp: 'powerMod',
   npGainUp: 'npGainMod', ocUp: 'ocUp', dmgPlus: 'dmgPlus',
 };
-export const isBuffKind = (k: EffectKind): k is BuffKind => k in MOD_FIELD || k === 'buffRate' || k === 'classRel' || k === 'traitBuff' || k === 'regainStar' || k === 'regainNp' || CONTROL.has(k);
+export const isBuffKind = (k: EffectKind): k is BuffKind => k in MOD_FIELD || k === 'buffRate' || k === 'classRel' || k === 'traitBuff' || k === 'regainStar' || k === 'regainNp' || k === 'mcValueUp' || CONTROL.has(k);
 const NO_PENDING: readonly Pending[] = [];
 
 // --- affinity ------------------------------------------------------------
@@ -367,6 +383,8 @@ function toBuff(e: Effect, kind: BuffKind, v: LevelVal): Buff {
   if (e.classRel) b.classRel = e.classRel;
   if (e.grow) b.grow = e.grow;
   if (e.opAll) b.opAll = true;
+  if (e.noSwap) b.noSwap = true;
+  if (e.fieldTraits) b.field = e.fieldTraits;
   return b;
 }
 
@@ -451,12 +469,17 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     if (d.stars !== undefined && !e.deferred) d.stars = Math.min(MAX_STARS, d.stars + v.value);
     return;
   }
-  if (isEnemyDebuff(e.kind) || e.kind === 'enemyStatus') {
+  if (isEnemyDebuff(e.kind) || e.kind === 'enemyStatus' || e.kind === 'enemyInvincible') {
     if ((e.target !== 'enemy' && e.target !== 'enemyAll') || !d.enemies || !d.field) return;
     const es = d.enemies.slice();
     const living = d.field.filter((ei) => ei >= 0 && es[ei].hp > 0);
     const hit = e.target === 'enemyAll' ? living
       : [enemyTarget ?? soleTarget({ enemies: es, field: d.field, target: d.target ?? -1, npsFired: d.npsFired ?? 0 })].filter((ei) => living.includes(ei));
+    if (e.kind === 'enemyInvincible') {
+      for (const ei of hit) es[ei] = { ...es[ei], invincible: true };
+      d.enemies = es;
+      return;
+    }
     if (e.kind === 'enemyStatus') {
       const add = e.buffTraits ?? [];
       for (const ei of hit) {
@@ -480,7 +503,22 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     if (e.holderTraits && !f[i]!.svt.traits.some((t) => e.holderTraits!.includes(t))) return;
     f[i] = effectOn(f[i]!, e, v);
   };
-  if (e.kind === 'selfDeath') {
+  if (e.kind === 'subField') {
+    // The quest loses these field traits; buffs that needed one of them go
+    // (on the back line too, when the draft has it).
+    const gone = e.subTraits ?? [];
+    const cond = { ...d.cond, fieldTraits: d.cond.fieldTraits.filter((t) => !gone.includes(t)) };
+    d.cond = cond;
+    const keep = (u: Unit): Unit => {
+      const buffs = u.buffs.filter((b) => !b.field || b.field.some((t) => cond.fieldTraits.includes(t)));
+      return buffs.length === u.buffs.length ? u : { ...u, buffs };
+    };
+    for (let i = 0; i < d.front.length; i++) if (d.front[i]) d.front[i] = keep(d.front[i]!);
+    const dd = d as EffectDraft & { back?: readonly Unit[] };
+    if (dd.back) dd.back = dd.back.map(keep);
+    return;
+  }
+  if (e.kind === 'selfDeath' && !e.deferred) {
     if (e.target !== 'self' || casterKey === null) throw new Error('selfDeath on another target');
     f[frontIndex(f, casterKey)] = null;
     return;
@@ -534,6 +572,9 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
     inRange(m.npLv, 1, 5, what('npLv'));
     m.skillLv.forEach((l, i) => inRange(l, 1, 10, what(`skillLv[${i}]`)));
     inRange(m.append2Lv, 0, m.svt.append2.length, what('append2Lv'));
+    const a5 = m.append5Lv ?? 0;
+    inRange(a5, 0, 10, what('append5Lv'));
+    const reload = a5 > 0 ? m.svt.append5?.[a5 - 1] ?? 0 : 0;
     if (!Number.isFinite(m.fou) || m.fou < 0) throw new Error(`${what('fou')} must be a finite number >= 0: ${m.fou}`);
     if (m.ce) inRange(m.ceLv, 1, m.ce.atkGrowth.length, what('ceLv'));
 
@@ -571,6 +612,7 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
       key: m.key, svt, lv: m.lv, npLv: m.npLv, skillLv: [...m.skillLv],
       atk: m.svt.atkGrowth[m.lv - 1] + m.fou + (m.ce ? m.ce.atkGrowth[m.ceLv - 1] : 0),
       gauge: Math.min(gaugeCap(m.npLv), gauge), cd: [0, 0, 0], buffs, pending: NO_PENDING,
+      ...(reload > 0 && { reload, reloaded: 0 }),
       ...(m.svt.hp && { hp: m.svt.hp[m.lv - 1] }),
       ...(castBlocked && { castBlocked: true as const }),
     };
@@ -645,9 +687,30 @@ export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, ta
   const after = d.front[ui]!;
   const cd: [number, number, number] = [after.cd[0], after.cd[1], after.cd[2]];
   cd[i] = skill.cooldown[idx];
-  d.front[ui] = { ...after, cd };
+  // Append 5 "Skill Reload": the used skill's cooldown -1, once per skill.
+  if (after.reload && !((after.reloaded ?? 0) & (1 << i))) {
+    cd[i] = Math.max(0, cd[i] - 1);
+    d.front[ui] = { ...after, cd, reload: after.reload - 1, reloaded: (after.reloaded ?? 0) | (1 << i) };
+  } else d.front[ui] = { ...after, cd };
   return d;
 }
+
+/**
+ * Mystic Code skill effectiveness, permille (Chaldea skill.dart: 1000 + the
+ * masterSkillValueUp buffs of the units on the field). Each value is
+ * multiplied by it and truncated (FunctionExecutor.updateDataValsWithEffectiveness),
+ * except the kinds NO_VALUE_UP lists.
+ */
+export const mcValueUp = (s: BattleState): number => {
+  let up = 1000;
+  for (const u of s.front) for (const b of u?.buffs ?? []) if (b.kind === 'mcValueUp') up += b.value;
+  return up;
+};
+// Chaldea constData ignoreValueUp: function types subState, shortenSkill,
+// (force)instantDeath, replaceMember; buff types upChagetd, donotAct,
+// donotSkill, donotNoble. And our kinds whose value is a flag (1 = applied).
+const NO_VALUE_UP = new Set<EffectKind>(['ocUp', 'stun', 'sealSkill', 'sealNp', 'shortenSkill', 'clearBuffs', 'removeTraitBuffs',
+  'selfDeath', 'allyDeath', 'orderChange', 'transform', 'classRel', 'traitBuff', 'enemyStatus', 'enemyInvincible', 'subField']);
 
 /** index is 0-based (mc.skills[index], mcCd[index]). swap = [frontIdx, backIdx] for order change. */
 export function useMc(state: BattleState, index: number, mc: CompactMC, mcLv: number, targetKey?: string, swap?: [number, number]): BattleState {
@@ -657,8 +720,9 @@ export function useMc(state: BattleState, index: number, mc: CompactMC, mcLv: nu
   inRange(mcLv, 1, skill.cooldown.length, 'mcLv');
   const d = draft(state);
   const idx = mcLv - 1;
+  const up = mcValueUp(state);
   for (const e of skill.effects) {
-    if (e.kind !== 'orderChange') { applyEffect(d, e, e.lv[idx], null, targetKey); continue; }
+    if (e.kind !== 'orderChange') { applyEffect(d, e, up === 1000 || NO_VALUE_UP.has(e.kind) ? e.lv[idx] : { ...e.lv[idx], value: Math.trunc(e.lv[idx].value * up / 1000) }, null, targetKey); continue; }
     if (e.lv[idx].value === 0) throw new Error('order change not available at this level');
     if (d.swapped) throw new Error('order change already used');
     if (!swap) throw new Error('order change needs a swap');
@@ -666,6 +730,7 @@ export function useMc(state: BattleState, index: number, mc: CompactMC, mcLv: nu
     const out = d.front[a];
     const inn = d.back[b];
     if (!out || !inn) throw new Error('invalid order change slots');
+    if (out.buffs.some((x) => x.noSwap)) throw new Error(`${out.key} cannot be swapped out`);
     const back = d.back.slice();
     d.front[a] = inn;
     back[b] = out;
@@ -685,7 +750,7 @@ export function useMc(state: BattleState, index: number, mc: CompactMC, mcLv: nu
  * delayFunction skills after the turn progress, so a buff they grant with
  * turns 1 is active next turn).
  */
-function tick(u: Unit): Unit {
+function tick(u: Unit): Unit | null {
   let changed = u.cd[0] > 0 || u.cd[1] > 0 || u.cd[2] > 0;
   const buffs: Buff[] = [];
   for (const b0 of u.buffs) {
@@ -706,7 +771,11 @@ function tick(u: Unit): Unit {
       else { due.push(p); if (p.times > 1) left.push({ ...p, wait: 1, times: p.times - 1 }); }
     }
     out = { ...out, pending: left.length ? left : NO_PENDING };
-    for (const p of due) out = effectOn(out, { ...p.e, deferred: undefined }, p.v);
+    for (const p of due) {
+      // A deferred death: the unit leaves the field (the back line fills the slot at the next wave).
+      if (p.e.kind === 'selfDeath') return null;
+      out = effectOn(out, { ...p.e, deferred: undefined }, p.v);
+    }
   }
   return out;
 }
@@ -777,7 +846,7 @@ export function mods(unit: Unit, enemy: Enemy, card: Card): Mods {
   const m: Mods = { atkMod: 0, cardMod: 0, npDmgMod: 0, powerMod: 0, npGainMod: 0, ocUp: 0, dmgPlus: 0 };
   const rates = unit.buffs.filter((b) => b.kind === 'buffRate');
   for (const b of unit.buffs) {
-    if (b.kind === 'buffRate' || b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun' || b.kind === 'classRel' || b.kind === 'traitBuff' || b.kind === 'regainStar' || b.kind === 'regainNp' || !buffApplies(b, enemy, card)) continue;
+    if (b.kind === 'buffRate' || b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun' || b.kind === 'classRel' || b.kind === 'traitBuff' || b.kind === 'regainStar' || b.kind === 'regainNp' || b.kind === 'mcValueUp' || !buffApplies(b, enemy, card)) continue;
     m[MOD_FIELD[b.kind]] += rates.length ? rated(b, rates) : b.value;
   }
   return m;

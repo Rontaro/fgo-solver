@@ -1,11 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import type { CompactServant, Effect } from '../data/types';
 import type { Quest, TeamMember } from '../engine/state';
-import { altria, castoria, kaleidoscope, mcCombat, constants, member } from '../engine/test-helpers';
+import { altria, castoria as castoriaFull, kaleidoscope, mcCombat, constants, member } from '../engine/test-helpers';
 import type { RawQuest } from '../engine/quest';
 import { solve, type Solution } from './solve';
 import { autocomplete, candidateScore, equippedMember, type AutocompleteRequest, type CeFill, type Slot } from './autocomplete';
 import { handleMessage, type OutMsg, type SolvePayload, type AutocompletePayload } from './worker-handler';
+// These tests predate support NPs: Castoria (and what is built from her) without
+// her party ATK up NP (CompactServant.supportNp), as they were written.
+const castoria = { ...castoriaFull, supportNp: undefined };
 
 const fill = (value: number) => Array.from({ length: 10 }, () => ({ value, turns: -1, count: -1 }));
 const gain = (value: number): Effect => ({ kind: 'gainNp', target: 'ptAll', lv: fill(value) });

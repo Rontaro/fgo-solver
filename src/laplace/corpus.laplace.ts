@@ -23,6 +23,8 @@ interface Row {
   t: CorpusTeam; names: string[]; skip?: string; replay?: ReplayResult;
   /** member key -> name; drop audit tags of the parts the replay used ("Name S1: cond:atkUp"). */
   keyName?: Map<string, string>; drops?: string[];
+  /** member key -> why its NP is not modelled (NoblePhantasm.unsupported). */
+  npWhy?: Map<string, string>;
   /** Every servant and CE of the team is out on NA. */
   na?: boolean;
   solver?: { found: boolean; exhausted: boolean; ms: number; turns?: number };
@@ -61,7 +63,8 @@ function category(r: Row): string {
   if (p.reason.startsWith('wave not cleared')) return 'damage short';
   if (/not enough stars/.test(p.reason)) return 'stars short (hit star drops not modelled)';
   if (/gauge below/.test(p.reason)) return 'NP gauge short';
-  if (/has no damage NP/.test(p.reason)) return 'support NP fired (not modelled)';
+  const noNp = /^([fb]\d) has no NP we model/.exec(p.reason);
+  if (noNp) return `NP not modelled: ${named(noNp[1])} (${r.npWhy?.get(noNp[1]) ?? '?'})`;
   if (/usable on the last turn only/.test(p.reason)) return `last-turn-only skill used earlier: ${named(p.reason.replace(/ is usable.*/, ''))}`;
   if (/has no skill/.test(p.reason)) return `unsupported skill: ${p.reason}`;
   return `engine: ${named(p.reason)}`;
@@ -95,6 +98,7 @@ describe.skipIf(!existsSync(`${DIR}/corpus.json`))('Laplace corpus', () => {
       if ('skip' in b) { row.skip = b.skip; continue; }
       const built = b;
       row.keyName = new Map(b.team.map((m) => [m.key, names.get(m.svt.id) ?? m.svt.name]));
+      row.npWhy = new Map(b.team.map((m) => [m.key, (m.svt.np ?? m.svt.supportNp)?.unsupported?.join(' ') ?? 'none']));
       row.replay = replayTeam(t, b, l.constants);
       // The drops of what the replay used: skills cast, NPs fired, passives and CEs of the whole party.
       const used = new Set<string>(['passive', 'ce', 'ceMlb']);

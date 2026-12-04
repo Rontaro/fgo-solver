@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { CompactMC, CompactServant, Effect, EffectKind, TargetKind } from '../data/types';
 import type { Enemy, Quest, TeamMember } from '../engine/state';
-import { altria, castoria, siegfried, kaleidoscope, mcCombat, prisonRuins, constants, member } from '../engine/test-helpers';
+import { altria, castoria as castoriaFull, siegfried, kaleidoscope, mcCombat, prisonRuins, constants, member } from '../engine/test-helpers';
 import { solve, replay, simulate, type Solution, type SolveOptions } from './solve';
 import { bruteMinActions } from './brute-reference';
 import { initBattle, endTurn, nextWave } from '../engine/state';
@@ -9,6 +9,9 @@ import { fireNp } from '../engine/np';
 import arashRaw from '../../test/fixtures/arash.json';
 import chenGongRaw from '../../test/fixtures/chen-gong.json';
 import { compactServant } from '../data/compact';
+// These tests predate support NPs: Castoria (and what is built from her) without
+// her party ATK up NP (CompactServant.supportNp), as they were written.
+const castoria = { ...castoriaFull, supportNp: undefined };
 
 // Stats output only with SOLVER_LOG=1 (like the engine benchmark's BENCH=1).
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};

@@ -73,8 +73,8 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   const ui = front.findIndex((x) => x?.key === unitKey);
   if (ui < 0) throw new Error(`unit ${unitKey} is not on the front line`);
   const u0 = front[ui]!;
-  const np = u0.svt.np;
-  if (!np) throw new Error(`${unitKey} has no damage NP`);
+  const np = u0.svt.np ?? u0.svt.supportNp;
+  if (!np) throw new Error(`${unitKey} has no NP we model`);
   if (u0.gauge < 10000) throw new Error(`${unitKey} NP gauge below 100%`);
   if (!canNp(u0)) throw new Error(`${unitKey} cannot fire its NP (seal / stun)`);
   if (np.noDamage) return fireEffectsOnly(state, front, ui, np);
@@ -123,7 +123,8 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
     const defMod = (t.defUp ?? 0) - debuffSum(t, 'defDown', np.card);
     for (const b of u.buffs) if (b.count > 0 && buffApplies(b, t, np.card)) used.add(b);
     const se = specificRate(np, u.svt.traits, t, (tab) => tab[ocLv - 1][npLv - 1], u.svt.rarity, u.buffs);
-    const damage = npDamage({
+    // Invincible (Oberon's NP earlier this turn): no damage, and no refund counted.
+    const damage = t.invincible ? 0 : npDamage({
       atk: u.atk, mult, card: np.card, cardMod: m.cardMod,
       classAtk: a.classAtk, triangle: triangleOf(u, t, a.triangle), attribute: a.attribute,
       atkMod: m.atkMod, defMod, npDmgMod: m.npDmgMod, powerMod: m.powerMod,
@@ -131,7 +132,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
     });
     minMargin = Math.min(minMargin, damage / t.hp);
     const { hits, hpLeft } = hitsOnEnemy(t.hp, splitHits(damage, np.hits));
-    refund += npRefund({
+    if (!t.invincible) refund += npRefund({
       npRate: np.npRate[npLv - 1], card: np.card, cardMod: m.cardMod, tdRate: t.tdRate, npGainMod: m.npGainMod,
     }, hits);
     enemies[ti] = { ...consumeDebuffs(t, np.card), hp: hpLeft };

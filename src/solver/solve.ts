@@ -3,7 +3,7 @@ import { inForm } from '../data/forms';
 import { STATUS_TRAITS } from '../data/status';
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
-import { initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, soleTarget, canNp, canSkill, isHarmful, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit } from '../engine/state';
+import { initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, soleTarget, canNp, canSkill, isHarmful, skillEffects, mcValueUp, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit } from '../engine/state';
 import { fireNp } from '../engine/np';
 import { damageBound, type BoundCtx } from './bound';
 import type { UpgradeHints } from './upgrades';
@@ -296,7 +296,40 @@ function further(p: Partial, q: Partial | null): boolean {
   return pd ? p.missingDamagePct! < q.missingDamagePct! : p.gaugeShort! < q.gaugeShort!;
 }
 
+/** A skill that puts someone to sleep or kills its caster at a later turn end (Oberon S3, Habetrot S3). */
+const lateHarm = (k: Skill) => k.effects.some((e) => e.deferred && (e.kind === 'stun' || e.kind === 'selfDeath'));
+
+/**
+ * Two passes when a member has a lateHarm skill. First with those skills on
+ * the last turn only (as if Skill.lastTurnOnly): using them earlier is rarely
+ * right and multiplies the search. Only when that pass ends with every line
+ * explored and no clear, the rest of the time goes to a full search. The
+ * first pass's clears are real clears; a full search could only add lines
+ * that use them earlier.
+ */
 export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
+  opts: SolveOptions): SolveResult {
+  // First pass on a narrower search: skills with a delayed harm (sleep, death)
+  // on the last turn only, no support NPs and no NP that makes the enemies
+  // invincible (Oberon's: a support's NP, rarely the clearer; each such NP
+  // multiplies the charge targets worth trying). The full search runs only
+  // when that pass is exhausted without a solution.
+  const late = quest.waves.length >= 2 && team.some((m) => m.svt.skills.some(lateHarm));
+  const odd = (m: TeamMember) => !!m.svt.supportNp || !!m.svt.np?.extra.some((e) => e.kind === 'enemyInvincible');
+  if (!late && !team.some(odd)) return solveOnce(team, mc, mcLv, quest, constants, opts);
+  const t0 = performance.now();
+  const narrow = team.map((m) => (late && m.svt.skills.some(lateHarm)) || odd(m)
+    ? { ...m, svt: { ...m.svt, supportNp: undefined, np: odd(m) && !m.svt.supportNp ? null : m.svt.np,
+      skills: late ? m.svt.skills.map((k) => (lateHarm(k) && !k.lastTurnOnly ? { ...k, lastTurnOnly: ['first pass'] } : k)) : m.svt.skills } }
+    : m);
+  const a = solveOnce(narrow, mc, mcLv, quest, constants, opts);
+  const left = opts.maxMs - (performance.now() - t0);
+  if (a.solutions.length || !a.exhausted || left <= 0) return a;
+  const b = solveOnce(team, mc, mcLv, quest, constants, { ...opts, maxMs: left });
+  return { ...b, best: b.best && a.best && !further(b.best, a.best) ? a.best : b.best ?? a.best, stats: { ...b.stats, ms: performance.now() - t0 } };
+}
+
+function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
   opts: SolveOptions): SolveResult {
   const t0 = performance.now();
   const deadline = t0 + opts.maxMs;
@@ -356,7 +389,8 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
     }
     return n;
   };
-  const seals = (s: BattleState, m: Move) => effectsOf(s, m).some((e) => (e.kind === 'sealSkill' || e.kind === 'stun') && e.target !== 'enemy' && e.target !== 'enemyAll');
+  // A deferred seal / sleep lands at the turn end: it blocks nothing this turn.
+  const seals = (s: BattleState, m: Move) => effectsOf(s, m).some((e) => (e.kind === 'sealSkill' || e.kind === 'stun') && !e.deferred && e.target !== 'enemy' && e.target !== 'enemyAll');
   const orderFor = (s: BattleState): Move[] => {
     // A skill on cooldown that the shortens left could bring back this turn (never without a shorten in the team).
     const cut = hasShorten ? shortenLeft(s, moves) : 0;
@@ -401,7 +435,7 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
   ])].some((es) => es.some((e) => e.kind === 'shortenSkill'));
   // The move order changes the outcome only through shortens (which skills they reach)
   // and seals; otherwise skill effects commute and the order needs no place in the memo key.
-  const orderMatters = hasShorten || team.some((m) => m.svt.skills.some((k) => skillEffects(k).some((e) => e.kind === 'sealSkill' || e.kind === 'stun')));
+  const orderMatters = hasShorten || team.some((m) => m.svt.skills.some((k) => skillEffects(k).some((e) => (e.kind === 'sealSkill' || e.kind === 'stun') && !e.deferred)));
   // Stars covering every star option of the team that does something we
   // model, each used once in a turn (per servant, its costlier form): a hand
   // (or a next hand) of at least this many is as good as any larger one.
@@ -417,7 +451,18 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
     mcSources: mc.skills.map((_, i) => i),
   };
   // Some NP gives NP charge to other units (see wastedCharge).
-  const partyChargeNp = team.some((m) => m.svt.np?.extra.some((e) => e.kind === 'gainNp' && e.target !== 'self'));
+  // Some skill removes field traits (subField): the quest's traits are part of the state.
+  const subField = team.some((m) => m.svt.skills.some((k) => skillEffects(k).some((e) => e.kind === 'subField')));
+  const partyChargeNp = team.some((m) => [m.svt.np, m.svt.supportNp].some((np) => np?.extra.some((e) => e.kind === 'gainNp' && e.target !== 'self')));
+  /** Most NP charge a support NP can give the others (CompactServant.supportNp), 0 for none. */
+  const supportCharge = (u: Unit) => {
+    let n = 0;
+    for (const e of u.svt.supportNp?.extra ?? []) {
+      if (e.kind !== 'gainNp' || e.target === 'self' || e.target === 'enemy' || e.target === 'enemyAll') continue;
+      n += Math.max(...e.lv.map((v) => v.value), ...(e.oc ?? []).flat().map((v) => v.value));
+    }
+    return n;
+  };
   const capCd = (c: number, wave: number) => (hasShorten ? c : Math.min(c, left(wave)));
   /** Whether a buff on u can still change one of its NPs from this wave on. */
   const buffMatters = (b: Buff, u: Unit, wave: number) =>
@@ -446,22 +491,30 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
   };
   // Deferred effects still to run before the last wave's NPs (the others never matter).
   const pendingHash = (u: Unit, wave: number) => u.pending
-    .filter((p) => wave + p.wait <= lastWave && (u.svt.np || p.e.kind === 'shortenSkill'))
+    .filter((p) => wave + p.wait <= lastWave && (u.svt.np || u.svt.supportNp || p.e.kind === 'shortenSkill'))
     .map((p) => intern(`${p.e.kind},${p.v.value},${p.v.turns},${p.v.count},${p.wait},${p.times},${p.e.cards?.join('') ?? ''},${p.e.opTraits?.join('.') ?? ''},${p.e.rateOf ?? ''},${p.e.buffTraits ?? ''}`))
     .sort((x, y) => x - y).join('.');
   // Per wave: the normalisation above depends on it.
   const unitHashes = quest.waves.map(() => new WeakMap<Unit, string>());
+  // Asleep for good and not swappable (Oberon S3's target): it never acts
+  // again, so its cooldowns, gauge and buffs no longer matter (its auras on
+  // the others are in their buffs, its star regeneration in starHash). Not
+  // when a death of its own is pending (its slot would free up).
+  const asleepForGood = (u: Unit) =>
+    u.buffs.some((b) => b.kind === 'stun' && b.turns < 0) && u.buffs.some((b) => b.noSwap) && !u.pending.some((p) => p.e.kind === 'selfDeath');
   // Gauge and buffs only matter on a unit with a damaging NP.
   const unitHash = (u: Unit | null, wave: number) => {
     if (!u) return '-';
     let h = unitHashes[wave].get(u);
+    if (h === undefined && asleepForGood(u)) h = `${buildOf.get(u.key)}Z`;
     if (h === undefined) {
       h = `${buildOf.get(u.key)}${u.svt.form === 'low' ? 'L' : ''}:${capCd(u.cd[0], wave)},${capCd(u.cd[1], wave)},${capCd(u.cd[2], wave)}`;
-      if (u.svt.np) h += `:${u.gauge}:${buffsHash(u, wave)}`;
+      if (u.svt.np || u.svt.supportNp) h += `:${u.gauge}:${buffsHash(u, wave)}`;
       // Seals / stuns and HP matter on any unit (they block its skills / NP).
       const ctl = u.buffs.filter((b) => b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun');
       if (ctl.length) h += `:c${ctl.map((b) => `${b.kind}${b.turns}`).sort().join('.')}`;
       if (u.hp !== undefined) h += `:h${u.hp}`;
+      if (u.reload) h += `:r${u.reload}.${u.reloaded}`;
       if (u.pending.length) h += `:${pendingHash(u, wave)}`;
       unitHashes[wave].set(u, h);
     }
@@ -480,7 +533,7 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
     if (h === undefined) {
       h = es.map((e) => (e.debuffs?.length
         ? `${e.hp}~${e.debuffs.map((d) => `${d.kind}:${d.value}:${d.count}:${d.cards?.join('/') ?? ''}`).sort().join(';')}`
-        : `${e.hp}`) + (e.status?.length ? `!${e.status.join('.')}` : '')).join(',');
+        : `${e.hp}`) + (e.status?.length ? `!${e.status.join('.')}` : '') + (e.invincible ? '#' : '')).join(',');
       enemyHashes.set(es, h);
     }
     return h;
@@ -509,7 +562,7 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
   const stateHash = (s: BattleState, canon: boolean) => {
     const cache = stateHashes[canon ? 1 : 0];
     let h = cache.get(s);
-    if (h === undefined) { h = `${partyHash(s, canon)}|${enemyHash(s.enemies)}|${s.field.join(',')}`; cache.set(s, h); }
+    if (h === undefined) { h = `${partyHash(s, canon)}|${enemyHash(s.enemies)}|${s.field.join(',')}${subField ? `|q${s.cond.fieldTraits.join('.')}` : ''}`; cache.set(s, h); }
     return h;
   };
 
@@ -573,6 +626,8 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
    * never counts for a buster NP (buster cards give no NP, a game rule).
    */
   const helps = (e: { kind: Effect['kind']; cards?: readonly Card[] }, u: Unit): boolean =>
+    // A support NP: its charge and its overcharge (OC-scaled effects).
+    (!!u.svt.supportNp && (e.kind === 'gainNp' || e.kind === 'ocUp')) ||
     // A unit with forms: either kit's NP (it may transform before firing).
     (u.svt.forms ? [u.svt.np, inForm(u.svt, u.svt.form === 'low' ? 'high' : 'low').np] : [u.svt.np]).some((np) => {
       if (!np || np.noDamage) return false;
@@ -588,6 +643,11 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
       const v = e.lv[idx];
       if (e.target === 'ptOne') needTarget = true;
       if (e.kind === 'transform' && v?.value) { relevant = true; continue; } // a form change: always worth trying
+      // A death at this turn's end brings in the back line next wave (Habetrot S3).
+      if (e.kind === 'selfDeath' && e.deferred && caster !== null) {
+        if (!last && s.back.length > 0 && s.wave + (e.deferred.at === 'delay' ? e.deferred.turns : 1) <= lastWave) relevant = true;
+        continue;
+      }
       if (!v || v.value === 0 || e.kind === 'orderChange' || e.kind === 'lossNp' || isHarmful(e)) continue;
       // Stars: for a star option this turn when the hand is short (gainStar),
       // or a later turn (regainStar).
@@ -764,6 +824,7 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
     if (pos === order.length) {
       if (prune && s.wave !== lastWave && wastedCharge(s)) { stats.delayPrunes++; return; }
       if (prune && starsMatter && starsLeftOver(s)) { stats.delayPrunes++; return; }
+      if (prune && s.wave !== lastWave && sleeperShort(s, pos, order)) { stats.delayPrunes++; return; }
       firePhase(s);
       return;
     }
@@ -773,6 +834,7 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
       return;
     }
     const last = s.wave === lastWave;
+    if (prune && !last && sleeperShort(s, pos, order)) { stats.delayPrunes++; return; }
     branch(s, expand(s, order[pos], last), last, (x) => moveNode(x, pos + 1, order));
   }
 
@@ -789,22 +851,57 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
     for (const u of s.front) {
       // A unit with forms may get its NP from a transform: its charge counts too.
       if (!u?.svt.np && !u?.svt.forms) continue;
-      let need = 10000 - u.gauge;
-      for (let p = pos; p < moves.length && need > 0; p++) {
-        const m = moves[p];
-        if (m.kind === 'skill') {
-          const c = s.front[m.slot];
-          if (!c || c.cd[m.num - 1] > cut) continue;
-          const sk = c.svt.skills.find((k) => k.num === m.num);
-          if (sk) need -= chargeTo(skillEffects(sk), c.skillLv[m.num - 1] - 1, c.key, u);
-        } else if (s.mcCd[m.index] === 0) {
-          need -= chargeTo(mc.skills[m.index].effects, mcIdx, null, u);
-        }
-      }
+      // Asleep or NP-sealed this turn: no effect we model lifts it.
+      if (!canNp(u)) continue;
+      // A support NP on the field may charge it (supportCharge: at most).
+      let need = needOf(s, pos, moves, u, cut);
+      for (const o of s.front) if (o && o !== u && canNp(o)) need -= supportCharge(o);
       if (need <= 0) return 0;
       best = Math.min(best, need);
     }
     return best === Infinity ? 10000 : best;
+  }
+  /** The gauge u still misses for 100% after every charge left in moves[pos..] (gaugeShortfall). */
+  function needOf(s: BattleState, pos: number, moves: readonly Move[], u: Unit, cut: number): number {
+    let need = 10000 - u.gauge;
+    for (let p = pos; p < moves.length && need > 0; p++) {
+      const m = moves[p];
+      if (m.kind === 'skill') {
+        const c = s.front[m.slot];
+        if (!c || c.cd[m.num - 1] > cut) continue;
+        const sk = c.svt.skills.find((k) => k.num === m.num);
+        if (sk) need -= chargeTo(skillEffects(sk), c.skillLv[m.num - 1] - 1, c.key, u);
+      } else if (s.mcCd[m.index] === 0) {
+        // Rounded up: a bound (the engine truncates each value).
+        need -= Math.ceil(chargeTo(mc.skills[m.index].effects, mcIdx, null, u) * mcValueUp(s) / 1000);
+      }
+    }
+    return need;
+  }
+  /**
+   * idleSleeper, early (move phase): the target of a sleep skill used this
+   * turn cannot fire this turn (asleep, sealed, or the charge left, with the
+   * most the other units' NPs can give it, cannot fill it).
+   */
+  function sleeperShort(s: BattleState, pos: number, moves: readonly Move[]): boolean {
+    const cut = hasShorten ? shortenLeft(s, moves.slice(pos)) : 0;
+    for (const key of sleeperTargets(s)) {
+      const u = s.front.find((v) => v?.key === key);
+      if (!u || !u.svt.np || !canNp(u)) return true;
+      let need = needOf(s, pos, moves, u, cut);
+      if (need > 0 && partyChargeNp) {
+        for (const o of s.front) {
+          if (!o || o === u) continue;
+          need -= supportCharge(o);
+          for (const e of o.svt.np?.extra ?? []) {
+            if (e.kind !== 'gainNp' || e.target === 'self' || e.target === 'enemy' || e.target === 'enemyAll') continue;
+            need -= Math.max(...e.lv.map((v) => v.value), ...(e.oc ?? []).flat().map((v) => v.value));
+          }
+        }
+      }
+      if (need > 0) return true;
+    }
+    return false;
   }
   /**
    * Stars left over (before firing): a skill used without its star option
@@ -857,12 +954,13 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
       const caster = x.kind === 'mc' ? null : s.front.find((u) => u?.key === x.unit)!;
       const idx = caster ? caster.skillLv[x.num! - 1] - 1 : mcIdx;
       if (s.wave + sk.cooldown[idx] < quest.waves.length) continue;
+      const up = caster ? 1000 : mcValueUp(s);
       const wasted = s.front.every((u) => {
-        if (!u?.svt.np) return true;
+        if (!u?.svt.np && !u?.svt.supportNp) return true;
         let g = 0;
         for (const e of sk.effects) {
           if (e.kind !== 'gainNp') continue;
-          const v = e.lv[idx]?.value ?? 0;
+          const v = Math.trunc((e.lv[idx]?.value ?? 0) * up / 1000);
           if (e.target === 'ptAll' || (e.target === 'ptOne' && x.target === u.key) ||
             (caster && (e.target === 'self' ? caster.key === u.key : e.target === 'ptOther' && caster.key !== u.key))) g += v;
         }
@@ -889,7 +987,9 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
   function firePhase(s: BattleState): void {
     if (!visit(`${lastKey(s)}F${stateHash(s, true)}`)) return;
     const shooters = s.front.filter((u): u is Unit => !!u && u.svt.np !== null && canNp(u));
-    if (!shooters.some((u) => u.gauge >= 10000)) {
+    // A charged support NP that charges the others may fill a shooter.
+    const fills = s.front.some((u) => !!u && u.gauge >= 10000 && canNp(u) && supportCharge(u) > 0);
+    if (!shooters.some((u) => u.gauge >= 10000) && !(fills && shooters.length)) {
       const short = shooters.length ? Math.min(...shooters.map((u) => 10000 - u.gauge)) : 10000;
       record({ wave: s.wave + 1, turn: s.turn, reason: shooters.length ? 'no NP charged' : 'no damaging NP on the front line', gaugeShort: short });
       return;
@@ -910,9 +1010,12 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
     let fired = false;
     for (let slot = 0; slot < s.front.length; slot++) {
       const u = s.front[slot];
-      if (!u || !u.svt.np || used & (1 << slot) || u.gauge < 10000 || !canNp(u)) continue;
+      const np = u?.svt.np ?? u?.svt.supportNp;
+      if (!u || !np || used & (1 << slot) || u.gauge < 10000 || !canNp(u)) continue;
+      // A support NP only before some damage NP still to come (it cannot clear).
+      if (np.noDamage && !s.front.some((o, i) => o && o.svt.np && !o.svt.np.noDamage && !(used & (1 << i)) && canNp(o) && (o.gauge >= 10000 || supportCharge(u) > 0))) continue;
       fired = true;
-      for (const ti of targetChoices(s, start, u.svt.np.aoe)) {
+      for (const ti of targetChoices(s, start, np.aoe)) {
         if (tick()) return;
         stats.npFires++;
         let r: ReturnType<typeof fireNp>;
@@ -925,7 +1028,8 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
         }
         cur().push(step);
         if (r.killedAll) waveCleared(r.state);
-        else if (depth + 1 < MAX_NP_PER_TURN) fireSeq(r.state, used | (1 << slot), depth + 1, start, first);
+        // Survivors made invincible (Oberon's NP): no later NP can clear this turn.
+        else if (depth + 1 < MAX_NP_PER_TURN && !r.state.field.some((ei) => ei >= 0 && r.state.enemies[ei].invincible)) fireSeq(r.state, used | (1 << slot), depth + 1, start, first);
         else recordShort(r.state);
         cur().pop();
         if (firstStep) cur()[first] = firstStep;
@@ -1024,7 +1128,7 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
   };
   // Gauge of units with a damaging NP (the others are not hashed either).
   const sameGauges = (a: BattleState, b: BattleState) =>
-    a.front.every((u, i) => !u?.svt.np || u.gauge === b.front[i]?.gauge);
+    a.front.every((u, i) => (!u?.svt.np && !u?.svt.supportNp) || u.gauge === b.front[i]?.gauge);
   /** Whether the skill a step used has a deferred effect. */
   // Also true for a skill with a demerit (isHarmful): using it a turn later is
   // not "at least as good" (the demerit lasts into later turns).
@@ -1034,6 +1138,52 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
     if (x.kind === 'mc') return mc.skills[x.num! - 1].effects.some((e) => e.deferred || isHarmful(e));
     const u = [...s.front, ...s.back].find((v) => v?.key === x.unit)!;
     return !!u.svt.skills.find((k) => k.num === x.num)?.effects.some((e) => e.deferred || isHarmful(e));
+  }
+  /**
+   * A skill that puts its target to sleep at this turn's end (Oberon S3),
+   * used before the last turn on a target that did not fire: its other
+   * effects are 1-turn buffs on that target, so the same line without it
+   * (target awake, skill still ready) is at least as good.
+   */
+  function idleSleeper(s: BattleState): boolean {
+    const steps = cur();
+    return sleeperTargets(s).some((t) => !steps.some((y) => y.kind === 'np' && y.unit === t));
+  }
+  /**
+   * A sleep skill of this turn (sleeperTargets) without which the turn also
+   * clears: that line ends with the target awake and the skill ready, every
+   * other unit the same (the skill only buffs its target for this turn, and
+   * its NP's effects on the others do not depend on its own buffs). Gauges of
+   * the others are compared to be sure; the target's own gauge does not
+   * matter (asleep for good here).
+   */
+  function sleeperDominated(end: BattleState): boolean {
+    const targets = sleeperTargets(end);
+    if (!targets.length) return false;
+    const clears = turnClears[turnClears.length - 1];
+    const steps = cur();
+    for (let i = 0; i < steps.length; i++) {
+      const x = steps[i];
+      if (x.kind !== 'skill' || !x.target || !targets.includes(x.target)) continue;
+      const w = clears.get(stepsKey(steps, i));
+      if (!w) continue;
+      const others = (st: BattleState) => [...st.front, ...st.back].filter((u) => u && u.key !== x.target).map((u) => `${u!.key}:${u!.gauge}`).sort().join(',');
+      if (others(w) === others(end)) return true;
+    }
+    return false;
+  }
+  /** Targets of this turn's sleep skills whose other effects are 1-turn buffs on the target (idleSleeper). */
+  function sleeperTargets(s: BattleState): string[] {
+    const out: string[] = [];
+    for (const x of cur()) {
+      if (x.kind !== 'skill' || !x.target) continue;
+      const u = [...s.front, ...s.back].find((v) => v?.key === x.unit);
+      const sk = u?.svt.skills.find((k) => k.num === x.num);
+      if (!u || !sk || !sk.effects.some((e) => e.kind === 'stun' && e.deferred && e.target === 'ptOne')) continue;
+      const idx = u.skillLv[x.num! - 1] - 1;
+      if (sk.effects.every((e) => e.deferred || (e.target === 'ptOne' && e.lv[idx].turns === 1))) out.push(x.target);
+    }
+    return out;
   }
   /** Base cooldown of the skill a step used. */
   function cooldownOf(x: Step, s: BattleState): number {
@@ -1045,7 +1195,7 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
   function waveCleared(s: BattleState): void {
     if (s.wave === lastWave) { found(); return; }
     turnClears[turnClears.length - 1].set(stepsKey(cur(), -1), s);
-    if (prune && (swapDelayed(s) || delayDominated(s))) { stats.delayPrunes++; return; }
+    if (prune && (swapDelayed(s) || delayDominated(s) || idleSleeper(s) || sleeperDominated(s))) { stats.delayPrunes++; return; }
     path.push([]);
     turnNode(nextWave(endTurn(s), quest, constants));
     path.pop();
@@ -1102,7 +1252,7 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
     // on the field this turn (tryStep rejects one that is not there yet).
     const incoming = steps.find((x) => x.swap)?.swap;
     const shooters = [...start.front, ...(incoming ? [start.back[incoming[1]]] : [])]
-      .flatMap((u) => (u?.svt.np ? [u.key] : []));
+      .flatMap((u) => (u?.svt.np || u?.svt.supportNp ? [u.key] : []));
     const choices = steps.map((x) => (x.target === undefined ? [x]
       : [x, ...shooters.filter((k) => k !== x.target).map((target) => ({ ...x, target }))]));
     let evals = 0;
@@ -1160,7 +1310,7 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
     if (depth >= MAX_NP_PER_TURN) return null;
     for (let slot = 0; slot < s.front.length; slot++) {
       const u = s.front[slot];
-      if (!u || !u.svt.np || used & (1 << slot) || u.gauge < 10000 || !canNp(u)) continue;
+      if (!u || !(u.svt.np ?? u.svt.supportNp) || used & (1 << slot) || u.gauge < 10000 || !canNp(u)) continue;
       let r: ReturnType<typeof fireNp>;
       try { r = fireNp(s, u.key); } catch { continue; }
       const step: Step = { kind: 'np', unit: u.key };

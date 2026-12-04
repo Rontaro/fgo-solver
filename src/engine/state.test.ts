@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import type { CompactServant, Constants, Effect } from '../data/types';
 import {
-  initBattle, useSkill, useMc, endTurn, nextWave, mods, gaugeCap, usableServant,
+  initBattle, useSkill, useMc, endTurn, nextWave, mods, gaugeCap, usableServant, canNp, canSkill,
   type BattleState, type Enemy, type Unit, type TeamMember,
 } from './state';
+import { fireNp } from './np';
 import { castoria, altria, siegfried, kaleidoscope, mcCombat, prisonRuins, constants, member } from './test-helpers';
 
 const lv = (value: number, turns = -1, count = -1) => ({ value, turns, count });
@@ -159,6 +160,34 @@ describe('useSkill', () => {
     s = end(end(s));
     expect(unit(s, 'alt').gauge).toBe(2000); // two turns only
   });
+  it('deferred death (Habetrot S3): the unit leaves at the turn end and the back line takes its slot next wave', () => {
+    const hab: CompactServant = {
+      ...castoria, id: 9703, passives: [],
+      skills: [{ num: 1, cooldown: Array(10).fill(7), effects: [{ kind: 'selfDeath', target: 'self', deferred: { at: 'delay', turns: 1 }, lv: Array.from({ length: 10 }, () => ({ value: 1, turns: -1, count: -1 })) }] }],
+    };
+    let s = initBattle([member(hab, 'hab'), member(altria, 'alt'), member(siegfried, 'sieg'), member(castoria, 'back')], mcCombat, 10, prisonRuins, constants);
+    s = useSkill(s, 'hab', 1);
+    expect(s.front[0]?.key).toBe('hab'); // still there this turn
+    s = endTurn(clear(s));
+    expect(s.front[0]).toBeNull();
+    s = nextWave(s, prisonRuins, constants);
+    expect(s.front.map((u) => u?.key)).toEqual(['back', 'alt', 'sieg']);
+  });
+  it('deferred sleep with noSwap (Oberon S3): stunned from the next turn, and the order change refuses it', () => {
+    const ob: CompactServant = {
+      ...castoria, id: 9704, passives: [],
+      skills: [{ num: 1, cooldown: Array(10).fill(7), effects: [{ kind: 'stun', target: 'ptOne', noSwap: true, deferred: { at: 'turnEnd', turns: 1 }, lv: Array.from({ length: 10 }, () => ({ value: 1, turns: -1, count: -1 })) }] }],
+    };
+    let s = initBattle([member(ob, 'ob'), member(altria, 'alt'), member(siegfried, 'sieg'), member(castoria, 'back')], mcCombat, 10, prisonRuins, constants);
+    s = useSkill(s, 'ob', 1, 'alt');
+    expect(canNp(unit(s, 'alt'))).toBe(true); // this turn: awake
+    s = end(s);
+    expect(canNp(unit(s, 'alt'))).toBe(false);
+    expect(canSkill(unit(s, 'alt'))).toBe(false);
+    const swap = mcCombat.skills.findIndex((k) => k.effects.some((e) => e.kind === 'orderChange'));
+    expect(() => useMc(s, swap, mcCombat, 10, undefined, [1, 0])).toThrow(/cannot be swapped out/);
+    expect(() => useMc(s, swap, mcCombat, 10, undefined, [2, 0])).not.toThrow();
+  });
   it('only changed units are copied', () => {
     const s0 = team();
     const s = useSkill(s0, 'cas', 3, 'cas');
@@ -217,6 +246,23 @@ describe('useSkill', () => {
     const s = useSkill(team2(), 'short', 2);
     expect(unit(s, 'short').gauge).toBe(0);
     expect(unit(s, 'short').cd[1]).toBe(5);
+  });
+});
+
+describe('support NP (CompactServant.supportNp)', () => {
+  it('Castoria: compacted as a support NP; firing it buffs the party, empties her gauge, and the next NP gets the chain OC', () => {
+    expect(castoria.np).toBeNull();
+    expect(castoria.supportNp).toMatchObject({ noDamage: true });
+    expect(castoria.supportNp!.extra.some((e) => e.kind === 'atkUp' && e.target === 'ptAll')).toBe(true);
+    let s = setGauge(team(), 'cas', 10000);
+    const hp = s.enemies.map((e) => e.hp);
+    const r = fireNp(s, 'cas');
+    expect(r.killedAll).toBe(false);
+    s = r.state;
+    expect(unit(s, 'cas').gauge).toBe(0);
+    expect(s.enemies.map((e) => e.hp)).toEqual(hp);
+    expect(s.npsFired).toBe(1);
+    expect(unit(s, 'alt').buffs.some((b) => b.kind === 'atkUp')).toBe(true);
   });
 });
 

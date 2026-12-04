@@ -118,7 +118,8 @@ describe('convertFunctions', () => {
     expect(run([func('lossNp', 'self', {}, { funcTargetTeam: 'enemy' })])).toEqual({ out: [], unsupported: [] });
   });
   it('ignore lists depend on the target side', () => {
-    expect(run([buff('invincible', 'enemy')]).unsupported).toEqual(['buff:invincible@enemy']);
+    // Invincible on enemies is modelled (Enemy.invincible); special invincible is not.
+    expect(run([buff('specialInvincible', 'enemy')]).unsupported).toEqual(['buff:specialInvincible@enemy']);
     expect(run([buff('upDefence', 'enemyAll')]).unsupported).toEqual(['buff:upDefence@enemy']);
     // DEF down / card resist down on enemies are modelled (Enemy.debuffs).
     expect(run([buff('downDefence', 'enemy')]).out).toEqual([{ kind: 'defDown', target: 'enemy', lv: [{ value: 200, turns: 3, count: -1 }] }]);
@@ -664,7 +665,8 @@ describe('per-part marks, deferred effects, buff effectiveness (real fixtures)',
     const s = compactServant(oberon as any, lookup);
     expect(s.unsupported).toEqual([]);
     expect(s.castBlockTraits).toEqual([500800]); // passive: buffs cast by Merlin allies fail
-    expect(s.np!.unsupported).toEqual(['buff:invincible@enemy']);
+    expect(s.np!.unsupported ?? []).toEqual([]);
+    expect(s.np!.extra).toContainEqual(expect.objectContaining({ kind: 'enemyInvincible', target: 'enemyAll' }));
     // S1: NP damage up carries the trait S3 amplifies.
     expect(s.skills[0].effects[0]).toMatchObject({ kind: 'npDmgUp', buffTraits: [3030] });
     // S2: charge now, NP drain on the target at the end of the turn, 20 stars.
@@ -673,15 +675,18 @@ describe('per-part marks, deferred effects, buff effectiveness (real fixtures)',
     ]);
     expect(lv10(s.skills[1].effects[1]).value).toBe(2000);
     expect(s.skills[1].lastTurnOnly).toBeUndefined();
-    // S3: buster up + buff effectiveness up; the end-of-turn sleep: last turn only.
-    expect(s.skills[2].effects.map((e) => e.kind)).toEqual(['cardUp', 'buffRate']);
+    // S3: buster up + buff effectiveness up; at the end of the turn the target
+    // loses its buffs and sleeps for good, and cannot be swapped out.
+    expect(s.skills[2].effects.map((e) => [e.kind, e.target, e.deferred, e.noSwap])).toEqual([
+      ['cardUp', 'ptOne', undefined, undefined], ['buffRate', 'ptOne', undefined, undefined],
+      ['clearBuffs', 'ptOne', { at: 'turnEnd', turns: 1 }, undefined],
+      ['stun', 'ptOne', { at: 'turnEnd', turns: 1 }, true],
+    ]);
+    expect(lv10(s.skills[2].effects[3]).turns).toBe(-1);
     expect(s.skills[2].effects[1]).toMatchObject({ target: 'ptOne', rateOf: [3030] });
     expect(lv10(s.skills[2].effects[1]).value).toBe(1000);
-    expect(s.skills[2].lastTurnOnly).toEqual(['trigger:selfturnendFunction:func:subState']);
-    expect(partUnsupported(s)).toEqual({
-      skills: [], lastTurnOnly: [{ num: 3, reasons: ['trigger:selfturnendFunction:func:subState'] }],
-      np: ['buff:invincible@enemy'],
-    });
+    expect(s.skills[2].lastTurnOnly).toBeUndefined();
+    expect(partUnsupported(s)).toEqual({ skills: [], lastTurnOnly: [], np: null });
   });
   it('without a lookup the trigger skills are restricted per skill, not the servant', () => {
     const s = compactServant(oberon as any);
@@ -719,6 +724,13 @@ describe('convertFunctions: deferred and restricted triggers', () => {
     [3, { id: 3, functions: [buff('donotAct', 'self')] }],
     [4, { id: 4, functions: [func('gainNp', 'ptAll')] }],
     [5, { id: 5, functions: [func('lossNp', 'self', { Rate: 500 })] }],
+    // A sleep on another unit than the holder: not modelled.
+    [6, { id: 6, functions: [buff('donotAct', 'ptOther')] }],
+    [7, { id: 7, functions: [buff('donotAct', 'self', { Turn: 6, ShortenBuffHalfTurnInPartyTurn: 1, ForceAddState: 1 }), buff('donotReplace', 'self', { Turn: 6 })] }],
+    [8, { id: 8, functions: [func('forceInstantDeath', 'self', { Rate: 5000 })] }],
+    // Cú Chulainn (Caster) S3: guts, a revival skill (9), then the death.
+    [9, { id: 9, functions: [func('gainNp', 'self', { Value: 8000 })] }],
+    [10, { id: 10, functions: [buff('guts', 'self', { Turn: -1, Count: 1, Value: 1000 }), buff('gutsFunction', 'self', { Turn: -1, Count: 1, Value: 9, Value2: 1 }), func('forceInstantDeath', 'self', { Rate: 5000 })] }],
   ]);
   const run = (funcs: any[]) => {
     const unsupported: string[] = [], restrict: string[] = [], drops: string[] = [];
@@ -737,10 +749,28 @@ describe('convertFunctions: deferred and restricted triggers', () => {
     expect(trig('selfturnendFunction', 2, { Turn: -1, Count: -1 })).toMatchObject({ out: [], restrict: ['trigger:selfturnendFunction:func:lossNp'] });
   });
   it('a harmful or unknown end-of-turn effect: last turn only; a helpful one we cannot model: dropped', () => {
-    expect(trig('selfturnendFunction', 3)).toMatchObject({ out: [], unsupported: [], restrict: ['trigger:selfturnendFunction:buff:donotAct'] });
+    expect(trig('selfturnendFunction', 6)).toMatchObject({ out: [], unsupported: [], restrict: ['trigger:selfturnendFunction:buff:donotAct'] });
     expect(trig('selfturnendFunction', 5)).toMatchObject({ out: [], restrict: ['trigger:selfturnendFunction:func:lossNp'] });
     // Charge for the whole party from a buff one unit holds: not the holder's own.
     expect(trig('delayFunction', 4)).toMatchObject({ out: [], unsupported: [], restrict: [], drops: ['trigger:delayFunction:inner:gainNp@ptAll'] });
+  });
+  it('a sleep on the holder: deferred stun (turns counted on our side), noSwap with donotReplace', () => {
+    expect(trig('selfturnendFunction', 3, { Count: 1 }).out).toEqual([
+      { kind: 'stun', target: 'ptOne', lv: [{ value: 1, turns: 3, count: -1 }], deferred: { at: 'turnEnd', turns: 1 } },
+    ]);
+    const r = trig('delayFunction', 7, { Turn: 3 }, 'self');
+    expect(r.restrict).toEqual([]);
+    expect(r.out).toEqual([
+      { kind: 'stun', target: 'self', lv: [{ value: 1, turns: 3, count: -1 }], deferred: { at: 'delay', turns: 3 }, noSwap: true },
+    ]);
+  });
+  it('a death at a turn end: deferred selfDeath; with guts first, the revival skill instead', () => {
+    expect(trig('delayFunction', 8, {}, 'self').out).toEqual([
+      { kind: 'selfDeath', target: 'self', lv: [{ value: 1, turns: -1, count: -1 }], deferred: { at: 'delay', turns: 1 } },
+    ]);
+    const cu = trig('delayFunction', 10, {}, 'self');
+    expect(cu.restrict).toEqual([]);
+    expect(cu.out).toEqual([{ kind: 'gainNp', target: 'self', lv: [{ value: 8000, turns: -1, count: -1 }], deferred: { at: 'delay', turns: 1 } }]);
   });
   it('buffRate: modelled on tracked traits, dropped otherwise, unsupported when negative', () => {
     const br = (ids: number[], Value = 500) => ({

@@ -91,7 +91,19 @@ describe('Ghost Room "The Dangerous Invention" golden test (Laplace)', () => {
     expect(oberon.unsupported).toEqual([]);
     // Ishtar S3: the delayed ATK up (30%..50%, next turn).
     expect(ishtar.skills[2].effects).toEqual([expect.objectContaining({ kind: 'atkUp', target: 'self', deferred: { at: 'delay', turns: 1 } })]);
-    expect(oberon.skills[2].lastTurnOnly).toBeDefined();
+    // Oberon S3: the target sleeps for good at the end of the turn.
+    expect(oberon.skills[2].effects).toContainEqual(expect.objectContaining({ kind: 'stun', target: 'ptOne', noSwap: true, deferred: { at: 'turnEnd', turns: 1 } }));
+  });
+  it("Oberon's NP makes the survivors invincible: a later NP this turn does 0 to them", () => {
+    expect(oberon.np!.extra).toContainEqual(expect.objectContaining({ kind: 'enemyInvincible', target: 'enemyAll' }));
+    let s: BattleState = initBattle([team()[3], ...team().slice(0, 3)], mcCombat, 10, quest, constants);
+    s = { ...s, front: s.front.map((u) => u && { ...u, gauge: 10000 }) };
+    s = fireNp(s, 'ob').state;
+    const alive = s.enemies.map((e, i) => [e, i] as const).filter(([e]) => e.hp > 0);
+    expect(alive.length).toBeGreaterThan(0);
+    for (const [e] of alive) expect(e.invincible).toBe(true);
+    const r = fireNp(s, 'ish');
+    for (const [e, i] of alive) expect(r.state.enemies[i].hp).toBe(e.hp);
   });
   it('turns 1-2 match Laplace (±2%), at the same 0.9 roll', () => {
     expect(RANDOM_MIN).toBe(0.9);
@@ -149,7 +161,7 @@ describe('Ghost Room "The Dangerous Invention" golden test (Laplace)', () => {
     // 981,523 of 1,005,200: the same 15% of power the bond CE adds (see the header).
     expect(c!.missingPct).toBeCloseTo(0.0236, 3);
   }, 200_000);
-  it('solver: finds a 3T with the bond CE (Oberon from the back, S3 on the last turn only)', () => {
+  it('solver: finds a 3T with the bond CE (Oberon from the back, S3 on the last turn)', () => {
     const r = solve(team(true), mcCombat, 10, quest, constants, { maxMs: 120_000, maxSolutions: 1 });
     expect(r.solutions.length).toBe(1);
     const sol = r.solutions[0];

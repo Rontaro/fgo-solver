@@ -50,6 +50,9 @@ export type EffectKind =
   // (data/status.ts STATUS_TRAITS): recorded on them (Enemy.status) for the
   // buffs that check it. Value 1 = applied (0 = not guaranteed).
   | 'enemyStatus'
+  // Invincible on enemies (Oberon's NP): later damage this turn does 0
+  // (Enemy.invincible; pierce invincible is not counted, conservative). Value 1 = applied.
+  | 'enemyInvincible'
   // Removes the holder's removable positive buffs (Atlas subState of
   // buffPositiveEffect on our side, Hassan of the Hundred Personas S3): a
   // demerit. Passive / CE buffs (battle start) cannot be removed.
@@ -65,7 +68,14 @@ export type EffectKind =
   | 'gainStar' | 'regainStar'
   // A buff adding `value` NP gauge at the end of each turn its holder is on
   // the front line (Atlas regainNp).
-  | 'regainNp';
+  | 'regainNp'
+  // Removes Effect.subTraits from the quest's field traits (Atlas
+  // subFieldIndividuality, Tezcatlipoca S3). Counted for the rest of the
+  // battle: effects needing those traits can only be lost. A demerit.
+  | 'subField'
+  // Passive buff: Mystic Code skill values x (1000 + value) / 1000 while its
+  // holder is on the front line (Atlas masterSkillValueUp, Tezcatlipoca).
+  | 'mcValueUp';
 
 // value 0 = "not guaranteed at this level" (chance-based or a failed dependent
 // follow-up): the effect does nothing there. The solver must treat orderChange
@@ -88,6 +98,8 @@ export interface Effect {
   // Chaldea's checkSignedIndivPartialMatch) / belongs to this event's war.
   fieldTraits?: number[];
   eventId?: number;
+  /** subField: the field traits it removes. */
+  subTraits?: number[];
   /** buffRate: the buff traits it amplifies (Atlas script.UpBuffRateBuffIndiv). */
   rateOf?: number[];
   /**
@@ -122,6 +134,11 @@ export interface Effect {
   classRel?: Record<string, Record<string, number>>;
   /** Skill effects only: runs later on its target (the trigger buff's holder), see Deferred. */
   deferred?: Deferred;
+  /**
+   * stun only: the holder cannot be swapped out by an order change while it
+   * lasts (Atlas donotReplace given with it, e.g. Oberon S3, Lord Logres S3).
+   */
+  noSwap?: true;
   /**
    * CE / event passive effects only (applied at battle start). full: the
    * party target includes the back line (Atlas ptFull / ptOtherFull; plain
@@ -176,8 +193,9 @@ export interface Skill {
   /**
    * Non-empty = the skill may only be used on the last turn (the turn of the
    * last wave): it installs an end-of-turn trigger we cannot model (e.g.
-   * Oberon S3 "Ending of Dreams": sleep at the end of the turn), which never
-   * runs when the battle is won that turn. The strings are the reasons. Omitted when empty.
+   * Kingprotea S1, Kiara S1; a sleep, a death or a revival on the holder is
+   * modelled as deferred effects), which never runs when the battle is won
+   * that turn. The strings are the reasons. Omitted when empty.
    */
   lastTurnOnly?: string[];
   /**
@@ -214,8 +232,8 @@ export interface NoblePhantasm {
   rare?: { onEnemy: boolean; rarities: number[]; mult: number[][] };
   /**
    * An NP with no damage that we still fire for its effects (Aoko's base NP
-   * transforms her): mult is all 0, no target, no refund; it counts for the
-   * chain overcharge like any NP card.
+   * transforms her; CompactServant.supportNp): mult is all 0, no target, no
+   * refund; it counts for the chain overcharge like any NP card.
    */
   noDamage?: true;
   hits: number[];          // npDistribution
@@ -235,7 +253,20 @@ export interface CompactServant {
   passives: Effect[];
   eventPassives?: EventPassive[]; // omitted when empty
   append2: number[];       // starting NP charge per append level, in 0.01%
+  /**
+   * Append 5 "Skill Reload" (Atlas shortenSkillAfterUseSkill, Value 1, once
+   * per skill): per append level, how many skill uses get their cooldown cut
+   * by 1 right after the use. Omitted when the servant has none we read.
+   */
+  append5?: number[];
   np: NoblePhantasm | null;
+  /**
+   * The NP when it deals no damage (Castoria, Oberon, Merlin...), noDamage:
+   * fired for its effects before the damage NPs (buffs, charge, debuffs, the
+   * chain overcharge). np stays null: everything that looks for a wave
+   * clearer reads np. Not on servants with forms. Omitted when absent.
+   */
+  supportNp?: NoblePhantasm;
   /**
    * Servant-level unhandled effects (passives, append, event passives, form
    * changes): they are always active, so non-empty = the servant is not

@@ -5,7 +5,7 @@
  * to the skill and NP versions the team used (Chaldea simulates on JP data).
  */
 import { compactServant, type PartDrops, type TriggerLookup } from '../data/compact';
-import { formOfLimit, inForm } from '../data/forms';
+import { FORM_HIDES, formOfLimit, inForm } from '../data/forms';
 import type { CompactCE, CompactMC, CompactServant, Constants } from '../data/types';
 import { fireNp } from '../engine/np';
 import { questFromAtlas, type RawQuest } from '../engine/quest';
@@ -56,6 +56,8 @@ const NO_MC: CompactMC = { id: 0, name: 'none', skills: [], unsupported: [] };
 
 /** Keeps the skill and NP versions the team used (as chaldea-golden.test.ts pins them). */
 function pin(raw: any, s: CorpusSvt): any {
+  // A servant with forms (data/forms.ts) keeps both kits: the ids of the other form are not in the team.
+  if (FORM_HIDES[raw.id]) return raw;
   const skills = raw.skills.filter((k: any) => {
     const id = s.skillIds[k.num - 1];
     if (!id) return true;
@@ -70,6 +72,9 @@ function pin(raw: any, s: CorpusSvt): any {
 export function build(t: CorpusTeam, l: Lookup): Built | { skip: string } {
   const rawQuest = l.rawQuest(t.questId, t.phase);
   if (!rawQuest) return { skip: 'quest not on Atlas JP' };
+  // Our team is packed (initBattle: the first 3 members are the front line): an
+  // empty front slot would pull a back-line servant forward.
+  if (t.team.svts.slice(0, 3).some((s) => !s) && t.team.svts.slice(3).some((s) => s)) return { skip: 'empty front slot with a back line' };
   const eventId = t.options?.disableEvent ? 0 : l.eventOf(t.questId);
   let quest: Quest;
   try {
@@ -101,6 +106,7 @@ export function build(t: CorpusTeam, l: Lookup): Built | { skip: string } {
       key, svt, lv: Math.min(s.lv, svt.atkGrowth.length), npLv: Math.min(5, Math.max(1, s.tdLv)),
       skillLv: [0, 1, 2].map((k) => Math.min(10, Math.max(1, s.skillLvs[k] ?? 10))) as [number, number, number],
       append2Lv: Math.min(s.appendLvs?.[1] ?? 0, svt.append2.length), fou: s.atkFou ?? 0,
+      ...(svt.append5 && s.appendLvs?.[4] && { append5Lv: Math.min(10, s.appendLvs[4]) }),
       ce, ceLv: ce ? Math.min(Math.max(1, s.equip!.lv ?? 1), ce.atkGrowth.length) : 1, ceMlb: !!s.equip?.limitBreak,
     });
   });
@@ -121,7 +127,11 @@ export function replayTeam(t: CorpusTeam, b: Built, constants: Constants): Repla
   const turns: Step[][] = [[]];
   const margins: number[] = [];
   let s = initBattle(b.team, mc, mcLv, quest, constants);
-  const keyAt = (slot: number | undefined) => s.front[slot ?? 0]?.key;
+  // Laplace slots count empty ones; our lines are packed (see build).
+  const svts = t.team.svts;
+  const fi = (slot: number) => slot - svts.slice(0, slot).filter((x) => !x).length;
+  const bi = (slot: number) => slot - svts.slice(3, 3 + slot).filter((x) => !x).length;
+  const keyAt = (slot: number | undefined) => s.front[fi(slot ?? 0)]?.key;
   const fail = (reason: string, missing?: number): ReplayResult =>
     ({ ok: false, wave: s.wave + 1, reason, ...(missing !== undefined && { missing }), margins, turns });
   // The target the player picked, before the turn's first NP (Chaldea enemyTarget: a field slot).
@@ -140,11 +150,12 @@ export function replayTeam(t: CorpusTeam, b: Built, constants: Constants): Repla
           const skill = mc.skills[a.skill ?? 0];
           if (!skill) return fail(`MC skill ${(a.skill ?? 0) + 1} missing`);
           const target = skill.effects.some((e) => e.target === 'ptOne') ? keyAt(a.options?.playerTarget) : undefined;
-          const swap = skill.effects.some((e) => e.kind === 'orderChange') ? swaps.shift() as [number, number] | undefined : undefined;
+          const sw = skill.effects.some((e) => e.kind === 'orderChange') ? swaps.shift() as [number, number] | undefined : undefined;
+          const swap: [number, number] | undefined = sw && [fi(sw[0]), bi(sw[1])];
           s = useMc(s, a.skill ?? 0, mc, mcLv, target, swap);
           cur.push({ kind: 'mc', num: (a.skill ?? 0) + 1, ...(target && { target }), ...(swap && { swap }) });
         } else {
-          const u = s.front[a.svt];
+          const u = s.front[fi(a.svt)];
           if (!u) return fail(`no servant in slot ${a.svt}`);
           const num = ((a.skill ?? 0) + 1) as 1 | 2 | 3;
           const skill = u.svt.skills.find((k) => k.num === num);
@@ -166,7 +177,7 @@ export function replayTeam(t: CorpusTeam, b: Built, constants: Constants): Repla
       const wave = quest.waves[s.wave];
       for (const c of a.attacks ?? []) {
         if (allDead(s)) break; // the wave died earlier in the chain
-        const u = s.front[c.svt];
+        const u = s.front[fi(c.svt)];
         if (!u) return fail(`no servant in slot ${c.svt}`);
         const targetIndex = aim(a.options?.enemyTarget);
         s = fireNp(s, u.key, targetIndex).state;

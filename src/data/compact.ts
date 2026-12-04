@@ -66,12 +66,14 @@ const IGNORED_BUFFS_ALLY = new Set([
   // Turns face cards into another type (Altria's Dragon's Core): face cards are
   // out of the model and the NP card itself is unchanged.
   'changeCommandCardType',
-  // Hit through enemy invincible/evade: enemies never act in our model, so they
-  // never have those buffs; it can only help.
+  // Hit through enemy invincible/evade: it can only help (the only enemy
+  // invincible we model, Oberon's NP, is counted as 0 damage: conservative).
   'pierceInvincible', 'breakAvoidance',
   // Damage cut / defence down on our side: survival only, enemies do not attack
   // in the model.
   'subSelfdamage', 'downDefence', 'downDefencecommandall',
+  // Survives a lethal hit (Sojuro S1) / DoT turned into healing (Locusta S2): survival only.
+  'avoidanceAttackDeathDamage', 'hpReduceToRegain',
   // Adds a trait to our servant: we never read ally traits added at runtime,
   // so at worst we miss a bonus that depends on it (conservative). Except the
   // trait buffs a damageNpIndividualSum counts (SUM_BUFF_TRAITS: traitBuff).
@@ -117,8 +119,8 @@ const IGNORED_BUFFS_ENEMY = new Set([
   // Stronger DoT on the enemy / higher death chance on it: extra damage or
   // kills we do not count.
   'upFuncHpReduce', 'upNonresistInstantdeath',
-  // Enemy healing received down: we do not model enemy healing.
-  'downGainHp',
+  // Enemy healing received down / blocked: we do not model enemy healing.
+  'downGainHp', 'donotRecovery',
   // Enemy immunity to debuffs: we never count our debuffs on enemies.
   'avoidState',
   // Flat damage received up on the enemy (Melusine's NP): extra damage we do not count.
@@ -155,7 +157,7 @@ const IGNORED_FUNCS_ALLY = new Set([
 const IGNORED_FUNCS_ENEMY = new Set([
   'hastenNpturn', 'delayNpturn', 'absorbNpturn', 'instantDeath', 'gainHpFromTargets', 'subState', 'none',
   // Drains the enemy charge bar (lossNp on an enemy is charge, not our gauge).
-  'lossNp', 'displayBuffstring',
+  'lossNp', 'displayBuffstring', 'hastenNpturnFromOtherUsedNpturn',
   // Fills the enemy charge bar: enemies never act in the model (they die on our turn).
   'gainNp',
 ]);
@@ -176,9 +178,11 @@ const sumTraitsOf = (f: any): number[] => (f.buffs?.[0]?.vals ?? []).map((t: any
  * Buff traits no buff we model carries, so removing them changes nothing:
  * normalAokoBuff (2911), the buffs of base Aoko's S2 (star gain, crit rate and
  * a turn-end party charge we drop: deferredOf models only charge on the
- * holder), removed by her NP.
+ * holder), removed by her NP; protagonistCorrection (2888), carried by no
+ * servant skill, NP or passive buff (removed by Oberon S3 before the sleep).
  */
-const UNMODELLED_BUFF_TRAITS = new Set([2911]);
+// manuscriptComplete (2872): Chloe (Summer) S3 counts then removes them; carried by no buff we model.
+const UNMODELLED_BUFF_TRAITS = new Set([2911, 2888, 2872]);
 
 // Conditions we understand. Anything else on a modelled effect: dropped if the
 // effect is helpful (we only lose a bonus), unsupported otherwise.
@@ -190,6 +194,9 @@ const SVAL_KEYS = new Set([
   // Display only: whether to show "MISS"/"NO EFFECT" popups, a passive-style
   // icon frame (no game logic).
   'ShowQuestNoEffect', 'HideMiss', 'HideNoEffect', 'SetPassiveFrame',
+  // The buff ignores resistance and cannot be removed: on our side it lands
+  // anyway (we assume every guaranteed effect lands), and we never remove it.
+  'ForceAddState', 'UnSubState',
   // Random pick among sets (ActSet + weight) or a player-chosen option
   // (ActSelectIndex): the effect is not guaranteed, so isChancy() turns it into
   // a failed chance (value 0) like Rate < 1000.
@@ -202,7 +209,8 @@ const CHANCE_KEYS = ['ActSet', 'ActSelectIndex'];
 // for lists of 0 or 1 traits, so it is accepted only then (see plain()).
 // UpBuffRateBuffIndiv: which buffs a buffRate amplifies (read by classify).
 // relationId: overwriteClassRelation's table (EffectKind classRel, read by convertFunctions).
-const BUFF_SCRIPT_KEYS = new Set(['ProgressSelfTurn', 'checkIndvType', 'UpBuffRateBuffIndiv', 'relationId']);
+// DamageRelease: whether taking damage ends the buff (a sleep); enemies never attack in the model.
+const BUFF_SCRIPT_KEYS = new Set(['ProgressSelfTurn', 'checkIndvType', 'UpBuffRateBuffIndiv', 'relationId', 'DamageRelease']);
 const ALL_MATCH = new Set([1, 3]); // checkIndvType: every listed trait must match (Chaldea checkIndvTypeAnd)
 // Function script keys we accept: funcIndividuality = the function's own
 // traits, only when it is the "demerit" tag (3098). It only matters to effects
@@ -252,7 +260,7 @@ export const TRIGGER_BUFFS = new Set([
   'commandattackBeforeFunction', 'commandattackBeforeFunctionMainOnly',
   'commandattackAfterFunction', 'commandattackAfterFunctionMainOnly',
   'selfturnstartFunction', 'selfturnendFunction', 'delayFunction', 'entryFunction',
-  'npattackPrevBuff', 'skillBeforeFunction', 'treasureDeviceBeforeFunction', 'confirmCommandFunction',
+  'npattackPrevBuff', 'skillBeforeFunction', 'treasureDeviceBeforeFunction', 'treasureDevicePostAfterFunction', 'confirmCommandFunction',
   ...TRIGGER_ON_HIT,
 ]);
 const TRIGGER_DEPTH = 2;
@@ -331,6 +339,11 @@ function classify(f: any, ctx: Ctx = { depth: 0, flip: false }): Class {
     if (side === 'enemy' && ENEMY_DEBUFF_KIND[t] && ctx.depth === 0 && !ctx.flip) return { cls: 'apply', kind: ENEMY_DEBUFF_KIND[t] };
     // A status some buffs check (burn, curse...): recorded on the enemy.
     if (side === 'enemy' && IGNORED_BUFFS_ENEMY.has(t) && statusTraitsOf(f).length && ctx.depth === 0 && !ctx.flip) return { cls: 'apply', kind: 'enemyStatus' };
+    if (side === 'enemy' && t === 'invincible' && ctx.depth === 0 && !ctx.flip) return { cls: 'apply', kind: 'enemyInvincible' };
+    // Enemy resistance to positive buffs only (ckOpIndv buffPositiveEffect, Nitocris Alter S2): we never buff enemies.
+    if (side === 'enemy' && t === 'upTolerance' && (f.buffs[0].ckOpIndv ?? []).length && f.buffs[0].ckOpIndv.every((x: any) => x.id === 3004)) return { cls: 'ignore' };
+    // Card type overwrite on Extra attacks only (Fantasmoon S2): the NP card is unchanged.
+    if (side === 'ally' && t === 'overwriteSvtCardType' && (f.buffs[0].ckSelfIndv ?? []).length && f.buffs[0].ckSelfIndv.every((x: any) => x.id === 4004)) return { cls: 'ignore' };
     if (side === 'ally' && DEMERIT_BUFF[t] && ctx.depth === 0 && !ctx.flip) return { cls: 'apply', kind: DEMERIT_BUFF[t], demerit: true };
     // Extra hits on some cards (Musashi Berserker S2): more damage, not modelled (dropped).
     if (side === 'ally' && t === 'multiattack') return { cls: 'ignore', drop: 'buff:multiattack' };
@@ -379,7 +392,13 @@ function classify(f: any, ctx: Ctx = { depth: 0, flip: false }): Class {
   if (side === 'ally' && ctx.depth === 0 && !ctx.flip && f.funcType === 'lossNp') return { cls: 'apply', kind: 'lossNp', demerit: true };
   if (side === 'ally' && f.funcType === 'gainNpBuffIndividualSum') return { cls: 'ignore', drop: 'func:gainNpBuffIndividualSum' };
   // More NP or HP for us (drained from the enemies, or per trait count): not modelled, dropped.
-  if (side === 'ally' && ['gainNpFromTargets', 'gainHpFromTargets', 'gainNpIndividualSum'].includes(f.funcType)) return { cls: 'ignore', drop: 'func:' + f.funcType };
+  // gainNpTargetSum: per enemy/ally with a trait (Kazura Drop S2); gainNpFromOtherUsedNpValue:
+  // a share of the gauge an ally's NP spent (Solomon S2, after that NP).
+  if (side === 'ally' && ['gainNpFromTargets', 'gainHpFromTargets', 'gainNpIndividualSum', 'gainNpTargetSum', 'gainNpFromOtherUsedNpValue'].includes(f.funcType)) return { cls: 'ignore', drop: 'func:' + f.funcType };
+  // Moves our debuffs onto the caster (Hephaestion S3: curses): survival only.
+  if (side === 'ally' && f.funcType === 'moveState' && f.svals?.[0]?.DependFunc?.funcType === 'subState'
+    && SIDE[f.svals[0].DependFunc.funcTargetType] === 'ally'
+    && (f.svals[0].DependFunc.traitVals ?? []).length && f.svals[0].DependFunc.traitVals.every((t: any) => DEBUFF_TRAITS.has(t.id))) return { cls: 'ignore' };
   if (side === 'ally' && f.funcType === 'subState') {
     const tv: number[] = (f.traitVals ?? []).map((t: any) => t.id);
     if (tv.length && tv.every((id) => DEBUFF_TRAITS.has(id) || UNMODELLED_BUFF_TRAITS.has(id))) return { cls: 'ignore' };
@@ -572,7 +591,7 @@ function growKeys(f: any): { f: any; grow?: { add: number; max: number } } {
 const DEFER: Record<string, Deferred['at']> = { delayFunction: 'delay', selfturnendFunction: 'turnEnd' };
 // Kinds a deferred effect may have: buffs and charge on the holder, its NP
 // drain, a cooldown cut. Not orderChange.
-const DEFER_KINDS = new Set<EffectKind>(['atkUp', 'cardUp', 'npDmgUp', 'powerUp', 'npGainUp', 'ocUp', 'dmgPlus', 'buffRate', 'gainNp', 'lossNp', 'shortenSkill']);
+const DEFER_KINDS = new Set<EffectKind>(['atkUp', 'cardUp', 'npDmgUp', 'powerUp', 'npGainUp', 'ocUp', 'dmgPlus', 'buffRate', 'gainNp', 'lossNp', 'shortenSkill', 'stun', 'selfDeath', 'clearBuffs']);
 
 /*
  * An end-of-turn trigger buff given to an ally (f: addState of delayFunction /
@@ -614,21 +633,68 @@ function deferredOf(f: any, at: Deferred['at'], opts: ConvOpts): Effect[] | stri
   const id = [...ids][0];
   const skill = opts.triggers.get(id);
   if (!skill) return 'missing:' + id;
+  const levelOf = (v: any) => (v.Value2 ?? 1) - 1;
+  const out = innerOf(skill, svals.map(levelOf), opts, 0);
+  if (typeof out === 'string') return out;
+  return out.map((e) => ({ ...e, target, deferred: { at, turns } }));
+}
+
+const selfState = (g: any, type: string) =>
+  (g.funcType === 'addState' || g.funcType === 'addStateShort') && g.funcTargetType === 'self' && g.buffs?.[0]?.type === type;
+
+/*
+ * The functions of a skill run by an end-of-turn trigger, on its holder (each
+ * outer level runs the skill at level lv[i]). Besides the DEFER_KINDS:
+ * - guts then forceInstantDeath on the holder (Cú Chulainn (Caster) S3): the
+ *   guts saves it, nothing dies; a gutsFunction given with it runs its skill
+ *   on the revival (its effects are kept like the others).
+ * - donotReplace on the holder (given with a sleep): marks the stuns noSwap.
+ * - Turn with ShortenBuffHalfTurnInPartyTurn counts the enemy turns too
+ *   (Lord Logres S3: 6 = 3 of our turns).
+ */
+function innerOf(skill: any, lv: number[], opts: ConvOpts, depth: number): Effect[] | string {
   const out: Effect[] = [];
+  let guts = false, noSwap = false;
+  let revive: Effect[] = [];
   for (const g of skill.functions ?? []) {
     if (g.funcTargetTeam === 'enemy') continue; // runs only when an enemy holds it
     // The triggered skill at level Value2 of each outer level.
-    const lvSvals = svals.map((v) => g.svals?.[(v.Value2 ?? 1) - 1] ?? g.svals?.[0]);
+    const lvSvals = lv.map((i) => g.svals?.[i] ?? g.svals?.[0]);
     if (lvSvals.some((v) => !v)) return 'noLevel';
+    const sure = lvSvals.every((v) => (v.Rate ?? 1000) >= 1000 && !isChancy(v));
+    if (sure && selfState(g, 'guts') && lvSvals.every((v) => (v.Count ?? -1) !== 0)) { guts = true; continue; }
+    if (sure && selfState(g, 'donotReplace')) { noSwap = true; continue; }
+    if (sure && selfState(g, 'gutsFunction') && depth === 0) {
+      const ids = new Set(lvSvals.map((v) => v.Value));
+      const k = ids.size === 1 ? opts.triggers!.get([...ids][0]) : undefined;
+      if (!k) return 'gutsFunction';
+      const r = innerOf(k, lvSvals.map((v) => (v.Value2 ?? 1) - 1), opts, depth + 1);
+      if (typeof r === 'string') return r;
+      revive = r;
+      continue;
+    }
+    if (guts && g.funcType === 'forceInstantDeath' && g.funcTargetType === 'self') {
+      out.push(...revive);
+      guts = false; revive = [];
+      continue;
+    }
+    const half = (v: any) => {
+      if (!('ShortenBuffHalfTurnInPartyTurn' in v)) return v;
+      const { ShortenBuffHalfTurnInPartyTurn: h, ...o } = v;
+      return h && o.Turn > 0 ? { ...o, Turn: Math.ceil(o.Turn / 2) } : o;
+    };
+    // Function traits (script funcIndividuality) only matter to effects that
+    // block functions by trait: none acts on our side at a turn end.
+    const { funcIndividuality: _fi, ...script } = g.script ?? {};
     const inner: string[] = [];
-    const es = convertFunctions([{ ...g, svals: lvSvals }], inner, { triggers: opts.triggers, allowLoss: true, drops: opts.drops }).filter(notStar);
+    const es = convertFunctions([{ ...g, script, svals: lvSvals.map(half) }], inner, { triggers: opts.triggers, allowLoss: true, drops: opts.drops }).filter(notStar);
     if (inner.length) return inner[0];
     for (const e of es) {
       if (e.target !== 'self' || !DEFER_KINDS.has(e.kind)) return 'inner:' + e.kind + '@' + e.target;
-      out.push({ ...e, target, deferred: { at, turns } });
+      out.push(e);
     }
   }
-  return out;
+  return noSwap ? out.map((e) => (e.kind === 'stun' ? { ...e, noSwap: true as const } : e)) : out;
 }
 
 /*
@@ -763,6 +829,23 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
       continue;
     }
     if (f.funcType === 'transformServant' && idleTransform(f)) continue;
+    // Field trait removal on our side (Tezcatlipoca S3), and the Mystic Code
+    // boost passive (masterSkillValueUp): both guaranteed and unconditioned only.
+    const bt0: string | undefined = f.buffs?.[0]?.type;
+    if ((f.funcType === 'addState' || f.funcType === 'addStateShort') && (bt0 === 'subFieldIndividuality' || bt0 === 'masterSkillValueUp')
+      && SIDE[f.funcTargetType] === 'ally' && !f.functvals?.length && !f.funcquestTvals?.length && !f.buffs[0].ckSelfIndv?.length && !f.buffs[0].ckOpIndv?.length
+      && svals.length && svals.every((v: any) => (v.Rate ?? 1000) >= 1000 && !isChancy(v))) {
+      prevOk = false;
+      if (bt0 === 'subFieldIndividuality') {
+        const tl = JSON.stringify(svals[0].TargetList ?? []);
+        if (!svals[0].TargetList?.length || svals.some((v: any) => JSON.stringify(v.TargetList) !== tl)) { unsupported.push('buff:subFieldIndividuality'); continue; }
+        out.push({ kind: 'subField', target: TARGET[f.funcTargetType]!, lv: svals.map((v: any) => ({ value: 1, turns: v.Turn ?? -1, count: -1 })), subTraits: svals[0].TargetList });
+      } else {
+        if (f.funcTargetType !== 'self') { unsupported.push('buff:masterSkillValueUp@' + f.funcTargetType); continue; }
+        out.push({ kind: 'mcValueUp', target: 'self', lv: svals.map((v: any) => ({ value: v.Value ?? 0, turns: v.Turn ?? -1, count: v.Count ?? -1 })) });
+      }
+      continue;
+    }
     // Into its other servant id (Aoko): the 'high' form (see crossTarget).
     if (f.funcType === 'transformServant' && f.funcTargetType === 'self' && opts.crossTo && svals.length && svals.every((v: any) => v.Value === opts.crossTo)) {
       prevOk = false;
@@ -827,7 +910,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
 
     // lv = OC1 values: code that ignores OC stays conservative for helpful effects.
     // A status: 1 when applied (its Value is a DoT amount, or absent).
-    const lvOf = (s: any[], ok: boolean[]) => levels(c.kind === 'enemyStatus' ? s.map((v) => ({ ...v, Value: 1 })) : s, ok);
+    const lvOf = (s: any[], ok: boolean[]) => levels(c.kind === 'enemyStatus' || c.kind === 'enemyInvincible' ? s.map((v) => ({ ...v, Value: 1 })) : s, ok);
     const e: Effect = { kind: c.kind, target: TARGET[f.funcTargetType], lv: lvOf(svals, lvOk), ...qc };
     if (opts.start && (f.funcTargetType === 'ptFull' || f.funcTargetType === 'ptOtherFull')) e.full = true;
     if (onField) e.onField = true;
@@ -865,7 +948,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
           [a, Object.fromEntries(Object.entries(m).map(([d, x]: [string, any]) => [d, x.damageRate]))]));
         e.lv = e.lv.map((v) => ({ ...v, value: 1 })); // no Value in Atlas: 1 = active
       }
-      const onEnemy = c.kind === 'defDown' || c.kind === 'cardResDown' || c.kind === 'enemyStatus';
+      const onEnemy = c.kind === 'defDown' || c.kind === 'cardResDown' || c.kind === 'enemyStatus' || c.kind === 'enemyInvincible';
       if (op.length && !onEnemy) e.opTraits = op;
       if (op.length > 1 && ALL_MATCH.has(b.script?.checkIndvType)) {
         if (onEnemy) { drop('holderTrait:' + c.kind); continue; } // all of several cards: never
@@ -948,6 +1031,27 @@ function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
 
 const isDamage = (f: any) => f.funcType.startsWith('damageNp');
 
+/** An NP fired for its effects only (NoblePhantasm.noDamage). */
+function effectsOnlyNp(np: any, card: Card, base: ConvOpts, report?: PartDrops[]): NoblePhantasm {
+  const unsupported: string[] = [], drops: string[] = [];
+  const extra = convertFunctions(np.functions, unsupported, { ...base, npExtras: true, drops });
+  if (drops.length) report?.push({ part: 'np', drops: uniq(drops) });
+  const zero = [0, 1, 2, 3, 4].map(() => [0, 0, 0, 0, 0]);
+  return {
+    card, aoe: true, mult: zero, hits: [], npRate: np.npGain.np, extra, noDamage: true,
+    ...(unsupported.length && { unsupported: uniq(unsupported) }),
+  };
+}
+
+/** The current NP when it deals no damage (Castoria, Oberon...): CompactServant.supportNp. */
+function supportNpOf(svt: any, base: ConvOpts, report?: PartDrops[]): NoblePhantasm | undefined {
+  let np: any = null;
+  for (const n of svt.noblePhantasms) if (!np || n.priority >= np.priority) np = n;
+  if (!np || np.functions.some(isDamage)) return undefined;
+  const card = CARD_BY_ID[String(np.card)];
+  return card ? effectsOnlyNp(np, card, base, report) : undefined;
+}
+
 /** servantLevel: for what concerns the whole servant (an NP card we cannot read: no NP at all). */
 function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDrops[]): NoblePhantasm | null {
   // Highest priority NP is the current one (last wins ties).
@@ -961,16 +1065,7 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
   if (!dmg && !transforms) return null;
   const card = CARD_BY_ID[String(np.card)];
   if (!card) { servantLevel.push('np:card:' + np.card); return null; }
-  if (!dmg) {
-    const unsupported: string[] = [], drops: string[] = [];
-    const extra = convertFunctions(np.functions, unsupported, { ...base, npExtras: true, drops });
-    if (drops.length) report?.push({ part: 'np', drops: uniq(drops) });
-    const zero = [0, 1, 2, 3, 4].map(() => [0, 0, 0, 0, 0]);
-    return {
-      card, aoe: true, mult: zero, hits: [], npRate: np.npGain.np, extra, noDamage: true,
-      ...(unsupported.length && { unsupported: uniq(unsupported) }),
-    };
-  }
+  if (!dmg) return effectsOnlyNp(np, card, base, report);
   const unsupported: string[] = [], drops: string[] = [];
   const se = dmg.funcType === 'damageNpIndividual';
   const ocs: any[][] = [dmg.svals, ...OC_SVALS.map((k) => dmg[k])];
@@ -986,6 +1081,8 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
     damageNpStateIndividualFix: ['Target', 'Correction', 'IncludeIgnoreIndividuality'],
     damageNpRare: ['Target', 'Correction', 'TargetRarityList'],
     damageNpHpratioLow: ['Target'],
+    // AddIndividualty: read by neither Chaldea's damage.dart nor us (Lord Logres, Mash, Altria Caster Berserker).
+    damageNpIndividual: ['AddIndividualty', 'AddIndividualtyList'],
     damageNpIndividualSum: ['Target', 'TargetList', 'Correction', 'Value2', 'ParamAddMaxCount', 'IncludeIgnoreIndividuality', 'IgnoreIndivUnreleaseable'],
   };
   const isSum = dmg.funcType === 'damageNpIndividualSum';
@@ -1208,6 +1305,7 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     unsupported.push('func:transformServant');
   }
   const append2 = svt.appendPassive?.find((a: any) => a.num === 101)?.skill;
+  const append5 = append5Of(svt.appendPassive?.find((a: any) => a.num === 104)?.skill);
   const eventPassives = eventPassivesOf(svt, unsupported, base);
   const castBlock = new Set<number>();
   const passiveDrops: string[] = [];
@@ -1243,7 +1341,9 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
       };
     }
   }
-  const losesHp = [...skills.flatMap((k) => k.effects), ...(np?.extra ?? [])].some((e) => e.kind === 'lossHp');
+  // A support NP (no damage, not a form change): fired for its effects. Not on servants with forms.
+  const supportNp = !np && !forms ? supportNpOf(svt, { ...base, svtId: svt.id }, report) : undefined;
+  const losesHp = [...skills.flatMap((k) => k.effects), ...(np?.extra ?? []), ...(supportNp?.extra ?? [])].some((e) => e.kind === 'lossHp');
   return {
     id: svt.id, collectionNo: svt.collectionNo, name: svt.name,
     face: faceOf(svt.extraAssets?.faces?.ascension),
@@ -1254,7 +1354,9 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     passives,
     ...(eventPassives.length && { eventPassives }),
     append2: append2 ? append2.functions[0].svals.map((v: any) => v.Value) : [],
+    ...(append5 && { append5 }),
     np,
+    ...(supportNp && { supportNp }),
     unsupported: uniq(unsupported),
     ...(castBlock.size && { castBlockTraits: [...castBlock] }),
     ...((b) => (b.length ? { eventBonus: b } : {}))(servantBonusesOf(svt)),
@@ -1264,12 +1366,28 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
   };
 }
 
+/**
+ * Append 5 "Skill Reload" (CompactServant.append5): one shortenSkillAfterUseSkill
+ * buff on self, Value 1, at most once per skill (ShortenMaxCountEachSkill
+ * [1,1,1]), Count = uses per level. Chaldea svt_entity.dart activateSkill:
+ * after the skill runs, each such buff with uses left for that skill cuts its
+ * cooldown by Value. Any other shape: not read (a cut we miss is conservative).
+ */
+function append5Of(skill: any): number[] | undefined {
+  const fs: any[] = skill?.functions ?? [];
+  if (fs.length !== 1 || fs[0].funcTargetType !== 'self' || fs[0].buffs?.[0]?.type !== 'shortenSkillAfterUseSkill') return undefined;
+  const sv: any[] = fs[0].svals ?? [];
+  if (!sv.length || !sv.every((v) => v.Value === 1 && (v.Rate ?? 1000) >= 1000 && (v.Turn ?? -1) === -1 && v.Count > 0
+    && JSON.stringify(v.ShortenMaxCountEachSkill ?? [1, 1, 1]) === '[1,1,1]')) return undefined;
+  return sv.map((v) => v.Count);
+}
+
 /** Part-level marks of a servant, for display (shape: PartUnsupported in types.ts). */
 export function partUnsupported(s: CompactServant): PartUnsupported {
   return {
     skills: s.skills.flatMap((k) => (k.unsupported?.length ? [{ num: k.num, reasons: k.unsupported }] : [])),
     lastTurnOnly: s.skills.flatMap((k) => (k.lastTurnOnly?.length && !k.unsupported?.length ? [{ num: k.num, reasons: k.lastTurnOnly }] : [])),
-    np: s.np?.unsupported?.length ? s.np.unsupported : null,
+    np: s.np?.unsupported?.length ? s.np.unsupported : s.supportNp?.unsupported?.length ? s.supportNp.unsupported : null,
   };
 }
 
