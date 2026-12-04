@@ -8,6 +8,6 @@ export function newOwned(collectionNo: number): OwnedServant {
 /** True while the entry still has the manual defaults of newOwned (the user never edited it). */
 export function isDefaultOwned(o: OwnedServant): boolean {
   const d = newOwned(o.collectionNo);
-  return o.lv === d.lv && o.npLv === d.npLv && o.append2Lv === d.append2Lv && o.fou === d.fou
+  return o.lv === d.lv && o.npLv === d.npLv && (o.append3Lv ?? 0) === 0 && (o.append5Lv ?? 0) === 0 && o.append2Lv === d.append2Lv && o.fou === d.fou
     && o.skillLv.every((v, i) => v === d.skillLv[i]);
 }

@@ -21,6 +21,8 @@ export function ownedToMember(o: OwnedServant, svt0: CompactServant, key: string
   return {
     svt, lv: clampLv(svt, o.lv), npLv: o.npLv, skillLv: o.skillLv,
     append2Lv: Math.min(o.append2Lv, svt.append2.length), fou: o.fou,
+    ...(svt.append3 && o.append3Lv && { append3Lv: o.append3Lv }),
+    ...(svt.append5 && o.append5Lv && { append5Lv: o.append5Lv }),
     ce: ce.ce, ceLv: ce.ce ? Math.min(ce.lv, ce.ce.atkGrowth.length) : 1, ceMlb: ce.mlb, key,
   };
 }

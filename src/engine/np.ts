@@ -154,6 +154,12 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
 
   const post: EffectDraft = { front, cond: pre.cond, enemies, field: state.field };
   applyExtras(post, np.extra, false, ocLv, npLv, unitKey, turnTarget);
+  // After-NP triggers on the shooter (afterNp buffs it had when it fired): once
+  // per target hit, while the NP spends one count of the buff, as above
+  // (Chaldea damage.dart: functionAttackAfter per target; useBuffOnce per card).
+  if (front.some((x) => x?.key === unitKey)) {
+    for (const b of u.buffs) if (b.kind === 'afterNp') for (let k = 0; k < targets.length; k++) for (const x of b.then ?? []) applyEffect(post, x.e, x.v, unitKey);
+  }
 
   // enemies holds the reserve too (full HP until it enters): every enemy dead
   // means field and reserve are empty.

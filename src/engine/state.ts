@@ -8,7 +8,7 @@ import type { CompactServant, CompactCE, CompactMC, Constants, Effect, EffectKin
  * table are shared between states, so cloning is cheap for the solver.
  */
 
-export type BuffKind = Extract<EffectKind, 'atkUp' | 'cardUp' | 'npDmgUp' | 'powerUp' | 'npGainUp' | 'ocUp' | 'dmgPlus' | 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar' | 'regainNp' | 'mcValueUp' | 'mark'>;
+export type BuffKind = Extract<EffectKind, 'atkUp' | 'cardUp' | 'npDmgUp' | 'powerUp' | 'npGainUp' | 'ocUp' | 'dmgPlus' | 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar' | 'regainNp' | 'mcValueUp' | 'mark' | 'afterNp'>;
 export interface Buff {
   readonly kind: BuffKind; readonly value: number; readonly turns: number; readonly count: number;
   readonly cards?: readonly Card[]; readonly opTraits?: readonly number[];
@@ -28,6 +28,8 @@ export interface Buff {
   readonly field?: readonly number[];
   /** Effect.whenField: kept in Unit.dormant while the field lacks all of them (syncAuras). */
   readonly whenField?: readonly number[];
+  /** afterNp: Effect.then at the buff's level, run on the holder after each of its NPs (fireNp). */
+  readonly then?: readonly { readonly e: Effect; readonly v: LevelVal }[];
 }
 /**
  * A deferred effect waiting on its holder (Effect.deferred): it runs at the
@@ -326,15 +328,15 @@ export const canSkill = (u: Unit): boolean => !u.buffs.some((b) => b.kind === 's
 export const isHarmful = (e: Effect): boolean =>
   // classRel may lower a relation (Semiramis: Assassin vs Caster x1): harmful-capable.
   // transform may be worse (an AoE NP on a single boss): never forced either.
-  (e.kind === 'lossNp' && !e.deferred) || e.kind === 'lossHp' || e.kind === 'selfDeath' || e.kind === 'allyDeath' || e.kind === 'classRel' || e.kind === 'transform' || e.kind === 'clearBuffs' || e.kind === 'removeTraitBuffs' || e.kind === 'subField' || e.kind === 'enemyInvincible' || CONTROL.has(e.kind) || e.lv.some((v) => v.value < 0);
-const MOD_FIELD: Record<Exclude<BuffKind, 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar' | 'regainNp' | 'mcValueUp' | 'mark'>, keyof Mods> = {
+  (e.kind === 'lossNp' && !e.deferred) || e.kind === 'lossHp' || e.kind === 'selfDeath' || e.kind === 'retreat' || e.kind === 'allyDeath' || e.kind === 'classRel' || e.kind === 'transform' || e.kind === 'clearBuffs' || e.kind === 'removeTraitBuffs' || e.kind === 'subField' || e.kind === 'enemyInvincible' || CONTROL.has(e.kind) || e.lv.some((v) => v.value < 0);
+const MOD_FIELD: Record<Exclude<BuffKind, 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar' | 'regainNp' | 'mcValueUp' | 'mark' | 'afterNp'>, keyof Mods> = {
   atkUp: 'atkMod', cardUp: 'cardMod', npDmgUp: 'npDmgMod', powerUp: 'powerMod',
   npGainUp: 'npGainMod', ocUp: 'ocUp', dmgPlus: 'dmgPlus',
 };
 /** The unit's fixed traits, or a mark (guts) it holds, include one of these. */
 export const hasTraits = (u: Unit, ts: readonly number[]): boolean =>
   u.svt.traits.some((t) => ts.includes(t)) || u.buffs.some((b) => b.kind === 'mark' && !!b.buffTraits?.some((t) => ts.includes(t)));
-export const isBuffKind = (k: EffectKind): k is BuffKind => k in MOD_FIELD || k === 'buffRate' || k === 'classRel' || k === 'traitBuff' || k === 'regainStar' || k === 'regainNp' || k === 'mcValueUp' || k === 'mark' || CONTROL.has(k);
+export const isBuffKind = (k: EffectKind): k is BuffKind => k in MOD_FIELD || k === 'buffRate' || k === 'classRel' || k === 'traitBuff' || k === 'regainStar' || k === 'regainNp' || k === 'mcValueUp' || k === 'mark' || k === 'afterNp' || CONTROL.has(k);
 const NO_PENDING: readonly Pending[] = [];
 
 // --- affinity ------------------------------------------------------------
@@ -421,6 +423,15 @@ function effectOn(u: Unit, e: Effect, v: LevelVal): Unit {
     const next = usableServant(inForm(u.svt, e.toForm));
     if (next === u.svt) return u;
     return { ...u, svt: next, atk: u.atk + next.atkGrowth[u.lv - 1] - u.svt.atkGrowth[u.lv - 1] };
+  }
+  if (e.kind === 'afterNp') {
+    // Its effects at the same level index as this LevelVal (passed as e.lv[i]: NO_VALUE_UP).
+    const i = Math.max(0, e.lv.indexOf(v));
+    return { ...u, buffs: [...u.buffs, { ...toBuff(e, 'afterNp', v), then: (e.then ?? []).map((x) => ({ e: x, v: x.lv[i] ?? x.lv[0] })) }] };
+  }
+  if (e.kind === 'gainNpPerBuff') {
+    const n = u.buffs.filter((b) => b.kind === 'traitBuff' && b.buffTraits?.some((t) => e.buffTraits?.includes(t))).length;
+    return n ? { ...u, gauge: Math.min(gaugeCap(u.npLv), u.gauge + v.value * n) } : u;
   }
   if (e.kind === 'traitBuff') {
     // At most stackMax buffs sharing one of its traits (Atlas SameBuffLimitNum): more fail.
@@ -744,7 +755,7 @@ export const mcValueUp = (s: BattleState): number => {
 // (force)instantDeath, replaceMember; buff types upChagetd, donotAct,
 // donotSkill, donotNoble. And our kinds whose value is a flag (1 = applied).
 const NO_VALUE_UP = new Set<EffectKind>(['ocUp', 'stun', 'sealSkill', 'sealNp', 'shortenSkill', 'clearBuffs', 'removeTraitBuffs',
-  'selfDeath', 'allyDeath', 'orderChange', 'transform', 'classRel', 'traitBuff', 'enemyStatus', 'enemyInvincible', 'subField', 'addField', 'mark']);
+  'selfDeath', 'retreat', 'allyDeath', 'orderChange', 'transform', 'classRel', 'traitBuff', 'enemyStatus', 'enemyInvincible', 'subField', 'addField', 'mark', 'afterNp']);
 
 /** index is 0-based (mc.skills[index], mcCd[index]). swap = [frontIdx, backIdx] for order change. */
 export function useMc(state: BattleState, index: number, mc: CompactMC, mcLv: number, targetKey?: string, swap?: [number, number]): BattleState {
@@ -808,6 +819,7 @@ function tick(u: Unit): Unit | null {
     for (const p of due) {
       // A deferred death: the unit leaves the field (the back line fills the slot at the next wave).
       if (p.e.kind === 'selfDeath') return null;
+      if (p.e.kind === 'retreat') continue; // done by endTurn
       out = effectOn(out, { ...p.e, deferred: undefined }, p.v);
     }
   }
@@ -834,9 +846,18 @@ export function endTurn(state: BattleState): BattleState {
   // Star regeneration of the units on the field this turn (before buffs tick).
   let stars = state.starsNext;
   for (const u of state.front) for (const b of u?.buffs ?? []) if (b.kind === 'regainStar') stars += b.value;
+  const front = state.front.map((u) => (u ? tick(regainNp(u)) : null));
+  // Units whose retreat is due (Effect kind retreat) go to the end of the back
+  // line, in slot order, unless alone on the field; the slot refills next wave.
+  let back = state.back;
+  state.front.forEach((u, i) => {
+    if (!u || !front[i] || !u.pending.some((p) => p.e.kind === 'retreat' && p.wait <= 1)) return;
+    if (front.filter((x) => x).length <= 1) return;
+    back = [...back, front[i]!];
+    front[i] = null;
+  });
   return {
-    ...state, stars: Math.min(MAX_STARS, stars), starsNext: 0,
-    front: state.front.map((u) => (u ? tick(regainNp(u)) : null)),
+    ...state, stars: Math.min(MAX_STARS, stars), starsNext: 0, front, back,
     mcCd: state.mcCd.some((c) => c > 0) ? state.mcCd.map((c) => Math.max(0, c - 1)) : state.mcCd,
     turn: state.turn + 1, target: -1, npsFired: 0,
   };
@@ -880,7 +901,7 @@ export function mods(unit: Unit, enemy: Enemy, card: Card): Mods {
   const m: Mods = { atkMod: 0, cardMod: 0, npDmgMod: 0, powerMod: 0, npGainMod: 0, ocUp: 0, dmgPlus: 0 };
   const rates = unit.buffs.filter((b) => b.kind === 'buffRate');
   for (const b of unit.buffs) {
-    if (b.kind === 'buffRate' || b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun' || b.kind === 'classRel' || b.kind === 'traitBuff' || b.kind === 'regainStar' || b.kind === 'regainNp' || b.kind === 'mcValueUp' || b.kind === 'mark' || !buffApplies(b, enemy, card)) continue;
+    if (b.kind === 'buffRate' || b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun' || b.kind === 'classRel' || b.kind === 'traitBuff' || b.kind === 'regainStar' || b.kind === 'regainNp' || b.kind === 'mcValueUp' || b.kind === 'mark' || b.kind === 'afterNp' || !buffApplies(b, enemy, card)) continue;
     m[MOD_FIELD[b.kind]] += rates.length ? rated(b, rates) : b.value;
   }
   return m;

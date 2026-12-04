@@ -79,6 +79,7 @@ function parseServant(v: unknown, path: string): OwnedServant {
     append2Lv: int(o.append2Lv, `${path}.append2Lv`, 0, 10),
     fou: int(o.fou, `${path}.fou`, 0, 2000),
   };
+  for (const k of ['append3Lv', 'append5Lv'] as const) if (o[k] !== undefined && o[k] !== 0) s[k] = int(o[k], `${path}.${k}`, 0, 10);
   if (o.defaultCe !== undefined) s.defaultCe = int(o.defaultCe, `${path}.defaultCe`, 1, ID_MAX);
   return s;
 }

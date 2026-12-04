@@ -26,6 +26,8 @@ async function get(path) {
 // either while the Atlas data has not changed; after a game update, run
 // `npm run data` locally and commit the refreshed files.
 const CACHE_DIR = 'data-cache';
+// v2: skills keep script.additionalSkillId (additional), followed at the same depth.
+const CACHE_FORMAT = 2;
 const TRIGGER_DEPTH = 2; // same limit as compact.ts: a trigger inside a triggered skill
 
 function* functionsOf(entities) {
@@ -41,7 +43,7 @@ async function triggerLookup(region, hash, entities) {
   let cache = {};
   try {
     const c = JSON.parse(await readFile(file, 'utf8'));
-    if (c.hash === hash) cache = c.skills;
+    if (c.hash === hash && c.format === CACHE_FORMAT) cache = c.skills;
   } catch { /* no cache yet */ }
   const lookup = new Map();
   let fetched = 0, missing = 0;
@@ -49,25 +51,28 @@ async function triggerLookup(region, hash, entities) {
   for (const f of functionsOf(entities)) for (const id of triggerSkillIds(f)) ids.add(id);
   for (let depth = 0; depth < TRIGGER_DEPTH && ids.size; depth++) {
     const next = new Set();
-    for (const id of ids) {
+    const queue = [...ids];
+    for (let qi = 0; qi < queue.length; qi++) {
+      const id = queue[qi];
       if (lookup.has(id)) continue;
       let skill = cache[id];
       if (skill === undefined) {
         const res = await fetch(`${BASE}/nice/${region}/skill/${id}`, { headers: HEADERS });
         if (res.status === 404) skill = null; // unknown id: compact.ts reports trigger:...:missing
         else if (res.status !== 200) throw new Error(`GET skill ${id} -> HTTP ${res.status}`);
-        else { const s = await res.json(); skill = { id: s.id, functions: s.functions }; }
+        else { const s = await res.json(); skill = { id: s.id, functions: s.functions, ...(s.script?.additionalSkillId?.length && { additional: s.script.additionalSkillId }) }; }
         cache[id] = skill;
         fetched++;
       }
       if (skill === null) { missing++; continue; }
       lookup.set(id, skill);
+      for (const x of skill.additional ?? []) if (!lookup.has(x)) queue.push(x);
       for (const f of skill.functions) for (const x of triggerSkillIds(f)) if (!lookup.has(x)) next.add(x);
     }
     ids = next;
   }
   await mkdir(CACHE_DIR, { recursive: true });
-  await writeFile(file, JSON.stringify({ hash, skills: cache }));
+  await writeFile(file, JSON.stringify({ hash, format: CACHE_FORMAT, skills: cache }));
   console.log(`[${region}] trigger skills: ${lookup.size} resolved, ${fetched} fetched, ${missing} missing`);
   return lookup;
 }

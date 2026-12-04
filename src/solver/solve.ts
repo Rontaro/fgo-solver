@@ -424,7 +424,7 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
   const objIds = new Map<object, number>();
   const objId = (o: object | null) => { if (!o) return -1; let i = objIds.get(o); if (i === undefined) objIds.set(o, i = objIds.size); return i; };
   const buildOf = new Map(team.map((m) => [m.key, intern(JSON.stringify([
-    objId(m.svt), m.lv, m.npLv, m.skillLv, m.append2Lv, m.fou, objId(m.ce), m.ceLv, m.ceMlb,
+    objId(m.svt), m.lv, m.npLv, m.skillLv, m.append2Lv, m.append3Lv ?? 0, m.append5Lv ?? 0, m.fou, objId(m.ce), m.ceLv, m.ceMlb,
   ]))]));
   // Waves left including the current one: a buff lasting longer, or a cooldown
   // that ends later, is the same as one that never ends.
@@ -505,7 +505,7 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
   // the others are in their buffs, its star regeneration in starHash). Not
   // when a death of its own is pending (its slot would free up).
   const asleepForGood = (u: Unit) =>
-    u.buffs.some((b) => b.kind === 'stun' && b.turns < 0) && u.buffs.some((b) => b.noSwap) && !u.pending.some((p) => p.e.kind === 'selfDeath');
+    u.buffs.some((b) => b.kind === 'stun' && b.turns < 0) && u.buffs.some((b) => b.noSwap) && !u.pending.some((p) => p.e.kind === 'selfDeath' || p.e.kind === 'retreat');
   // Gauge and buffs only matter on a unit with a damaging NP.
   const unitHash = (u: Unit | null, wave: number) => {
     if (!u) return '-';
@@ -648,7 +648,7 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
       if (e.target === 'ptOne') needTarget = true;
       if (e.kind === 'transform' && v?.value) { relevant = true; continue; } // a form change: always worth trying
       // A death at this turn's end brings in the back line next wave (Habetrot S3).
-      if (e.kind === 'selfDeath' && e.deferred && caster !== null) {
+      if ((e.kind === 'selfDeath' || e.kind === 'retreat') && e.deferred && caster !== null) {
         if (!last && s.back.length > 0 && s.wave + (e.deferred.at === 'delay' ? e.deferred.turns : 1) <= lastWave) relevant = true;
         continue;
       }
@@ -983,6 +983,11 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
     for (const e of effects) {
       // A gauge multiplier: at most value/1000 of a full bar (an upper bound for the bounds).
       if (e.kind === 'multiplyNp' && (e.target === 'ptAll' || e.target === 'ptOne' || (caster !== null && e.target === 'self' && caster === u.key))) { n += Math.trunc(10000 * (e.lv[idx]?.value ?? 0) / 1000); continue; }
+      // Per trait buff: those it has, plus a few more (a bound).
+      if (e.kind === 'gainNpPerBuff' && (e.target === 'ptAll' || e.target === 'ptOne' || (caster !== null && e.target === 'self' && caster === u.key))) {
+        n += (e.lv[idx]?.value ?? 0) * (u.buffs.filter((b) => b.kind === 'traitBuff' && b.buffTraits?.some((t) => e.buffTraits?.includes(t))).length + 5);
+        continue;
+      }
       if (e.kind !== 'gainNp') continue;
       const v = e.lv[idx]?.value ?? 0;
       const hits = e.target === 'ptAll' || e.target === 'ptOne' ||

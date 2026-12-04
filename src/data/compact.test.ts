@@ -230,8 +230,10 @@ describe('convertFunctions', () => {
       skill(8, [func('lossNp', 'enemy')]),          // held by an enemy: "enemy" = our side
     ]);
     const trig = (t: string, id: number, target = 'self') => run([buff(t, target, { Value: id })], { triggers: lookup });
-    it('a helpful (or only-helps-us) triggered skill: the trigger is ignored', () => {
-      expect(trig('attackAfterFunction', 1)).toEqual({ out: [], unsupported: [] });
+    it('an attack trigger whose skill helps the holder: afterNp; other helpful ones are ignored', () => {
+      const a = trig('attackAfterFunction', 1);
+      expect(a.unsupported).toEqual([]);
+      expect(a.out).toMatchObject([{ kind: 'afterNp', target: 'self', lv: [{ value: 1, turns: 3 }], then: expect.arrayContaining([expect.objectContaining({ kind: 'gainNp', target: 'self' })]) }]);
       expect(trig('commandattackAfterFunction', 3)).toEqual({ out: [], unsupported: [] });
       expect(trig('selfturnendFunction', 4)).toEqual({ out: [], unsupported: [] });
     });

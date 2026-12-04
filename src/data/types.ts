@@ -35,6 +35,18 @@ export type EffectKind =
   // slot is empty until the next turn starts, when the first back-line unit
   // takes it (Chaldea _replenishActors).
   | 'selfDeath'
+  // The holder moves to the end of the back line (Atlas moveToLastSubmember on
+  // self, run at a turn end by Chloe (Summer)'s S2): only deferred. Its slot
+  // is refilled like after a death; nothing happens when it is alone on the
+  // field (Chaldea MoveToLastSubMember).
+  | 'retreat'
+  // A trigger buff that runs Effect.then on its holder after each NP it fires
+  // (Atlas attackAfterFunction on a cardNP attack, Chloe (Summer) S1), while
+  // it lasts (turns, count = uses).
+  | 'afterNp'
+  // NP charge of value per buff of the target carrying one of Effect.buffTraits
+  // (Atlas gainNpBuffIndividualSum, Chloe (Summer) S3; traitBuffs only).
+  | 'gainNpPerBuff'
   // Kills the first other ally on the field, in slot order, skipping allies
   // with one of Effect.exceptTraits (Atlas forceInstantDeath on
   // ptSelfAnotherFirst, e.g. Chen Gong's NP). Same replacement as selfDeath.
@@ -116,6 +128,8 @@ export interface Effect {
    * EARTH's card ups in Millennium Castle). Dormant otherwise.
    */
   whenField?: number[];
+  /** afterNp: the effects on the holder after each of its NPs (same level index as lv). */
+  then?: Effect[];
   /** buffRate: the buff traits it amplifies (Atlas script.UpBuffRateBuffIndiv). */
   rateOf?: number[];
   /**

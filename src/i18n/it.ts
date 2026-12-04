@@ -357,7 +357,7 @@ export const it: Messages = {
     safeTitle: 'Sicuro con ogni roll',
     safeBody: 'Il danno è calcolato al roll casuale minimo, e ogni soluzione viene rigiocata nel motore di battaglia prima di essere mostrata.',
     chaldeaTitle: 'Importa da Chaldea',
-    chaldeaBody: 'Carica il roster da un backup userdata di Chaldea, con livelli, livelli NP, skill, append 2 e fou, oppure aggiungi i servant a mano.',
+    chaldeaBody: 'Carica il roster da un backup userdata di Chaldea, con livelli, livelli NP, skill, append 2, 3 e 5 e fou, oppure aggiungi i servant a mano.',
     localTitle: 'Tutto nel browser',
     localBody: 'Niente account e niente server: roster e impostazioni restano sul tuo dispositivo. Non viene caricato nulla.',
     howHeading: 'Come funziona',
@@ -387,7 +387,7 @@ export const it: Messages = {
     use: {
       heading: 'Come si usa',
       rosterHeading: 'Il tuo roster',
-      rosterP: 'La scheda Roster contiene i servant che possiedi, con livello, livello NP, livelli delle skill, append 2 (carica NP iniziale) e fou. Tienili aggiornati: il solver usa esattamente questi valori.',
+      rosterP: 'La scheda Roster contiene i servant che possiedi, con livello, livello NP, livelli delle skill, append 2 (carica NP iniziale), append 3 (ATK contro una classe), append 5 (cooldown iniziali ridotti) e fou. Tienili aggiornati: il solver usa esattamente questi valori.',
       rosterManual: 'A mano: scrivi un nome o un soprannome nella ricerca del Roster, poi imposta i valori.',
       rosterCatalog: 'Dal Catalogo: sfoglia tutti i servant con i filtri e aggiungili al roster.',
       rosterChaldea: 'Da Chaldea: importa un file di backup userdata. Sostituisce il roster attuale, dopo un riepilogo di cosa cambia.',
@@ -431,7 +431,7 @@ export const it: Messages = {
     faq: {
       heading: 'FAQ',
       q1: '"Dice che non c\'è soluzione, ma io l\'ho fatto."',
-      a1: 'Controlla che il roster abbia i tuoi veri livelli, livelli NP, livelli delle skill, append 2 e fou: piccole differenze decidono un 3T. Poi confronta con il simulatore Laplace di Chaldea. Se sembra ancora sbagliato, segnalalo, con il nodo, la squadra e cosa hai fatto in gioco.',
+      a1: 'Controlla che il roster abbia i tuoi veri livelli, livelli NP, livelli delle skill, append e fou: piccole differenze decidono un 3T. Poi confronta con il simulatore Laplace di Chaldea. Se sembra ancora sbagliato, segnalalo, con il nodo, la squadra e cosa hai fatto in gioco.',
       q2: '"Perché X non è simulabile?"',
       a2: "Il suo kit ha un effetto che il motore non modella ancora. Invece di indovinare, lo strumento segna il servant, la skill o il CE ed elenca gli effetti mancanti nel Catalogo e nella scelta della squadra. La copertura cresce nel tempo.",
       q3: '"I miei dati vengono caricati online?"',

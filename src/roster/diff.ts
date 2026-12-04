@@ -3,7 +3,7 @@ import type { OwnedServant, RosterDoc } from './types';
 export interface RosterDiff { added: number; changed: number; removed: number; }
 
 const same = (a: OwnedServant, b: OwnedServant) =>
-  a.lv === b.lv && a.npLv === b.npLv && a.append2Lv === b.append2Lv && a.fou === b.fou &&
+  a.lv === b.lv && a.npLv === b.npLv && (a.append3Lv ?? 0) === (b.append3Lv ?? 0) && (a.append5Lv ?? 0) === (b.append5Lv ?? 0) && a.append2Lv === b.append2Lv && a.fou === b.fou &&
   a.defaultCe === b.defaultCe && a.skillLv.every((v, i) => v === b.skillLv[i]);
 
 /** Servant changes going from `current` to `next`, matched by collectionNo. */

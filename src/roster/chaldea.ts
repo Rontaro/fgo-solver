@@ -212,6 +212,8 @@ export function parseChaldeaBackup(input: unknown, region: Region, opts: Chaldea
       skillLv: [0, 1, 2].map((i) => clamp(num(skills[i], 1), 1, 10, `${label} skill ${i + 1}`)) as OwnedServant['skillLv'],
       append2Lv: clamp(num(appends[1], 0), 0, 10, `${label} append 2`),
       fou: clamp(fou, 0, 2000, `${label} Fou ATK`),
+      ...(num(appends[2], 0) > 0 && { append3Lv: clamp(num(appends[2], 0), 0, 10, `${label} append 3`) }),
+      ...(num(appends[4], 0) > 0 && { append5Lv: clamp(num(appends[4], 0), 0, 10, `${label} append 5`) }),
     });
   }
   if (dups) warnings.push(msg.dups(dups));

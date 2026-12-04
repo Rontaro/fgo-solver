@@ -32,7 +32,7 @@ describe('parseChaldeaBackup', () => {
   it('maps owned servants and CEs of the chosen account', () => {
     const r = parseChaldeaBackup(JSON.stringify(backup), 'NA', { accountIndex: 0, servants: known, ces });
     expect(r.servants).toEqual([
-      { collectionNo: 2, lv: 94, npLv: 2, skillLv: [10, 9, 8], append2Lv: 10, fou: 2000 },
+      { collectionNo: 2, lv: 94, npLv: 2, skillLv: [10, 9, 8], append2Lv: 10, fou: 2000, append3Lv: 7, append5Lv: 10 },
       { collectionNo: 16, lv: 60, npLv: 5, skillLv: [4, 4, 4], append2Lv: 3, fou: 500 },
       { collectionNo: 9999, lv: 90, npLv: 1, skillLv: [10, 10, 10], append2Lv: 0, fou: 2000 },
     ]);

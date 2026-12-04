@@ -6,6 +6,9 @@ export interface OwnedServant {
   npLv: number;
   skillLv: [number, number, number];
   append2Lv: number;
+  /** Append 3 (ATK up vs a class) and append 5 (skill reload) levels; absent = 0. */
+  append3Lv?: number;
+  append5Lv?: number;
   fou: number;
   defaultCe?: number;
 }

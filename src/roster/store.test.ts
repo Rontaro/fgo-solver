@@ -12,7 +12,7 @@ function sampleDoc(region: 'NA' | 'JP' = 'NA'): RosterDoc {
     region,
     servants: [
       { collectionNo: 284, lv: 90, npLv: 1, skillLv: [10, 10, 10], append2Lv: 10, fou: 1000, defaultCe: 1652 },
-      { collectionNo: 215, lv: 100, npLv: 5, skillLv: [10, 9, 10], append2Lv: 0, fou: 2000 },
+      { collectionNo: 215, lv: 100, npLv: 5, skillLv: [10, 9, 10], append2Lv: 0, append3Lv: 4, append5Lv: 10, fou: 2000 },
     ],
     ces: [{ collectionNo: 1652, lv: 100, mlb: true }],
     mcs: [{ id: 20, lv: 10 }],
@@ -81,6 +81,7 @@ describe('exportJson / importJson', () => {
     expect(pathOf(mutate((d) => (d.servants[0].lv = 121)))).toBe('servants[0].lv');
     expect(pathOf(mutate((d) => (d.servants[0].npLv = 0)))).toBe('servants[0].npLv');
     expect(pathOf(mutate((d) => (d.servants[0].append2Lv = -1)))).toBe('servants[0].append2Lv');
+    expect(pathOf(mutate((d) => (d.servants[1].append3Lv = 11)))).toBe('servants[1].append3Lv');
     expect(pathOf(mutate((d) => (d.servants[0].fou = 2001)))).toBe('servants[0].fou');
     expect(pathOf(mutate((d) => (d.ces[0].lv = 101)))).toBe('ces[0].lv');
     expect(pathOf(mutate((d) => (d.ces[0].mlb = 'yes')))).toBe('ces[0].mlb');

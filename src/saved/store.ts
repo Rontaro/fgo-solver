@@ -17,7 +17,7 @@ export interface SavedTeam {
 /** A team member as it was when the result was saved (TeamMember without the data objects). */
 export interface SavedMember {
   key: string; collectionNo: number; lv: number; npLv: number; skillLv: [number, number, number];
-  append2Lv: number; fou: number; ceNo: number | null; ceLv: number; ceMlb: boolean;
+  append2Lv: number; append3Lv?: number; append5Lv?: number; fou: number; ceNo: number | null; ceLv: number; ceMlb: boolean;
   /** A friend support (else from the roster). */
   support: boolean;
   /** Starting form of a servant with forms (data/forms.ts). */

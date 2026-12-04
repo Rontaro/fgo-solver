@@ -358,7 +358,7 @@ export const en = {
     safeTitle: 'Safe on any roll',
     safeBody: 'Damage is computed at the minimum random roll, and every solution is replayed through the battle engine before it is shown.',
     chaldeaTitle: 'Import from Chaldea',
-    chaldeaBody: 'Load your roster from a Chaldea userdata backup, with levels, NP levels, skills, append 2 and fous, or add servants by hand.',
+    chaldeaBody: 'Load your roster from a Chaldea userdata backup, with levels, NP levels, skills, appends 2, 3 and 5 and fous, or add servants by hand.',
     localTitle: 'All in your browser',
     localBody: 'No account and no server: your roster and settings stay on your device. Nothing is uploaded.',
     howHeading: 'How it works',
@@ -388,7 +388,7 @@ export const en = {
     use: {
       heading: 'How to use it',
       rosterHeading: 'Your roster',
-      rosterP: 'The Roster tab holds the servants you own, with level, NP level, skill levels, append 2 (starting NP charge) and fou. Keep these accurate: the solver uses exactly these values.',
+      rosterP: 'The Roster tab holds the servants you own, with level, NP level, skill levels, append 2 (starting NP charge), append 3 (ATK up vs a class), append 5 (shorter starting cooldowns) and fou. Keep these accurate: the solver uses exactly these values.',
       rosterManual: 'By hand: type a name or nickname in the Roster search box, then set the values.',
       rosterCatalog: 'From the Catalog: browse every servant with filters and add them to your roster.',
       rosterChaldea: 'From Chaldea: import a userdata backup file. It replaces your current roster, after a summary of what changes.',
@@ -432,7 +432,7 @@ export const en = {
     faq: {
       heading: 'FAQ',
       q1: '"It says no solution, but I cleared it."',
-      a1: "Check that your roster has your real levels, NP levels, skill levels, append 2 and fous: small differences decide a 3T. Then compare with the Laplace simulator in Chaldea. If it still looks wrong, please report it, with the node, the team and what you did in game.",
+      a1: "Check that your roster has your real levels, NP levels, skill levels, appends and fous: small differences decide a 3T. Then compare with the Laplace simulator in Chaldea. If it still looks wrong, please report it, with the node, the team and what you did in game.",
       q2: '"Why is X not simulable?"',
       a2: 'Its kit has an effect the engine does not model yet. Rather than guess, the tool marks the servant, skill or CE and lists the missing effects in the Catalog and in the team picker. Coverage grows over time.',
       q3: '"Is my data uploaded?"',

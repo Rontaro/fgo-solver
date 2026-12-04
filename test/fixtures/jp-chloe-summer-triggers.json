@@ -1,0 +1,189 @@
+{
+ "970407": {
+  "id": 970407,
+  "functions": [
+   {
+    "funcId": 199,
+    "funcType": "addStateShort",
+    "funcTargetType": "self",
+    "funcTargetTeam": "playerAndEnemy",
+    "funcPopupText": "クリティカル威力アップ",
+    "funcPopupIcon": "https://static.atlasacademy.io/JP/BuffIcons/bufficon_324.png",
+    "functvals": [],
+    "overWriteTvalsList": [],
+    "funcquestTvals": [],
+    "script": {},
+    "funcGroup": [],
+    "buffs": [
+     {
+      "id": 142,
+      "name": "クリティカル威力アップ",
+      "originalName": "クリティカル威力アップ",
+      "detail": "クリティカル時のダメージをアップ",
+      "icon": "https://static.atlasacademy.io/JP/BuffIcons/bufficon_324.png",
+      "type": "upCriticaldamage",
+      "buffGroup": 0,
+      "script": {},
+      "originalScript": {},
+      "vals": [
+       {
+        "id": 3004,
+        "name": "buffPositiveEffect"
+       },
+       {
+        "id": 3006,
+        "name": "buffIncreaseDamage"
+       },
+       {
+        "id": 3031,
+        "name": "buffCritDamageUp"
+       }
+      ],
+      "tvals": [],
+      "ckSelfIndv": [],
+      "ckOpIndv": [],
+      "maxRate": 5000
+     }
+    ],
+    "svals": [
+     {
+      "Rate": 1000,
+      "Turn": 3,
+      "Count": -1,
+      "Value": 100
+     }
+    ]
+   }
+  ]
+ },
+ "970408": {
+  "id": 970408,
+  "functions": [
+   {
+    "funcId": 21111,
+    "funcType": "addState",
+    "funcTargetType": "self",
+    "funcTargetTeam": "playerAndEnemy",
+    "funcPopupText": "原稿完成",
+    "funcPopupIcon": "https://static.atlasacademy.io/JP/BuffIcons/bufficon_520.png",
+    "functvals": [],
+    "overWriteTvalsList": [],
+    "funcquestTvals": [],
+    "script": {},
+    "funcGroup": [],
+    "buffs": [
+     {
+      "id": 5446,
+      "name": "原稿完成",
+      "originalName": "原稿完成",
+      "detail": "原稿が完成した状態",
+      "icon": "https://static.atlasacademy.io/JP/BuffIcons/bufficon_520.png",
+      "type": "addIndividuality",
+      "buffGroup": 0,
+      "script": {},
+      "originalScript": {},
+      "vals": [
+       {
+        "id": 3004,
+        "name": "buffPositiveEffect"
+       },
+       {
+        "id": 2872,
+        "name": "manuscriptComplete"
+       }
+      ],
+      "tvals": [],
+      "ckSelfIndv": [],
+      "ckOpIndv": [],
+      "maxRate": 0
+     }
+    ],
+    "svals": [
+     {
+      "Rate": 1000,
+      "Turn": 5,
+      "Count": -1,
+      "Value": 0
+     }
+    ]
+   }
+  ]
+ },
+ "970409": {
+  "id": 970409,
+  "functions": [
+   {
+    "funcId": 0,
+    "funcType": "none",
+    "funcTargetType": "self",
+    "funcTargetTeam": "playerAndEnemy",
+    "funcPopupText": "なし",
+    "functvals": [],
+    "overWriteTvalsList": [],
+    "funcquestTvals": [],
+    "script": {},
+    "funcGroup": [],
+    "buffs": [],
+    "svals": [
+     {
+      "HideMiss": 1,
+      "HideNoEffect": 1
+     }
+    ]
+   }
+  ],
+  "additional": [
+   970412
+  ]
+ },
+ "970412": {
+  "id": 970412,
+  "functions": [
+   {
+    "funcId": 0,
+    "funcType": "none",
+    "funcTargetType": "self",
+    "funcTargetTeam": "playerAndEnemy",
+    "funcPopupText": "なし",
+    "functvals": [],
+    "overWriteTvalsList": [],
+    "funcquestTvals": [],
+    "script": {},
+    "funcGroup": [],
+    "buffs": [],
+    "svals": [
+     {
+      "HideMiss": 1,
+      "HideNoEffect": 1
+     }
+    ]
+   }
+  ],
+  "additional": [
+   970413
+  ]
+ },
+ "970413": {
+  "id": 970413,
+  "functions": [
+   {
+    "funcId": 7011,
+    "funcType": "moveToLastSubmember",
+    "funcTargetType": "self",
+    "funcTargetTeam": "playerAndEnemy",
+    "funcPopupText": "",
+    "functvals": [],
+    "overWriteTvalsList": [],
+    "funcquestTvals": [],
+    "script": {},
+    "funcGroup": [],
+    "buffs": [],
+    "svals": [
+     {
+      "Rate": 1000
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -86,7 +86,7 @@ export function damageBound(s: BattleState, c: BoundCtx): BoundFail | null {
   const { quest } = c;
   const T = s.wave;
   const front = s.front.filter((u): u is Unit => u !== null);
-  const mayDie = front.some((u) => [...u.svt.skills.flatMap(skillEffects), ...(u.svt.np?.extra ?? [])].some((e) => e.kind === 'selfDeath' || e.kind === 'allyDeath'));
+  const mayDie = front.some((u) => [...u.svt.skills.flatMap(skillEffects), ...(u.svt.np?.extra ?? [])].some((e) => e.kind === 'selfDeath' || e.kind === 'retreat' || e.kind === 'allyDeath'));
   for (let W = T; W < quest.waves.length; W++) {
     // One order change per battle: at most one back unit ever joins.
     const swapOpen = !s.swapped && s.back.length > 0 &&

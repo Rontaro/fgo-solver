@@ -8,6 +8,8 @@ import { fireNp } from './np';
 import { castoria, altria, siegfried, kaleidoscope, mcCombat, prisonRuins, constants, member } from './test-helpers';
 import arcRaw from '../../test/fixtures/archetype-earth.json';
 import sojuroRaw from '../../test/fixtures/sojuro.json';
+import chloeRaw from '../../test/fixtures/jp-chloe-summer.json';
+import chloeTriggers from '../../test/fixtures/jp-chloe-summer-triggers.json';
 import { compactServant } from '../data/compact';
 
 const lv = (value: number, turns = -1, count = -1) => ({ value, turns, count });
@@ -560,5 +562,43 @@ describe('field of our own and gauge multiplier', () => {
     let s = initBattle([member(so, 'so')], mcCombat, 10, prisonRuins, constants);
     s = { ...s, front: [{ ...s.front[0]!, gauge: 4000 }] };
     expect(useSkill(s, 'so', 2).front[0]!.gauge).toBe(8000);
+  });
+});
+
+describe('Chloe (Summer): manuscripts after NPs, S3 charge per manuscript, S2 retreat', () => {
+  const chloe = compactServant(chloeRaw as any, new Map(Object.entries(chloeTriggers).map(([k, v]) => [Number(k), v])));
+  const traits = (s: BattleState, key: string) => unit(s, key).buffs.filter((b) => b.kind === 'traitBuff').length;
+  it('converts S1 (afterNp manuscript), S2 (guts mark, retreat at turn end) and S3', () => {
+    expect(chloe.skills.map((k) => k.unsupported)).toEqual([undefined, undefined, undefined]);
+    expect(chloe.skills[0].effects[1]).toMatchObject({ kind: 'afterNp', target: 'ptAll', then: [{ kind: 'traitBuff', buffTraits: [2872] }] });
+    expect(chloe.skills[0].effects[1].lv[9]).toEqual(lv(1, 5, 5));
+    expect(chloe.skills[1].effects[1]).toMatchObject({ kind: 'retreat', target: 'self', deferred: { at: 'delay', turns: 1 } });
+    expect(chloe.skills[2].effects.map((e) => e.kind)).toEqual(['npDmgUp', 'gainNpPerBuff', 'removeTraitBuffs']);
+  });
+  it('an AoE NP gives one manuscript per enemy hit for one use; S3 charges 10% per manuscript and removes them', () => {
+    let s = useSkill(start([member(siegfried, 'sieg'), member(chloe, 'chl'), member(altria, 'alt')]), 'chl', 1);
+    const hit = s.field.filter((i) => i >= 0 && s.enemies[i].hp > 0).length;
+    expect(hit).toBeGreaterThan(1);
+    s = fireNp(setGauge(s, 'sieg', 10000), 'sieg').state;
+    expect(traits(s, 'sieg')).toBe(hit);
+    expect(unit(s, 'sieg').buffs.find((b) => b.kind === 'afterNp')!.count).toBe(4);
+    // The others did not attack: nothing for them.
+    expect(traits(s, 'alt')).toBe(0);
+    const g = unit(s, 'sieg').gauge;
+    s = useSkill(s, 'chl', 3);
+    expect(unit(s, 'sieg').gauge).toBe(g + 1000 * hit);
+    expect(traits(s, 'sieg')).toBe(0);
+  });
+  it('S2: at the turn end she goes to the end of the back line and the first back unit takes her slot', () => {
+    let s = start([member(altria, 'alt'), member(chloe, 'chl'), member(siegfried, 'sieg'), member(castoria, 'cas'), member(shortener, 'short')]);
+    s = useSkill(s, 'chl', 2, 'alt');
+    s = end(s);
+    expect(s.front.map((u) => u?.key ?? null)).toEqual(['alt', null, 'sieg']);
+    expect(s.back.map((u) => u.key)).toEqual(['cas', 'short', 'chl']);
+    s = nextWave(s, prisonRuins, constants);
+    expect(s.front.map((u) => u?.key)).toEqual(['alt', 'cas', 'sieg']);
+    // Alone on the field: she stays.
+    const alone = end(useSkill(start([member(chloe, 'chl'), member(altria, 'alt')].slice(0, 1)), 'chl', 2, 'chl'));
+    expect(alone.front[0]?.key).toBe('chl');
   });
 });

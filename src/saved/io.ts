@@ -27,6 +27,7 @@ export function parseTeams(text: string): SavedTeam[] {
 
 const okMember = (m: unknown) => isObj(m) && typeof m.key === 'string' && isInt(m.collectionNo) && isInt(m.lv) && isInt(m.npLv)
   && Array.isArray(m.skillLv) && m.skillLv.length === 3 && isInt(m.append2Lv) && isInt(m.fou)
+  && (m.append3Lv === undefined || isInt(m.append3Lv)) && (m.append5Lv === undefined || isInt(m.append5Lv))
   && (m.ceNo === null || isInt(m.ceNo)) && isInt(m.ceLv) && typeof m.ceMlb === 'boolean' && typeof m.support === 'boolean';
 
 export function parseResults(text: string): SavedResult[] {

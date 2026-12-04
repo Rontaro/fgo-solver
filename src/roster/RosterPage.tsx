@@ -215,6 +215,8 @@ export function RosterPage() {
               <th className="px-2 py-2">S2</th>
               <th className="px-2 py-2">S3</th>
               <th className="px-2 py-2">Append 2</th>
+              <th className="px-2 py-2">Append 3</th>
+              <th className="px-2 py-2">Append 5</th>
               <th className="px-2 py-2">Fou</th>
               <th className="px-2 py-2" />
             </tr>
@@ -241,6 +243,8 @@ export function RosterPage() {
                     <td key={i} className="px-2 py-1.5"><NumberCell label={t.roster.skill(i + 1)} value={o.skillLv[i]} min={1} max={10} onChange={(v) => setSkill(o, i, v)} /></td>
                   ))}
                   <td className="px-2 py-1.5"><NumberCell label="Append 2" value={o.append2Lv} min={0} max={10} onChange={(v) => setServant(no, { append2Lv: v })} /></td>
+                  <td className="px-2 py-1.5"><NumberCell label="Append 3" value={o.append3Lv ?? 0} min={0} max={10} onChange={(v) => setServant(no, { append3Lv: v })} /></td>
+                  <td className="px-2 py-1.5"><NumberCell label="Append 5" value={o.append5Lv ?? 0} min={0} max={10} onChange={(v) => setServant(no, { append5Lv: v })} /></td>
                   <td className="px-2 py-1.5"><NumberCell label="Fou" value={o.fou} min={0} max={2000} onChange={(v) => setServant(no, { fou: v })} /></td>
                   <td className="px-2 py-1.5 text-right">
                     <button onClick={() => remove(no)} className="rounded px-2 py-0.5 text-xs text-red-400 hover:bg-red-950">{t.roster.remove}</button>
