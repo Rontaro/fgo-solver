@@ -62,7 +62,10 @@ export type EffectKind =
   // (Skill.starOption): gainStar adds `value` stars now (skills) or for the
   // next turn (NPs); regainStar is a buff giving `value` stars at the end of
   // each turn its holder is on the front line.
-  | 'gainStar' | 'regainStar';
+  | 'gainStar' | 'regainStar'
+  // A buff adding `value` NP gauge at the end of each turn its holder is on
+  // the front line (Atlas regainNp).
+  | 'regainNp';
 
 // value 0 = "not guaranteed at this level" (chance-based or a failed dependent
 // follow-up): the effect does nothing there. The solver must treat orderChange
@@ -103,10 +106,12 @@ export interface Effect {
   /** opTraits must all be on the enemy (Atlas checkIndvType 1 / 3), not just one. */
   opAll?: true;
   /**
-   * CE / event passive effects only: the effect applies only to a unit with
-   * one of these fixed traits (Atlas functvals on the function, or the buff
-   * script's INDIVIDUALITIE), checked at battle start (e.g. Kaleid Sapphire:
-   * female or unknown gender; Phantasmal Princess: Berserkers).
+   * The effect applies only to a unit with one of these fixed traits. CE /
+   * event passive effects: Atlas functvals on the function, or the buff
+   * script's INDIVIDUALITIE, checked at battle start (e.g. Kaleid Sapphire:
+   * female or unknown gender; Phantasmal Princess: Berserkers). Skills, NPs and
+   * Mystic Codes: functvals on an ally target, checked on each target when the
+   * effect lands (e.g. Mary Anning S1: female or unknown gender).
    */
   holderTraits?: number[];
   /** transform: the form the holder switches to. */

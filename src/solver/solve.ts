@@ -43,8 +43,8 @@ import type { UpgradeHints } from './upgrades';
  * without a damaging NP, a card buff for another card than the holder's NP, a
  * "vs trait" buff when no enemy left has the trait, npGainUp on a buster NP
  * (buster gives no NP), an NP drain (lossNp), a deferred effect that would
- * only run after the last turn's NPs and, on the last turn, shortenSkill and
- * npGainUp.
+ * only run after the last turn's NPs and, on the last turn, npGainUp and a
+ * shortenSkill that brings no skill of its target back this turn.
  *
  * Memo: (canonical state, position) -> explored (identical builds are
  * interchangeable, see buildOf). The subtree under a node
@@ -68,8 +68,10 @@ import type { UpgradeHints } from './upgrades';
  * smallest set of steps (exactLastTurn), then the rest greedily (minimize).
  * Earlier turns need no exact step: their use/skip choices are all explored.
  *
- * Known gaps (a combo may be missed, never reported wrongly): a skill made
- * ready again within the same turn by a shortenSkill is not reused that turn;
+ * Known gaps (a combo may be missed, never reported wrongly): a skill already
+ * used this turn is not reused after a shortenSkill makes it ready again (a
+ * skill on cooldown at the turn start is: see orderFor); a seal from the unit
+ * an order change takes out runs before the other units' skills;
  * at most 3 NPs per turn; the NP-chain overcharge bonus is not modelled; two
  * shorten skills in one turn run in list order (see orderFor); on a solution-
  * rich last turn only LINES_PER_START lines per start become solutions, and
@@ -322,14 +324,20 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
   /**
    * Move order for a front line: moves with NP charge first (then list order),
    * so the gauge bound in moveNode cuts a line as soon as it skipped too much
-   * charge; moves with shortenSkill last of all. The engine sets a skill's
-   * cooldown when it is used, so a shorten applied before another skill of the
-   * same turn would be wasted on it. Residual gap: between two shorten moves
+   * charge; then moves with shortenSkill. The engine sets a skill's cooldown
+   * when it is used, so a shorten applied before another skill of the same
+   * turn would be wasted on it. After them, the skills on cooldown at this
+   * point (a shorten above may bring them back), and last the moves that seal
+   * or stun an ally (its skills must come first). Residual gap: between two shorten moves
    * the list order still decides, so the first one used does not cut the
-   * cooldown of the second. A function of the slot-ordered front, hence of the
-   * exact hash.
+   * cooldown of the second. A function of the slot-ordered front and of which
+   * cooldowns are running.
    */
   const orders = new Map<string, Move[]>();
+  // Order id, in the memo key at position 0 when the order matters (orderMatters): there
+  // the hash is canonical (copies of a build in swapped slots share it) but the order is
+  // not (it follows each slot's cooldowns and seals).
+  const orderIds = new Map<readonly Move[], number>();
   const skillOf = (skills: readonly Skill[] | undefined, num: number): readonly Effect[] => {
     const k = skills?.find((x) => x.num === num);
     return k ? skillEffects(k) : [];
@@ -337,16 +345,37 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
   const effectsOf = (s: BattleState, m: Move): readonly Effect[] =>
     m.kind === 'mc' ? mc.skills[m.index].effects : skillOf(s.front[m.slot]?.svt.skills, m.num);
   const has = (s: BattleState, m: Move, kind: Effect['kind']) => effectsOf(s, m).some((e) => e.kind === kind);
+  const onCooldown = (s: BattleState, m: Move) => (m.kind === 'mc' ? s.mcCd[m.index] > 0 : (s.front[m.slot]?.cd[m.num - 1] ?? 0) > 0);
+  const levelOf = (s: BattleState, m: Move) => (m.kind === 'mc' ? mcIdx : (s.front[m.slot]?.skillLv[m.num - 1] ?? 1) - 1);
+  /** Cooldown cut the ready moves can still give this turn (an upper bound for any one skill). */
+  const shortenLeft = (s: BattleState, list: readonly Move[]) => {
+    let n = 0;
+    for (const m of list) {
+      if (onCooldown(s, m)) continue;
+      for (const e of effectsOf(s, m)) if (e.kind === 'shortenSkill') n += e.lv[levelOf(s, m)]?.value ?? 0;
+    }
+    return n;
+  };
+  const seals = (s: BattleState, m: Move) => effectsOf(s, m).some((e) => (e.kind === 'sealSkill' || e.kind === 'stun') && e.target !== 'enemy' && e.target !== 'enemyAll');
   const orderFor = (s: BattleState): Move[] => {
-    const key = s.front.map((u) => u?.key ?? '-').join('/');
+    // A skill on cooldown that the shortens left could bring back this turn (never without a shorten in the team).
+    const cut = hasShorten ? shortenLeft(s, moves) : 0;
+    const cooling = (m: Move) => m.kind === 'skill' && onCooldown(s, m) && (s.front[m.slot]?.cd[m.num - 1] ?? 0) <= cut;
+    const key = s.front.map((u, slot) => (u ? `${u.key}${cut ? [1, 2, 3].map((num) => (cooling({ kind: 'skill', slot, num: num as 1 | 2 | 3 }) ? 1 : 0)).join('') : ''}` : '-')).join('/');
     let o = orders.get(key);
     if (!o) {
-      const plain = moves.filter((m) => !has(s, m, 'shortenSkill'));
+      const late = (m: Move) => cooling(m) || seals(s, m);
+      const plain = moves.filter((m) => !late(m) && !has(s, m, 'shortenSkill'));
       o = [
         ...plain.filter((m) => has(s, m, 'gainNp')), ...plain.filter((m) => !has(s, m, 'gainNp')),
-        ...moves.filter((m) => has(s, m, 'shortenSkill')),
+        ...moves.filter((m) => !late(m) && has(s, m, 'shortenSkill')),
+        // On cooldown now: usable only once a shorten above cut it to 0.
+        ...moves.filter((m) => cooling(m) && !seals(s, m)),
+        // A seal / stun on allies stops the target's skills: after everyone's.
+        ...moves.filter((m) => seals(s, m)),
       ];
       orders.set(key, o);
+      orderIds.set(o, orderIds.size);
     }
     return o;
   };
@@ -370,6 +399,9 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
   const hasShorten = [mc.skills.flatMap((k) => k.effects), ...team.map((m) => [
     ...m.svt.skills.flatMap(skillEffects), ...(m.svt.np?.extra ?? []),
   ])].some((es) => es.some((e) => e.kind === 'shortenSkill'));
+  // The move order changes the outcome only through shortens (which skills they reach)
+  // and seals; otherwise skill effects commute and the order needs no place in the memo key.
+  const orderMatters = hasShorten || team.some((m) => m.svt.skills.some((k) => skillEffects(k).some((e) => e.kind === 'sealSkill' || e.kind === 'stun')));
   // Stars covering every star option of the team that does something we
   // model, each used once in a turn (per servant, its costlier form): a hand
   // (or a next hand) of at least this many is as good as any larger one.
@@ -389,7 +421,7 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
   const capCd = (c: number, wave: number) => (hasShorten ? c : Math.min(c, left(wave)));
   /** Whether a buff on u can still change one of its NPs from this wave on. */
   const buffMatters = (b: Buff, u: Unit, wave: number) =>
-    b.kind !== 'regainStar' && helps(b, u) && !(b.kind === 'npGainUp' && wave === lastWave) && !(b.opTraits && !traitAhead(wave, b.opTraits));
+    b.kind !== 'regainStar' && helps(b, u) && !((b.kind === 'npGainUp' || b.kind === 'regainNp') && wave === lastWave) && !(b.opTraits && !traitAhead(wave, b.opTraits));
   // Per wave, keyed by the buff object (buffs are shared between states).
   const buffKeys = quest.waves.map(() => new WeakMap<Buff, number>());
   const buffKey = (b: Buff, wave: number) => {
@@ -580,9 +612,11 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
       // A deferred effect runs at the end of turn wave + wait - 1: too late if that is the last turn or later.
       if (e.deferred && s.wave + (e.deferred.at === 'delay' ? e.deferred.turns : 1) > lastWave) continue;
       if (caster === null && (e.target === 'self' || e.target === 'ptOther')) continue;
-      if (last && (e.kind === 'shortenSkill' || e.kind === 'npGainUp')) continue;
+      if (last && (e.kind === 'npGainUp' || e.kind === 'regainNp')) continue;
       if (e.opTraits && !traitAhead(s.wave, e.opTraits)) continue;
-      const counts = (u: Unit | null): u is Unit => !!u && (e.kind === 'shortenSkill' || helps(e, u));
+      // shortenSkill: on the last turn only when it brings a skill back for this turn.
+      const counts = (u: Unit | null): u is Unit => !!u && (!e.holderTraits || u.svt.traits.some((t) => e.holderTraits!.includes(t))) && (e.kind === 'shortenSkill'
+        ? !last || u.cd.some((c) => c > 0 && c <= v.value) : helps(e, u));
       if (e.target === 'ptOne') {
         for (const u of s.front) if (counts(u)) { targets.add(u.key); relevant = true; }
       } else if (s.front.some((u) => counts(u) && (e.target === 'ptAll' || (e.target === 'self') === (u.key === caster)))) {
@@ -726,7 +760,7 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
 
   function moveNode(s: BattleState, pos: number, order = orderFor(s)): void {
     if (tick()) return;
-    if (!visit(`${pos === 0 ? '' : lastKey(s)}M${pos}|${stateHash(s, pos === 0)}`)) return;
+    if (!visit(`${pos === 0 ? (orderMatters ? `o${orderIds.get(order)}` : '') : lastKey(s)}M${pos}|${stateHash(s, pos === 0)}`)) return;
     if (pos === order.length) {
       if (prune && s.wave !== lastWave && wastedCharge(s)) { stats.delayPrunes++; return; }
       if (prune && starsMatter && starsLeftOver(s)) { stats.delayPrunes++; return; }
@@ -750,6 +784,8 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
    */
   function gaugeShortfall(s: BattleState, pos: number, moves: readonly Move[]): number {
     let best = Infinity;
+    // A skill on cooldown may still come back this turn: at most by every shorten left in the list.
+    const cut = hasShorten ? shortenLeft(s, moves.slice(pos)) : 0;
     for (const u of s.front) {
       // A unit with forms may get its NP from a transform: its charge counts too.
       if (!u?.svt.np && !u?.svt.forms) continue;
@@ -758,7 +794,7 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
         const m = moves[p];
         if (m.kind === 'skill') {
           const c = s.front[m.slot];
-          if (!c || c.cd[m.num - 1] > 0) continue;
+          if (!c || c.cd[m.num - 1] > cut) continue;
           const sk = c.svt.skills.find((k) => k.num === m.num);
           if (sk) need -= chargeTo(skillEffects(sk), c.skillLv[m.num - 1] - 1, c.key, u);
         } else if (s.mcCd[m.index] === 0) {
@@ -959,15 +995,16 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
    * in the same state. That line is explored (the no-swap branch of this turn
    * with the same steps, then the swap next turn).
    */
-  // Not when stars matter and either unit regains stars: who is on the field
-  // at the turn end decides the next turn's stars.
+  // Not when either unit regains NP, or stars when stars matter: who is on
+  // the field at the turn end decides the next turn's gauge and stars.
   function swapDelayed(end: BattleState): boolean {
     const sw = cur().find((x) => x.swap);
     if (!sw) return false;
     const [fi, bi] = sw.swap!;
     const start = turnStarts[turnStarts.length - 1];
-    const regen = (u: Unit | null | undefined) => !!u?.buffs.some((b) => b.kind === 'regainStar');
-    if (starsMatter && (regen(start.back[bi]) || regen(start.front[fi]))) return false;
+    const regen = (u: Unit | null | undefined, k: 'regainStar' | 'regainNp') => !!u?.buffs.some((b) => b.kind === k);
+    if (starsMatter && (regen(start.back[bi], 'regainStar') || regen(start.front[fi], 'regainStar'))) return false;
+    if (regen(start.back[bi], 'regainNp') || regen(start.front[fi], 'regainNp')) return false;
     return end.front[fi] === start.back[bi];
   }
   const stepKeys = new WeakMap<Step, string>();

@@ -44,6 +44,8 @@ const BUFF_KIND: Record<string, EffectKind> = {
   addDamage: 'dmgPlus',
   // Stars at each turn end (read only by star-cost options, Skill.starOption).
   regainStar: 'regainStar',
+  // NP gauge at each turn end (engine endTurn).
+  regainNp: 'regainNp',
 };
 // Functions we model. Only on allies.
 const FUNC_KIND: Record<string, EffectKind> = {
@@ -58,7 +60,7 @@ const FUNC_KIND: Record<string, EffectKind> = {
 const IGNORED_BUFFS_ALLY = new Set([
   'invincible', 'specialInvincible', 'avoidance', 'upDefence', 'upDefencecommandall',
   'upCriticaldamage', 'upCriticalpoint', 'upCriticalrate', 'upStarweight', 'upDropstar',
-  'upTolerance', 'upToleranceSubstate', 'regainNp', 'regainHp', 'guts', 'gutsRatio',
+  'upTolerance', 'upToleranceSubstate', 'regainHp', 'guts', 'gutsRatio',
   'upHate', 'avoidState', 'upGrantstate', 'upGivegainHp', 'upGainHp', 'addMaxhp', 'upDamagedropnp',
   'upResistInstantdeath', 'upNonresistInstantdeath',
   // Turns face cards into another type (Altria's Dragon's Core): face cards are
@@ -494,6 +496,21 @@ function holderCond(f: any): { f: any; holderTraits?: number[] } {
   return { f: out, holderTraits: traits };
 }
 
+const ALLY_TARGETS = new Set(['ptOne', 'ptAll', 'ptOther', 'ptFull', 'ptOtherFull']);
+/**
+ * A function's functvals on an ally target (team player, a pt* target): the
+ * traits the target must have (any of them), returned as Effect.holderTraits
+ * with the functvals removed so plain() accepts the function. The engine
+ * checks them against the target's fixed traits (CompactServant.traits): a
+ * trait only a buff grants is never met there, so the effect is skipped, as
+ * when it was dropped (conservative). Positive ids only.
+ */
+function allyCond(f: any): { f: any; holderTraits?: number[] } {
+  const tv: number[] = (f.functvals ?? []).map((t: any) => t.id);
+  if (!tv.length || !tv.every((t) => t > 0) || f.funcTargetTeam === 'enemy' || !ALLY_TARGETS.has(f.funcTargetType)) return { f };
+  return { f: { ...f, functvals: [] }, holderTraits: tv };
+}
+
 /**
  * Battle-start effects (opts.start): sval OnField = 1 on every level and
  * variant ties the buff to its holder being on the field. Returns the
@@ -679,7 +696,10 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     // Battle-start effects: a condition on the unit's fixed traits (function
     // functvals, or the buff script's single INDIVIDUALITIE) is kept as
     // Effect.holderTraits and checked by the engine at battle start.
-    const { f: f1, holderTraits } = opts.start ? holderCond(stripped.f) : { f: stripped.f, holderTraits: undefined };
+    // Skills, NPs, Mystic Codes: functvals on an ally target (Mary Anning S1:
+    // female or unknown gender; Ashiya Douman S3: by alignment) likewise, checked
+    // by the engine on each target when the effect lands (allyCond).
+    const { f: f1, holderTraits } = opts.start ? holderCond(stripped.f) : allyCond(stripped.f);
     const { f: f2, stackMax } = traitBuffKeys(f1);
     const { f, grow } = opts.start ? growKeys(f2) : { f: f2, grow: undefined };
     // team=enemy: only runs when an enemy casts it. Never for our side.

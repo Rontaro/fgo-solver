@@ -649,3 +649,36 @@ describe('solve: random instances with per-part marks against brute force', () =
     expect(results.filter((b) => b === Infinity).length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe('solve: move order (shorten, seals)', () => {
+  const weak = (): Quest => quest([1000], [1000]);
+  it('a shorten on the last turn brings back a skill used on turn 1 (MC shorten, then the skill)', () => {
+    // Its only charge: S1, 100% on itself, cooldown 3. Turn 2 has it at 2: the MC's -2 frees it.
+    const dps = member({ ...altria, id: 9801, skills: [skill(1, 3, eff('gainNp', 'self', 10000))], passives: [] }, 'alt');
+    const mc: CompactMC = { id: 9802, name: 'Shorten MC', unsupported: [], skills: [{ num: 1, cooldown: Array(10).fill(10), effects: [eff('shortenSkill', 'ptOne', 2)] }] };
+    const r = solve([dps], mc, 10, weak(), constants, { maxMs: 10_000 });
+    expect(r.solutions.length).toBeGreaterThan(0);
+    const t2 = r.solutions[0].turns[1];
+    expect(t2.map((x) => x.kind)).toEqual(['mc', 'skill', 'np']);
+    expect(replay([dps], mc, 10, weak(), constants, r.solutions[0])).toHaveLength(2);
+  });
+  it("a skill that seals its target runs after the target's own skills (Jinako S3)", () => {
+    // The supporter (slot 0) gives +100% ATK and seals the target's skills; the shooter's
+    // S2 (+100% ATK) must come first. Both buffs are needed.
+    const sealer: CompactServant = {
+      ...castoria, id: 9811, np: null, passives: [],
+      skills: [skill(1, 5, eff('atkUp', 'ptOne', 1000, 1), eff('sealSkill', 'ptOne', 1, 1))],
+    };
+    const shooter: CompactServant = { ...altria, id: 9812, passives: [], skills: [skill(1, 5, eff('gainNp', 'self', 10000)), skill(2, 5, eff('atkUp', 'self', 1000, 1))] };
+    const team = () => [member(sealer, 'jin'), member(shooter, 'alt')];
+    const probe = initBattle(team(), mcCombat, 10, quest([1e9]), constants);
+    const s1 = { ...probe, front: probe.front.map((u) => (u?.key === 'alt' ? { ...u, gauge: 10000 } : u)) };
+    const dmg = 1e9 - fireNp(s1, 'alt').state.enemies[0].hp;
+    // One +100% buff gives 2x, both 3x: HP in between.
+    const q = quest([Math.round(dmg * 2.5)]);
+    const r = solve(team(), mcCombat, 10, q, constants, { maxMs: 10_000 });
+    expect(r.solutions.length).toBeGreaterThan(0);
+    const steps = r.solutions[0].turns[0].map((x) => `${x.unit ?? 'mc'}${x.num ?? ''}`);
+    expect(steps.indexOf('jin1')).toBeGreaterThan(steps.indexOf('alt2'));
+  });
+});

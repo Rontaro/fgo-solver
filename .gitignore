@@ -26,3 +26,7 @@ dist-ssr
 # Generated data
 public/data/
 graphify-out/
+
+# Laplace corpus: Atlas data cache (npm run laplace:fetch)
+test/laplace/cache/
+test/laplace/corpus.json

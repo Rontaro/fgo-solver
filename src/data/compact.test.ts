@@ -294,8 +294,16 @@ describe('convertFunctions', () => {
     const traits = new Set([300, 1000]);
     expect(run([f], { selfTraits: traits }).out).toHaveLength(1);
     expect(run([f], { selfTraits: new Set([301]) })).toEqual(DROPPED);
+    // On an ally target the traits are a condition on each target (Effect.holderTraits).
     const ally = buff('upAtk', 'ptOther', {}, { functvals: [{ id: 300 }] });
-    expect(run([ally], { selfTraits: traits })).toEqual(DROPPED);
+    expect(run([ally], { selfTraits: traits }).out[0]).toMatchObject({ kind: 'atkUp', target: 'ptOther', holderTraits: [300] });
+  });
+  it('functvals on an ally target become holderTraits (any of them); not on enemies, not negative ids', () => {
+    const mary = buff('upAtk', 'ptAll', {}, { functvals: [{ id: 2 }, { id: 3 }] });
+    expect(run([mary]).out[0]).toMatchObject({ kind: 'atkUp', target: 'ptAll', holderTraits: [2, 3] });
+    expect(run([{ ...func('gainNp', 'ptOne'), functvals: [{ id: 2833 }] }]).out[0]).toMatchObject({ kind: 'gainNp', holderTraits: [2833] });
+    expect(run([{ ...func('gainNp', 'ptAll'), functvals: [{ id: -5 }] }]).out).toEqual([]);
+    expect(run([buff('upDefence', 'enemyAll', {}, { functvals: [{ id: 300 }] })]).out).toEqual([]);
   });
   it('addDamage on an ally is modelled as dmgPlus, with its trait condition', () => {
     const f = buff('addDamage', 'ptAll', { Value: 500 });
@@ -746,6 +754,6 @@ describe('convertFunctions: deferred and restricted triggers', () => {
   it('drop audit tags', () => {
     expect(run([func('gainNp', 'self', { Rate: 500 })]).drops).toEqual(['rate:gainNp']);
     expect(run([func('gainNp', 'self', { ActSet: 1 })]).drops).toEqual(['actSet:gainNp']);
-    expect(run([{ ...func('gainNp', 'ptAll'), functvals: [{ id: 5 }] }]).drops).toEqual(['cond:gainNp']);
+    expect(run([{ ...func('gainNp', 'ptAll'), functvals: [{ id: -5 }] }]).drops).toEqual(['cond:gainNp']);
   });
 });

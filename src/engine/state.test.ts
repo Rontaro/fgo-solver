@@ -133,6 +133,32 @@ describe('useSkill', () => {
     expect(s.back).toBe(s0.back);
     expect(s.enemies).toBe(s0.enemies);
   });
+  it('holderTraits on a skill effect: only targets with one of the traits take it (Mary Anning S1: female or unknown)', () => {
+    const mary: CompactServant = {
+      ...castoria, id: 9701, passives: [],
+      skills: [{ num: 1, cooldown: Array(10).fill(7), effects: [{ kind: 'atkUp', target: 'ptAll', holderTraits: [2, 3], lv: Array.from({ length: 10 }, () => ({ value: 150, turns: 3, count: -1 })) }] }],
+    };
+    let s = initBattle([member(mary, 'mary'), member(altria, 'alt'), member(siegfried, 'sieg')], mcCombat, 10, prisonRuins, constants);
+    s = useSkill(s, 'mary', 1);
+    const atk = (k: string) => unit(s, k).buffs.filter((b) => b.kind === 'atkUp').reduce((a, b) => a + b.value, 0);
+    expect(atk('alt')).toBe(150);  // Altria: female (2)
+    expect(atk('mary')).toBe(150); // Castoria's traits: female
+    expect(atk('sieg')).toBe(0);   // Siegfried: male
+  });
+  it('regainNp: the front line gains its NP at each turn end while the buff lasts (Xu Fu Avenger S2)', () => {
+    const xu: CompactServant = {
+      ...castoria, id: 9702, passives: [],
+      skills: [{ num: 1, cooldown: Array(10).fill(7), effects: [{ kind: 'regainNp', target: 'ptAll', lv: Array.from({ length: 10 }, () => ({ value: 1000, turns: 2, count: -1 })) }] }],
+    };
+    let s = initBattle([member(xu, 'xu'), member(altria, 'alt'), member(siegfried, 'sieg'), member(castoria, 'back')], mcCombat, 10, prisonRuins, constants);
+    s = useSkill(s, 'xu', 1);
+    expect(unit(s, 'alt').gauge).toBe(0); // nothing until the turn ends
+    s = end(s);
+    expect(unit(s, 'alt').gauge).toBe(1000);
+    expect(s.back[0].gauge).toBe(0); // the back line gets nothing
+    s = end(end(s));
+    expect(unit(s, 'alt').gauge).toBe(2000); // two turns only
+  });
   it('only changed units are copied', () => {
     const s0 = team();
     const s = useSkill(s0, 'cas', 3, 'cas');

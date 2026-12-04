@@ -1,0 +1,190 @@
+/**
+ * Replays a team shared on Chaldea (its Laplace simulator recorded it as a
+ * clear) on our engine: the corpus of scripts/laplace-corpus.mjs, run by
+ * corpus.laplace.ts. The servants are compacted from the JP Atlas data pinned
+ * to the skill and NP versions the team used (Chaldea simulates on JP data).
+ */
+import { compactServant, type PartDrops, type TriggerLookup } from '../data/compact';
+import { formOfLimit, inForm } from '../data/forms';
+import type { CompactCE, CompactMC, CompactServant, Constants } from '../data/types';
+import { fireNp } from '../engine/np';
+import { questFromAtlas, type RawQuest } from '../engine/quest';
+import {
+  chooseTarget, endTurn, initBattle, nextWave, skillEffects, useMc, useSkill,
+  type BattleState, type Quest, type TeamMember,
+} from '../engine/state';
+import type { Step } from '../solver/solve';
+
+export interface CorpusSvt {
+  svtId: number; limitCount: number; skillIds: (number | null)[]; skillLvs: number[]; appendLvs?: number[];
+  tdId?: number; tdLv: number; lv: number; atkFou: number;
+  equip: { id: number; limitBreak?: boolean; lv?: number } | null; support?: string;
+}
+export interface CorpusAction {
+  type: 'skill' | 'attack' | 'base'; svt?: number | null; skill?: number;
+  attacks?: { svt: number; isTD: boolean; critical: boolean }[];
+  options?: { playerTarget?: number; enemyTarget?: number };
+}
+export interface CorpusTeam {
+  id: number; questId: number; phase: number; up: number; down: number; appVer?: string;
+  options?: { disableEvent?: boolean };
+  team: { mysticCode?: { mysticCodeId?: number; level?: number }; svts: (CorpusSvt | null)[] };
+  delegate: { skillActSelectSelections?: (number | null)[]; replaceMemberIndexes?: number[][] };
+  actions: CorpusAction[];
+}
+
+export interface Lookup {
+  rawServant(id: number): any;
+  rawQuest(id: number, phase: number): RawQuest | null;
+  ce(id: number): CompactCE | undefined;
+  mc(id: number): CompactMC | undefined;
+  eventOf(questId: number): number;
+  constants: Constants;
+  triggers: TriggerLookup;
+}
+
+export interface Built {
+  team: TeamMember[]; mc: CompactMC; mcLv: number; quest: Quest;
+  /** member key -> skill nums whose Atlas skill shows a choice dialog (SelectAddInfo). */
+  selectSkills: Map<string, Set<number>>;
+  /** member key -> the helpful effects the compaction dropped (compact.ts drop audit). */
+  drops: Map<string, PartDrops[]>;
+}
+
+/** No Mystic Code (Chaldea mysticCodeId null): no skills. */
+const NO_MC: CompactMC = { id: 0, name: 'none', skills: [], unsupported: [] };
+
+/** Keeps the skill and NP versions the team used (as chaldea-golden.test.ts pins them). */
+function pin(raw: any, s: CorpusSvt): any {
+  const skills = raw.skills.filter((k: any) => {
+    const id = s.skillIds[k.num - 1];
+    if (!id) return true;
+    return k.id === id || !raw.skills.some((x: any) => x.num === k.num && x.id === id);
+  });
+  const nps = s.tdId && raw.noblePhantasms.some((n: any) => n.id === s.tdId)
+    ? raw.noblePhantasms.filter((n: any) => n.id === s.tdId) : raw.noblePhantasms;
+  return { ...raw, skills, noblePhantasms: nps };
+}
+
+/** Our team, Mystic Code and quest for a corpus team, or the reason it cannot be built. */
+export function build(t: CorpusTeam, l: Lookup): Built | { skip: string } {
+  const rawQuest = l.rawQuest(t.questId, t.phase);
+  if (!rawQuest) return { skip: 'quest not on Atlas JP' };
+  const eventId = t.options?.disableEvent ? 0 : l.eventOf(t.questId);
+  let quest: Quest;
+  try {
+    quest = questFromAtlas(eventId ? { ...rawQuest, eventId } : rawQuest);
+  } catch (e) {
+    return { skip: `quest: ${(e as Error).message}` };
+  }
+  const mcId = t.team.mysticCode?.mysticCodeId;
+  const mc = mcId ? l.mc(mcId) : NO_MC;
+  if (!mc) return { skip: `Mystic Code ${mcId} not found` };
+  const mcLv = Math.min(10, Math.max(1, t.team.mysticCode?.level ?? 10));
+  const team: TeamMember[] = [];
+  const selectSkills = new Map<string, Set<number>>();
+  const drops = new Map<string, PartDrops[]>();
+  t.team.svts.forEach((s, i) => {
+    if (!s) return;
+    const raw = l.rawServant(s.svtId);
+    if (!raw) throw new Error(`servant ${s.svtId} not cached`);
+    const pinned = pin(raw, s);
+    const key = `${i < 3 ? 'f' : 'b'}${i < 3 ? i : i - 3}`;
+    selectSkills.set(key, new Set(pinned.skills.filter((k: any) => k.script?.SelectAddInfo?.length).map((k: any) => k.num)));
+    const parts: PartDrops[] = [];
+    const svt0: CompactServant = compactServant(pinned, l.triggers, parts);
+    drops.set(key, parts);
+    const svt = svt0.forms && !svt0.formLocked ? inForm(svt0, formOfLimit(s.limitCount)) : svt0;
+    const ce = s.equip?.id ? l.ce(s.equip.id) ?? null : null;
+    if (s.equip?.id && !ce) throw new Error(`CE ${s.equip.id} not found`);
+    team.push({
+      key, svt, lv: Math.min(s.lv, svt.atkGrowth.length), npLv: Math.min(5, Math.max(1, s.tdLv)),
+      skillLv: [0, 1, 2].map((k) => Math.min(10, Math.max(1, s.skillLvs[k] ?? 10))) as [number, number, number],
+      append2Lv: Math.min(s.appendLvs?.[1] ?? 0, svt.append2.length), fou: s.atkFou ?? 0,
+      ce, ceLv: ce ? Math.min(Math.max(1, s.equip!.lv ?? 1), ce.atkGrowth.length) : 1, ceMlb: !!s.equip?.limitBreak,
+    });
+  });
+  return { team, mc, mcLv, quest, selectSkills, drops };
+}
+
+export type ReplayResult =
+  | { ok: true; margins: number[]; turns: Step[][] }
+  | { ok: false; wave: number; reason: string; missing?: number; margins: number[]; turns: Step[][] };
+
+const allDead = (s: BattleState) => s.enemies.every((e) => e.hp <= 0);
+
+/** Replays the team's recorded actions; margins as solve.ts's (damage dealt / wave HP, min over enemies). */
+export function replayTeam(t: CorpusTeam, b: Built, constants: Constants): ReplayResult {
+  const { quest, mc, mcLv } = b;
+  const sel = [...(t.delegate.skillActSelectSelections ?? [])];
+  const swaps = [...(t.delegate.replaceMemberIndexes ?? [])];
+  const turns: Step[][] = [[]];
+  const margins: number[] = [];
+  let s = initBattle(b.team, mc, mcLv, quest, constants);
+  const keyAt = (slot: number | undefined) => s.front[slot ?? 0]?.key;
+  const fail = (reason: string, missing?: number): ReplayResult =>
+    ({ ok: false, wave: s.wave + 1, reason, ...(missing !== undefined && { missing }), margins, turns });
+  // The target the player picked, before the turn's first NP (Chaldea enemyTarget: a field slot).
+  const aim = (slot: number | undefined): number | undefined => {
+    if (s.npsFired > 0 || slot === undefined) return undefined;
+    const ei = s.field[slot] ?? -1;
+    return ei >= 0 && s.enemies[ei].hp > 0 ? slot : undefined;
+  };
+  try {
+    for (const a of t.actions) {
+      const cur = turns[turns.length - 1];
+      if (a.type === 'skill') {
+        const slot = aim(a.options?.enemyTarget);
+        if (slot !== undefined) s = chooseTarget(s, slot);
+        if (a.svt === null || a.svt === undefined) {
+          const skill = mc.skills[a.skill ?? 0];
+          if (!skill) return fail(`MC skill ${(a.skill ?? 0) + 1} missing`);
+          const target = skill.effects.some((e) => e.target === 'ptOne') ? keyAt(a.options?.playerTarget) : undefined;
+          const swap = skill.effects.some((e) => e.kind === 'orderChange') ? swaps.shift() as [number, number] | undefined : undefined;
+          s = useMc(s, a.skill ?? 0, mc, mcLv, target, swap);
+          cur.push({ kind: 'mc', num: (a.skill ?? 0) + 1, ...(target && { target }), ...(swap && { swap }) });
+        } else {
+          const u = s.front[a.svt];
+          if (!u) return fail(`no servant in slot ${a.svt}`);
+          const num = ((a.skill ?? 0) + 1) as 1 | 2 | 3;
+          const skill = u.svt.skills.find((k) => k.num === num);
+          if (!skill) return fail(`${u.svt.name} has no skill ${num}`);
+          let opt = false;
+          if (b.selectSkills.get(u.key)?.has(num)) {
+            const pick = sel.shift();
+            if (pick === 1 && !skill.starOption) return fail(`${u.svt.name} S${num}: choice not modelled`);
+            opt = pick === 1;
+          }
+          const effects = opt ? skillEffects(skill) : skill.effects;
+          const target = effects.some((e) => e.target === 'ptOne') ? keyAt(a.options?.playerTarget) : undefined;
+          s = useSkill(s, u.key, num, target, opt);
+          cur.push({ kind: 'skill', unit: u.key, num, ...(target && { target }), ...(opt && { opt: true as const }) });
+        }
+        continue;
+      }
+      if (a.type !== 'attack') continue;
+      const wave = quest.waves[s.wave];
+      for (const c of a.attacks ?? []) {
+        if (allDead(s)) break; // the wave died earlier in the chain
+        const u = s.front[c.svt];
+        if (!u) return fail(`no servant in slot ${c.svt}`);
+        const targetIndex = aim(a.options?.enemyTarget);
+        s = fireNp(s, u.key, targetIndex).state;
+        cur.push({ kind: 'np', unit: u.key, ...(targetIndex !== undefined && { targetIndex }) });
+      }
+      let m = Infinity, left = 0;
+      s.enemies.forEach((e, i) => {
+        m = Math.min(m, (wave[i].hp - e.hp) / wave[i].hp);
+        left = Math.max(left, Math.max(0, e.hp) / wave[i].hp);
+      });
+      if (!allDead(s)) return fail(`wave not cleared, ${(left * 100).toFixed(1)}% HP left`, left);
+      margins.push(m);
+      if (s.wave === quest.waves.length - 1) return { ok: true, margins, turns };
+      s = nextWave(endTurn(s), quest, constants);
+      turns.push([]);
+    }
+    return fail('the recorded actions end before the last wave');
+  } catch (e) {
+    return fail((e as Error).message);
+  }
+}

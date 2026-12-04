@@ -8,7 +8,7 @@ import type { CompactServant, CompactCE, CompactMC, Constants, Effect, EffectKin
  * table are shared between states, so cloning is cheap for the solver.
  */
 
-export type BuffKind = Extract<EffectKind, 'atkUp' | 'cardUp' | 'npDmgUp' | 'powerUp' | 'npGainUp' | 'ocUp' | 'dmgPlus' | 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar'>;
+export type BuffKind = Extract<EffectKind, 'atkUp' | 'cardUp' | 'npDmgUp' | 'powerUp' | 'npGainUp' | 'ocUp' | 'dmgPlus' | 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar' | 'regainNp'>;
 export interface Buff {
   readonly kind: BuffKind; readonly value: number; readonly turns: number; readonly count: number;
   readonly cards?: readonly Card[]; readonly opTraits?: readonly number[];
@@ -307,11 +307,11 @@ export const isHarmful = (e: Effect): boolean =>
   // classRel may lower a relation (Semiramis: Assassin vs Caster x1): harmful-capable.
   // transform may be worse (an AoE NP on a single boss): never forced either.
   (e.kind === 'lossNp' && !e.deferred) || e.kind === 'lossHp' || e.kind === 'selfDeath' || e.kind === 'allyDeath' || e.kind === 'classRel' || e.kind === 'transform' || e.kind === 'clearBuffs' || e.kind === 'removeTraitBuffs' || CONTROL.has(e.kind) || e.lv.some((v) => v.value < 0);
-const MOD_FIELD: Record<Exclude<BuffKind, 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar'>, keyof Mods> = {
+const MOD_FIELD: Record<Exclude<BuffKind, 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar' | 'regainNp'>, keyof Mods> = {
   atkUp: 'atkMod', cardUp: 'cardMod', npDmgUp: 'npDmgMod', powerUp: 'powerMod',
   npGainUp: 'npGainMod', ocUp: 'ocUp', dmgPlus: 'dmgPlus',
 };
-export const isBuffKind = (k: EffectKind): k is BuffKind => k in MOD_FIELD || k === 'buffRate' || k === 'classRel' || k === 'traitBuff' || k === 'regainStar' || CONTROL.has(k);
+export const isBuffKind = (k: EffectKind): k is BuffKind => k in MOD_FIELD || k === 'buffRate' || k === 'classRel' || k === 'traitBuff' || k === 'regainStar' || k === 'regainNp' || CONTROL.has(k);
 const NO_PENDING: readonly Pending[] = [];
 
 // --- affinity ------------------------------------------------------------
@@ -475,7 +475,11 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
   // A caster whose buffs fail (castBlocked): its buffs, and the trigger buffs
   // behind deferred effects, are dropped; a deferred NP drain is kept (conservative).
   if (casterKey !== null && (isBuffKind(e.kind) || (e.deferred && e.kind !== 'lossNp')) && f.find((x) => x?.key === casterKey)?.castBlocked) return;
-  const on = (i: number) => { f[i] = effectOn(f[i]!, e, v); };
+  // Effect.holderTraits: only targets with one of these fixed traits take it.
+  const on = (i: number) => {
+    if (e.holderTraits && !f[i]!.svt.traits.some((t) => e.holderTraits!.includes(t))) return;
+    f[i] = effectOn(f[i]!, e, v);
+  };
   if (e.kind === 'selfDeath') {
     if (e.target !== 'self' || casterKey === null) throw new Error('selfDeath on another target');
     f[frontIndex(f, casterKey)] = null;
@@ -712,6 +716,13 @@ function tick(u: Unit): Unit {
  * (in-game, back-line servants are frozen). A buff with turns N applied in
  * turn T is active for the NPs of turns T..T+N-1. Throws if any enemy is alive.
  */
+/** NP regeneration at the turn end, from the buffs active this turn (before they tick; Chaldea endOfYourTurn). */
+function regainNp(u: Unit): Unit {
+  let add = 0;
+  for (const b of u.buffs) if (b.kind === 'regainNp') add += b.value;
+  return add ? { ...u, gauge: Math.max(0, Math.min(gaugeCap(u.npLv), u.gauge + add)) } : u;
+}
+
 export function endTurn(state: BattleState): BattleState {
   // The model assumes every wave dies on the turn it appears (enemies never
   // act); the enemy allow-list in quest.ts relies on it. enemies includes the
@@ -722,7 +733,7 @@ export function endTurn(state: BattleState): BattleState {
   for (const u of state.front) for (const b of u?.buffs ?? []) if (b.kind === 'regainStar') stars += b.value;
   return {
     ...state, stars: Math.min(MAX_STARS, stars), starsNext: 0,
-    front: state.front.map((u) => (u ? tick(u) : null)),
+    front: state.front.map((u) => (u ? tick(regainNp(u)) : null)),
     mcCd: state.mcCd.some((c) => c > 0) ? state.mcCd.map((c) => Math.max(0, c - 1)) : state.mcCd,
     turn: state.turn + 1, target: -1, npsFired: 0,
   };
@@ -766,7 +777,7 @@ export function mods(unit: Unit, enemy: Enemy, card: Card): Mods {
   const m: Mods = { atkMod: 0, cardMod: 0, npDmgMod: 0, powerMod: 0, npGainMod: 0, ocUp: 0, dmgPlus: 0 };
   const rates = unit.buffs.filter((b) => b.kind === 'buffRate');
   for (const b of unit.buffs) {
-    if (b.kind === 'buffRate' || b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun' || b.kind === 'classRel' || b.kind === 'traitBuff' || b.kind === 'regainStar' || !buffApplies(b, enemy, card)) continue;
+    if (b.kind === 'buffRate' || b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun' || b.kind === 'classRel' || b.kind === 'traitBuff' || b.kind === 'regainStar' || b.kind === 'regainNp' || !buffApplies(b, enemy, card)) continue;
     m[MOD_FIELD[b.kind]] += rates.length ? rated(b, rates) : b.value;
   }
   return m;
