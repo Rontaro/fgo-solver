@@ -1,14 +1,27 @@
 /**
  * Personal sync with rontaro-workers (api.rontaro.com/api/fgo): roster,
- * saved teams and saved results, one JSON document per region and kind. Off
- * unless VITE_ENABLE_SYNC=true (personal build only: the public site never
- * shows it). The session token (an 8-hour admin JWT) is kept in localStorage.
+ * saved teams and saved results, one JSON document per region and kind. The
+ * server accepts only the author's super-admin account. Shown in the personal
+ * build (VITE_ENABLE_SYNC=true); on the public site the panel stays hidden
+ * until the browser has opened a page with ?sync once (remembered in
+ * localStorage) or already holds a session. The session token (an 8-hour admin
+ * JWT) is kept in localStorage.
  */
 import type { Region } from '../data/types';
 
-export const SYNC_ENABLED = import.meta.env.VITE_ENABLE_SYNC === 'true';
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'https://api.rontaro.com';
 const KEY = 'fgo-solver:sync';
+const UNLOCK_KEY = 'fgo-solver:sync-unlocked';
+
+/** ?sync in the address once: this browser shows the sync panel from then on. */
+function unlocked(): boolean {
+  try {
+    if (new URLSearchParams(window.location.search).has('sync')) localStorage.setItem(UNLOCK_KEY, '1');
+    return localStorage.getItem(UNLOCK_KEY) === '1' || !!localStorage.getItem(KEY);
+  } catch { return false; }
+}
+
+export const SYNC_ENABLED = import.meta.env.VITE_ENABLE_SYNC === 'true' || unlocked();
 
 export type SyncKind = 'roster' | 'teams' | 'results';
 export interface SyncSession { token: string; username: string }

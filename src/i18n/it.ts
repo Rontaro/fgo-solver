@@ -435,7 +435,7 @@ export const it: Messages = {
       q2: '"Perché X non è simulabile?"',
       a2: "Il suo kit ha un effetto che il motore non modella ancora. Invece di indovinare, lo strumento segna il servant, la skill o il CE ed elenca gli effetti mancanti nel Catalogo e nella scelta della squadra. La copertura cresce nel tempo.",
       q3: '"I miei dati vengono caricati online?"',
-      a3: "No. Roster e impostazioni restano nel tuo browser (IndexedDB e localStorage). La rete serve solo a scaricare i dati di gioco, ricavati da quelli di Atlas Academy, e le immagini dei servant dalla CDN di Atlas Academy.",
+      a3: "No. Roster e impostazioni restano nel tuo browser (IndexedDB e localStorage). La rete serve solo a scaricare i dati di gioco, ricavati da quelli di Atlas Academy, e le immagini dei servant dalla CDN di Atlas Academy. Esiste una sincronizzazione con il server, ma è riservata all'account dell'autore: per chiunque altro non c'è modo di inviare dati.",
       q4: '"Cos\'è l\'export FGA?"',
       a4: "FGA (Fate/Grand Automata) è uno strumento di auto-battle di terze parti, non fa parte di questo progetto. Il solver può esportare una soluzione come comando FGA. Automatizzare il gioco viola i termini di servizio di FGO: è interamente a tuo rischio.",
     },

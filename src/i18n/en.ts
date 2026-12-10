@@ -436,7 +436,7 @@ export const en = {
       q2: '"Why is X not simulable?"',
       a2: 'Its kit has an effect the engine does not model yet. Rather than guess, the tool marks the servant, skill or CE and lists the missing effects in the Catalog and in the team picker. Coverage grows over time.',
       q3: '"Is my data uploaded?"',
-      a3: "No. Your roster and settings stay in your browser (IndexedDB and localStorage). The network is only used to download the game data, built from Atlas Academy's, and the servant images from the Atlas Academy CDN.",
+      a3: "No. Your roster and settings stay in your browser (IndexedDB and localStorage). The network is only used to download the game data, built from Atlas Academy's, and the servant images from the Atlas Academy CDN. There is a sync with the server, but it is reserved for the author's account: nobody else has a way to send data.",
       q4: '"What is the FGA export?"',
       a4: 'FGA (Fate/Grand Automata) is a third-party auto-battle tool, not part of this project. The solver can export a solution as an FGA command. Automating the game is against the FGO terms of service: it is entirely at your own risk.',
     },
