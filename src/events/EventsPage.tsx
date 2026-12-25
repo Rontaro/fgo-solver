@@ -2,30 +2,27 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { FaceIcon } from '../app/ServantIcon';
 import { ServantSearch } from '../app/ServantSearch';
 import type { Region } from '../data/types';
-import { useT, type Messages } from '../i18n';
+import { useRegionData } from '../app/RegionData';
+import { navigate, PATHS } from '../app/router';
+import { useT } from '../i18n';
+import { IdbRosterStore } from '../roster/store';
+import { lastPhase } from '../solverui/questSearch';
+import type { SolverLoad } from '../solverui/SolverPage';
 import {
-  isJapanese, loadDetail, loadForecast, loadLive, loadNp, nextReset, small,
+  loadDetail, loadForecast, loadLive, loadNp, nextReset, small,
   type Banner, type EventDetail, type ExpectedItem, type Forecast, type GameEvent, type Gssr, type GssrPool, type Live, type NoblePhantasm, type Servant,
 } from './atlas';
+import { downloadIcs, type CalendarEntry } from './calendar';
+import { pinOf, samePin, togglePin, useFollow, type Pin } from './follow';
+import { FollowSection, ServantStar, StarButton } from './FollowSection';
+import { bannerName, className, date, dateTime, itemName, rateUpsOf, timeLeft, type Sheet } from './format';
 import { poolName } from './pools';
+import { QuartzCalc } from './QuartzCalc';
 
-type Sheet = { kind: 'event'; event: GameEvent } | { kind: 'banner'; banner: Banner } | { kind: 'gssr'; gssr: Gssr } | { kind: 'expected'; item: ExpectedItem };
+type OpenSolver = (l: Omit<SolverLoad, 'n'>) => void;
 
 const MONTHS_STEP = 3;
 const CARD_BG = { arts: 'bg-blue-700', buster: 'bg-red-700', quick: 'bg-green-700' };
-
-const timeLeft = (t: Messages, until: number, now: number) => {
-  const s = Math.max(0, until - now), d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
-  return d ? `${d}${t.events.dayShort} ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
-};
-const dateTime = (t: Messages, s: number) =>
-  new Date(s * 1000).toLocaleString(t.locale, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const date = (t: Messages, s: number, year = false) =>
-  new Date(s * 1000).toLocaleDateString(t.locale, { day: 'numeric', month: 'short', year: year ? 'numeric' : undefined });
-const className = (c: string) => c.replace(/([A-Z])/g, ' $1').replace(/^./, (x) => x.toUpperCase()).trim();
-/** JP banner names exist only in Japanese: the servants say more. */
-const bannerName = (t: Messages, name: string, servants: Servant[]) =>
-  isJapanese(name) && servants.length ? t.events.rateUp([...new Set(servants.map((s) => s.name))].join(', ')) : name;
 
 /** Seconds, updated every 30 s and as soon as the page is looked at again. */
 function useNow(): number {
@@ -196,27 +193,11 @@ function ForecastSection({ slot, now, onOpen }: { slot: number; now: number; onO
 const FOUND_STEP = 8;
 
 /** Is a servant on a rate-up now, announced or expected on NA? Also looks in the rotations and in the GSSR pools. */
-function ServantFinder({ live, slot, now, onOpen }: { live: Live | null; slot: number; now: number; onOpen: (s: Sheet) => void }) {
+function ServantFinder({ live, data, now, onOpen }: { live: Live | null; data: Forecast; now: number; onOpen: (s: Sheet) => void }) {
   const t = useT();
-  const { data } = useLoad<Forecast>(loadForecast, slot);
   const [svt, setSvt] = useState<Servant | null>(null);
   const [shown, setShown] = useState(FOUND_STEP);
-  if (!data) return null;
-  const has = (l: Servant[]) => l.some((s) => s.id === svt?.id);
-  const poolsWith = (pools: GssrPool[]) => pools.filter((p) => has(p.servants)).map((p) => poolName(p.name)).join(', ');
-  const rows: { key: string; at: string; what: string; note: string; sheet: Sheet }[] = !svt ? [] : [
-    ...(live?.banners ?? []).filter((b) => b.end > now && has(b.servants)).map((b) => ({
-      key: `b${b.id}`, at: b.start > now ? date(t, b.start) : t.events.now, what: bannerName(t, b.name, b.servants),
-      note: b.start > now ? t.events.announced : t.events.left(timeLeft(t, b.end, now)), sheet: { kind: 'banner', banner: b } as const,
-    })),
-    ...(live?.gssr ?? []).filter((g) => g.end > now && g.pools.some((p) => has(p.servants))).map((g) => ({
-      key: `g${g.id}`, at: g.start > now ? date(t, g.start) : t.events.now, what: t.events.gssr, note: poolsWith(g.pools), sheet: { kind: 'gssr', gssr: g } as const,
-    })),
-    ...data.items.filter((x) => x.end > now && (x.pools ? x.pools.some((p) => has(p.servants)) : x.at > now && has(x.servants))).map((x) => ({
-      key: `${x.kind}${x.id}`, at: x.at < now ? t.events.anyDay : `~ ${date(t, x.at, true)}`, what: x.pools ? t.events.gssr : bannerName(t, x.name, x.servants),
-      note: `${x.pools ? poolsWith(x.pools) : x.rotation ? t.events.rotation : t.events.banner} · ± ${x.margin} ${t.events.dayShort}`, sheet: { kind: 'expected', item: x } as const,
-    })),
-  ];
+  const rows = svt ? rateUpsOf(t, svt.id, live, data, now) : [];
   const last = svt && data.last.get(svt.id);
   return (
     <section className="space-y-3" aria-label={t.events.find}>
@@ -229,6 +210,7 @@ function ServantFinder({ live, slot, now, onOpen }: { live: Live | null; slot: n
               <p className="font-semibold text-night-50">{svt.name}</p>
               <p className="text-xs text-night-400">{className(svt.className)} · {last ? t.events.lastOnNa(date(t, last, true)) : t.events.neverOnNa}</p>
             </div>
+            <ServantStar servant={svt} />
             <button onClick={() => setSvt(null)} className="shrink-0 rounded-md bg-night-700 px-3 py-1.5 text-sm">{t.common.close}</button>
           </div>
           {!rows.length && <p className="text-sm text-night-300">{t.events.notFound}</p>}
@@ -262,19 +244,68 @@ function GssrCard({ gssr: g, now, onOpen }: { gssr: Gssr; now: number; onOpen: (
   );
 }
 
+const rosters = new IdbRosterStore();
+
+/** A guaranteed summon's pools; with a roster saved in the App, how many of each pool's servants are missing. */
 function Pools({ pools }: { pools: GssrPool[] }) {
   const t = useT();
+  const follow = useFollow();
+  const [owned, setOwned] = useState<Set<number> | null>(null);
+  const [byMissing, setByMissing] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    rosters.load('NA').then((r) => { if (alive && r.servants.length) setOwned(new Set(r.servants.map((s) => s.collectionNo))); }, () => { /* no roster: names only */ });
+    return () => { alive = false; };
+  }, []);
+  const missing = (p: GssrPool) => p.servants.filter((s) => !owned?.has(s.collectionNo)).length;
+  const share = (p: GssrPool) => (p.servants.length ? missing(p) / p.servants.length : 0);
+  const list = owned && byMissing ? [...pools].sort((a, b) => share(b) - share(a) || missing(b) - missing(a)) : pools;
   return <>
     <p className="text-xs text-night-400">{t.events.gssrNote}</p>
-    <ul className="space-y-2">{pools.map((p) => (
+    {owned ? (
+      <label className="flex items-center gap-2 text-sm text-night-300">
+        <input type="checkbox" checked={byMissing} onChange={(e) => setByMissing(e.target.checked)} className="accent-gold-500" />{t.events.byMissing}
+      </label>
+    ) : <p className="text-xs text-night-400">{t.events.rosterHint}</p>}
+    <ul className="space-y-2">{list.map((p) => (
       <li key={p.id} className="rounded-lg bg-night-800/60 p-2">
-        <p className="text-sm font-semibold text-gold-300">{poolName(p.name)}</p>
+        <p className="flex justify-between gap-3 text-sm font-semibold text-gold-300">{poolName(p.name)}
+          {owned && p.servants.length > 0 && <span className="shrink-0 font-normal text-night-200">{t.events.missing(missing(p), p.servants.length)}</span>}</p>
         <ul className="mt-1.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">{p.servants.map((s) => (
-          <li key={s.id} className="flex items-center gap-2 text-sm"><FaceIcon face={s.face} name={s.name} size={32} /><span className="min-w-0">{s.name}</span></li>
+          <li key={s.id} className="flex items-center gap-2 text-sm"><FaceIcon face={s.face} name={s.name} size={32} />
+            <span className={`min-w-0 ${owned?.has(s.collectionNo) ? 'text-night-400' : ''}`}>{follow.servants.some((f) => f.id === s.id) && <span className="text-gold-400">★ </span>}{s.name}{owned?.has(s.collectionNo) && ` · ${t.events.owned}`}</span></li>
         ))}</ul>
       </li>
     ))}</ul>
   </>;
+}
+
+/** The event's farming nodes in the site's data: one tap opens the node in the solver. */
+function EventNodes({ eventId, onSolver }: { eventId: number; onSolver: OpenSolver }) {
+  const t = useT();
+  const nodes = (useRegionData().data?.quests ?? []).filter((w) => w.eventId === eventId).flatMap((w) => w.quests);
+  if (!nodes.length) return null;
+  return (
+    <details className="rounded-lg border border-gold-500/40 p-3">
+      <summary className="cursor-pointer text-sm font-semibold text-gold-300">{t.events.nodes(nodes.length)}</summary>
+      <ul className="mt-2 space-y-1.5">{nodes.map((q) => (
+        <li key={q.id}><button onClick={() => { onSolver({ quest: { id: q.id, phase: lastPhase(q) ?? 1 } }); navigate(PATHS.app); }}
+          className="w-full rounded border border-night-700 px-3 py-2 text-left text-sm hover:border-gold-400">{q.name}</button></li>
+      ))}</ul>
+    </details>
+  );
+}
+
+/** Follow this rate-up and / or put it in the calendar. */
+function Actions({ pin, entry }: { pin?: Pin; entry: CalendarEntry }) {
+  const t = useT();
+  const on = useFollow().pins.some((p) => pin && samePin(p, pin));
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-sm">
+      {pin && <span className="flex items-center"><StarButton on={on} label={on ? t.events.unfollow(pin.name) : t.events.follow(pin.name)} onToggle={() => togglePin(pin)} />{on ? t.events.followingThis : t.events.followThis}</span>}
+      <button onClick={() => downloadIcs(entry)} className="btn-ghost px-3 py-1.5 text-sm">{t.events.calendar}</button>
+    </div>
+  );
 }
 
 function Failed({ error, retry }: { error: string; retry: () => void }) {
@@ -307,7 +338,7 @@ function ServantCard({ servant: s, region }: { servant: Servant; region: Region 
     <div className="flex gap-3 rounded-lg bg-night-800/60 p-2">
       <Picture url={s.art} width={240} className="h-36 w-24 shrink-0 rounded-md bg-night-800 object-cover object-top" />
       <div className="min-w-0 space-y-1 text-sm">
-        <p className="font-semibold text-night-50">{s.name}</p>
+        <p className="flex items-start justify-between gap-2 font-semibold text-night-50">{s.name}{region === 'NA' && <ServantStar servant={s} />}</p>
         <p className="text-xs text-night-400">{className(s.className)} · <Stars n={s.rarity} /></p>
         {np && <>
           <p className="flex flex-wrap gap-1.5 text-xs font-semibold">
@@ -351,7 +382,7 @@ function JpDetail({ id }: { id: number }) {
   </>;
 }
 
-function SheetDialog({ sheet, region, now, onClose }: { sheet: Sheet; region: Region; now: number; onClose: () => void }) {
+function SheetDialog({ sheet, region, now, onSolver, onClose }: { sheet: Sheet; region: Region; now: number; onSolver: OpenSolver; onClose: () => void }) {
   const t = useT();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -369,7 +400,9 @@ function SheetDialog({ sheet, region, now, onClose }: { sheet: Sheet; region: Re
   );
   const title = sheet.kind === 'event' ? sheet.event.name
     : sheet.kind === 'banner' ? bannerName(t, sheet.banner.name, sheet.banner.servants)
-    : sheet.kind === 'gssr' || sheet.item.kind === 'gssr' ? t.events.gssr : bannerName(t, sheet.item.name, sheet.item.servants);
+    : sheet.kind === 'gssr' ? t.events.gssr : itemName(t, sheet.item);
+  const na = region === 'NA';
+  const real = (uid: string, start: number, end: number): CalendarEntry => ({ uid, title: `FGO: ${title}`, start, end, allDay: false, note: 'https://fgo.rontaro.com/events' });
   return (
     <dialog ref={ref} onClose={onClose} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }} aria-label={title}
       className="m-auto max-h-[92dvh] w-[calc(100%-1rem)] max-w-2xl overflow-y-auto overscroll-contain rounded-xl border border-gold-500/40 bg-night-900 p-0 text-night-100 backdrop:bg-black/70">
@@ -381,16 +414,23 @@ function SheetDialog({ sheet, region, now, onClose }: { sheet: Sheet; region: Re
         {sheet.kind === 'event' && <>
           {sheet.event.detail?.banner && <Picture url={sheet.event.detail.banner} width={1000} className="w-full rounded-lg" />}
           {when(sheet.event.start, sheet.event.end)}
+          <Actions entry={real(`event-${sheet.event.id}`, sheet.event.start, sheet.event.end)} />
+          <EventNodes eventId={sheet.event.id} onSolver={onSolver} />
           {sheet.event.detail ? <DetailBody detail={sheet.event.detail} region={region} /> : <p className="text-sm text-night-300">{t.events.campaignNote(region)}</p>}
         </>}
         {sheet.kind === 'banner' && <>
           <Picture url={sheet.banner.img} width={1000} className="w-full rounded-lg" />
           {when(sheet.banner.start, sheet.banner.end)}
+          <Actions entry={real(`banner-${sheet.banner.id}`, sheet.banner.start, sheet.banner.end)}
+            pin={na ? { ids: [sheet.banner.id], kind: 'banner', name: title, at: sheet.banner.start, margin: 0, svtIds: sheet.banner.servants.map((s) => s.id) } : undefined} />
+          <QuartzCalc servants={sheet.banner.servants} until={sheet.banner.end} now={now} />
           {sheet.banner.servants.map((s) => <ServantCard key={s.id} servant={s} region={region} />)}
         </>}
         {sheet.kind === 'gssr' && <>
           <Picture url={sheet.gssr.img} width={1000} className="w-full rounded-lg" />
           {when(sheet.gssr.start, sheet.gssr.end)}
+          <Actions entry={real(`gssr-${sheet.gssr.id}`, sheet.gssr.start, sheet.gssr.end)}
+            pin={na ? { ids: sheet.gssr.pools.map((p) => p.id), kind: 'gssr', name: title, at: sheet.gssr.start, margin: 0, svtIds: [] } : undefined} />
           <Pools pools={sheet.gssr.pools} />
         </>}
         {sheet.kind === 'expected' && <>
@@ -399,6 +439,9 @@ function SheetDialog({ sheet, region, now, onClose }: { sheet: Sheet; region: Re
             {t.events.onJp(`${date(t, sheet.item.jpAt, true)} → ${date(t, sheet.item.jpAt + sheet.item.end - sheet.item.at, true)}`)}
           </p>
           <p className="text-xs text-night-400">{sheet.item.kind === 'event' ? t.events.eventCaveat : sheet.item.kind === 'gssr' ? t.events.gssrCaveat : t.events.bannerCaveat}</p>
+          <Actions pin={sheet.item.kind === 'event' ? undefined : pinOf(sheet.item, title)}
+            entry={{ uid: `expected-${sheet.item.id}`, title: `FGO: ${title} (${t.events.estimated(sheet.item.margin)})`, start: sheet.item.at, end: sheet.item.end, allDay: true, note: t.events.bannerCaveat }} />
+          {sheet.item.kind === 'banner' && <QuartzCalc servants={sheet.item.servants} until={sheet.item.end} now={now} />}
           {sheet.item.kind === 'event' ? <JpDetail id={sheet.item.id} /> : sheet.item.pools ? <Pools pools={sheet.item.pools} /> : sheet.item.servants.map((s) => <ServantCard key={s.id} servant={s} region="JP" />)}
         </>}
       </div>
@@ -449,8 +492,18 @@ function LiveSections({ data, now, onOpen }: { data: Live; now: number; onOpen: 
   </>;
 }
 
+/** The servant search and what the user follows. */
+function Personal({ live, slot, now, onOpen }: { live: Live | null; slot: number; now: number; onOpen: (s: Sheet) => void }) {
+  const { data } = useLoad<Forecast>(loadForecast, slot);
+  if (!data) return null;
+  return <>
+    <ServantFinder live={live} data={data} now={now} onOpen={onOpen} />
+    <FollowSection live={live} data={data} now={now} onOpen={onOpen} />
+  </>;
+}
+
 /** Events and rate-ups now, announced and (on NA) expected from JP. Mounted again when the region changes. */
-export function EventsPage({ region }: { region: Region }) {
+export function EventsPage({ region, onSolver }: { region: Region; onSolver: OpenSolver }) {
   const t = useT();
   const now = useNow();
   const slot = Math.floor(now / (6 * 3600));
@@ -462,12 +515,12 @@ export function EventsPage({ region }: { region: Region }) {
         <h1 className="font-display text-3xl font-bold tracking-wide text-gold-400">{t.events.title(region)}</h1>
         <p className="text-sm text-night-400">{t.events.reset} <b className="text-gold-300">{timeLeft(t, nextReset(region, now * 1000), now)}</b></p>
       </header>
-      {region === 'NA' && <ServantFinder live={data} slot={slot} now={now} onOpen={setSheet} />}
+      {region === 'NA' && <Personal live={data} slot={slot} now={now} onOpen={setSheet} />}
       {error && <Failed error={error} retry={retry} />}
       {!data && !error && <p className="text-night-400">{t.events.loading}</p>}
       {data && <LiveSections data={data} now={now} onOpen={setSheet} />}
       {region === 'NA' && <ForecastSection slot={slot} now={now} onOpen={(item) => setSheet({ kind: 'expected', item })} />}
-      {sheet && <SheetDialog sheet={sheet} region={region} now={now} onClose={() => setSheet(null)} />}
+      {sheet && <SheetDialog sheet={sheet} region={region} now={now} onSolver={onSolver} onClose={() => setSheet(null)} />}
     </div>
   );
 }

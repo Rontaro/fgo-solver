@@ -91,7 +91,7 @@ function Shell() {
       </header>
 
       {page === 'landing' && <main className="flex-1"><LandingPage /></main>}
-      {page === 'events' && <main className="flex-1"><EventsPage key={region} region={region} /></main>}
+      {page === 'events' && <main className="flex-1"><EventsPage key={region} region={region} onSolver={openInSolver} /></main>}
       {page === 'about' && <main className="flex-1"><AboutPage /></main>}
       {page === 'app' && <main className="mx-auto w-full max-w-6xl flex-1 space-y-4 px-4 py-6">
         {data?.stale && (

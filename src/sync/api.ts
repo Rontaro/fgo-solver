@@ -8,6 +8,7 @@
  * JWT) is kept in localStorage.
  */
 import type { Region } from '../data/types';
+import type { WatchDoc } from '../events/follow';
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'https://api.rontaro.com';
 const KEY = 'fgo-solver:sync';
@@ -57,3 +58,8 @@ export const fetchAll = (s: SyncSession, region: Region) => call<ServerDocs>(`/a
 
 export const putDoc = (s: SyncSession, region: Region, kind: SyncKind, data: unknown) =>
   call<{ ok: true; updatedAt: string }>(`/api/fgo/sync/${region}/${kind}`, { method: 'PUT', body: JSON.stringify({ data }) }, s.token);
+
+/** The followed servants and rate-ups: the server sends their Telegram alerts. */
+export const fetchWatch = (s: SyncSession) => call<{ watch: WatchDoc | null }>('/api/fgo/watch', {}, s.token);
+export const putWatch = (s: SyncSession, doc: WatchDoc) => call<{ ok: true }>('/api/fgo/watch', { method: 'PUT', body: JSON.stringify(doc) }, s.token);
+export const testWatch = (s: SyncSession) => call<{ ok: true }>('/api/fgo/watch/test', { method: 'POST' }, s.token);
