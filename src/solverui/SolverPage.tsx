@@ -23,6 +23,7 @@ import { MarginBars, TurnSteps } from './TurnSteps';
 import { FaceIcon } from '../app/ServantIcon';
 import { toFgaCommand } from '../fga/command';
 import { toFgaConfig } from '../fga/config';
+import { saveFga } from '../fga/save';
 import { FGA_ENABLED } from '../fga/enabled';
 import { useT } from '../i18n';
 
@@ -227,13 +228,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     const sup = team.find((m) => /^[sp]\d/.test(m.key));
     const json = toFgaConfig(f.solution, team, run.quest,
       sup ? { collectionNo: sup.svt.collectionNo, ceCollectionNo: sup.ce?.collectionNo, ceMlb: sup.ceMlb } : null);
-    // not application/json: iOS would add .json to the name
-    const url = URL.createObjectURL(new Blob([json], { type: 'application/octet-stream' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `3T-${run.quest.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_')}-${n}.fga`;
-    a.click();
-    URL.revokeObjectURL(url);
+    void saveFga(json, `3T-${run.quest.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_')}-${n}.fga`);
   };
   const copyFga = (f: Found, keys: string[]) => {
     void navigator.clipboard?.writeText(toFgaCommand(f.solution, fgaTeam(keys)));
