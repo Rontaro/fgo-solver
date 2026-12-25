@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { ExpectedItem, Forecast, Live, Servant } from './atlas';
 import { ics } from './calendar';
 import { joinServer, refreshPin, watchDoc, type Follow, type Pin, type WatchDoc } from './follow';
+import { need, rewards, type Amount } from './mats';
+import { inOrder, plan } from './plan';
 import { chance, quartzAt, summons, usualRate } from './quartz';
 
 describe('quartz', () => {
@@ -51,5 +53,45 @@ describe('follow', () => {
     expect(joinServer(f, server).servants.map((s) => s.id)).toEqual([2]);
     expect(joinServer({ ...f, updatedAt: '2027-03-01' }, server).servants.map((s) => s.id)).toEqual([1]);
     expect(joinServer({ ...f, updatedAt: '', servants: [], pins: [], linked: false }, server).servants.map((s) => s.id)).toEqual([2]);
+  });
+});
+
+describe('quartz plan', () => {
+  const DAY = 86400, s = { quartz: 1000, tickets: 0, monthly: 0 };
+  it('serves the first choice even when its date is later', () => {
+    expect(plan([{ key: 'late', end: 60 * DAY, want: 900 }, { key: 'soon', end: 10 * DAY, want: 900 }], s, 0)).toEqual([900, 100]);
+    expect(plan([{ key: 'soon', end: 10 * DAY, want: 900 }, { key: 'late', end: 60 * DAY, want: 900 }], s, 0)).toEqual([900, 100]);
+  });
+  it('lets a sooner one use what is earned back in time', () => {
+    const m = { quartz: 900, tickets: 0, monthly: 300 }, month = 30.44 * DAY;
+    expect(plan([{ key: 'late', end: 3 * month, want: 900 }, { key: 'soon', end: 1, want: 900 }], m, 0)).toEqual([900, 900]);
+    expect(plan([{ key: 'late', end: 2 * month, want: 900 }, { key: 'soon', end: 1, want: 900 }], m, 0)).toEqual([900, 600]);
+    // the middle one cannot take what the last one, more wanted, needs
+    expect(plan([{ key: 'c', end: 2 * month, want: 1500 }, { key: 'a', end: 1, want: 100 }, { key: 'b', end: month, want: 100 }], m, 0)).toEqual([1500, 0, 0]);
+  });
+  it('keeps the saved order and puts new goals after it by date', () => {
+    const g = (key: string, end: number) => ({ key, end });
+    expect(inOrder([g('a', 1), g('b', 2), g('d', 9), g('c', 3)], ['b', 'a']).map((x) => x.key)).toEqual(['b', 'a', 'c', 'd']);
+  });
+});
+
+describe('materials', () => {
+  const m = { a: [[[1, 5]], [[1, 10]], [[2, 5]], [[2, 10]]] as Amount[][], s: Array.from({ length: 9 }, (_, i): Amount[] => [[3, i + 1]]) };
+  it('counts the ascensions from the level and the skills up to the target', () => {
+    expect([...need(m, 5, { lv: 1, skillLv: [9, 9, 9] }, 9)]).toEqual([[1, 15], [2, 15]]);
+    expect([...need(m, 5, { lv: 75, skillLv: [9, 8, 10] }, 9)]).toEqual([[2, 10], [3, 8]]);
+    expect([...need(m, 5, { lv: 90, skillLv: [9, 9, 10] }, 10)]).toEqual([[3, 18]]);
+    expect(need(m, 4, { lv: 80, skillLv: [10, 10, 10] }, 10).size).toBe(0);
+  });
+  it('adds up what an event gives', () => {
+    const gift = (objectId: number, num: number, type = 'item') => ({ type, objectId, num });
+    expect(rewards({
+      shop: [{ purchaseType: 'item', targetIds: [6512], setNum: 2, limitNum: 5 }, { purchaseType: 'item', targetIds: [6512], setNum: 1, limitNum: 0 },
+        { purchaseType: 'item', targetIds: [94138903], setNum: 1, limitNum: 9 }, { purchaseType: 'servant', targetIds: [9401], setNum: 1, limitNum: 4 }],
+      warBoards: [{ stages: [{ squares: [{ treasures: [{ gifts: [gift(6503, 6)] }] }, {}] }] }],
+      missions: [{ gifts: [gift(6512, 1), gift(6503, 1, 'servant')] }], rewards: [{ gifts: [gift(6512, 1)] }], towers: [{ rewards: [{ gifts: [gift(6503, 1)] }] }],
+      lotteries: [{ boxes: [{ maxNum: 3, gifts: [gift(6505, 2)] }] }],
+    })).toEqual({ fixed: [[6512, 12], [6503, 7]], lottery: [[6505, 6]] });
+    expect(rewards({})).toEqual({ fixed: [], lottery: [] });
   });
 });

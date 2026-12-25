@@ -1,15 +1,10 @@
 import { useState } from 'react';
 import { useT } from '../i18n';
 import type { Servant } from './atlas';
-import { chance, PITY, quartzAt, summons, usualRate, type Savings } from './quartz';
+import { chance, INCOME, PITY, quartzAt, summons, usualRate } from './quartz';
+import { savings } from './stored';
 
-const KEY = 'fgo-solver:quartz';
-const load = (): Savings => {
-  const d = { quartz: 0, tickets: 0, monthly: 0 };
-  try { return { ...d, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Savings>) }; } catch { return d; }
-};
-
-function Num({ label, value, step = 1, max = 99999, onChange }: { label: string; value: number; step?: number; max?: number; onChange: (v: number) => void }) {
+export function Num({ label, value, step = 1, max = 99999, onChange }: { label: string; value: number; step?: number; max?: number; onChange: (v: number) => void }) {
   return (
     <label className="flex flex-col gap-1 text-xs text-night-300">{label}
       <input type="number" inputMode="decimal" min={0} max={max} step={step} value={value || ''} placeholder="0"
@@ -19,20 +14,29 @@ function Num({ label, value, step = 1, max = 99999, onChange }: { label: string;
   );
 }
 
+/** One tap for who does not know what they earn in a month. */
+export function IncomePresets() {
+  const t = useT().events;
+  const { monthly } = savings.use();
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs text-night-400">{t.incomeHelp}
+      {([['all', INCOME.all], ['base', INCOME.base]] as const).map(([k, n]) => (
+        <button key={k} type="button" aria-pressed={monthly === n} onClick={() => savings.save({ monthly: n })}
+          className={`rounded-md border px-2 py-1.5 ${monthly === n ? 'border-gold-500 text-gold-300' : 'border-night-700 text-night-200 hover:border-gold-400'}`}>{t.income[k]} ~{n}</button>
+      ))}
+    </div>
+  );
+}
+
 /** Quartz by the rate-up's last day and the chance to get a servant with all of it. */
 export function QuartzCalc({ servants: featured, until, now }: { servants: Servant[]; until: number; now: number }) {
   const t = useT().events;
   const servants = [...featured].sort((a, b) => b.rarity - a.rarity);
-  const [s, setS] = useState(load);
+  const s = savings.use();
   const [id, setId] = useState(servants[0]?.id);
   const [typed, setTyped] = useState<number | null>(null);
   const svt = servants.find((x) => x.id === id) ?? servants[0];
   if (!svt) return null;
-  const save = (patch: Partial<Savings>) => {
-    const next = { ...s, ...patch };
-    setS(next);
-    try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* storage unavailable */ }
-  };
   const sharing = servants.filter((x) => x.rarity === svt.rarity).length;
   const rate = typed ?? usualRate(svt.rarity, sharing);
   const quartz = quartzAt(s, until - now), n = summons(quartz, Math.floor(s.tickets));
@@ -48,11 +52,12 @@ export function QuartzCalc({ servants: featured, until, now }: { servants: Serva
           </select>
         )}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Num label={t.quartzNow} value={s.quartz} onChange={(quartz) => save({ quartz })} />
-          <Num label={t.quartzTickets} value={s.tickets} onChange={(tickets) => save({ tickets })} />
-          <Num label={t.quartzMonthly} value={s.monthly} onChange={(monthly) => save({ monthly })} />
+          <Num label={t.quartzNow} value={s.quartz} onChange={(quartz) => savings.save({ quartz })} />
+          <Num label={t.quartzTickets} value={s.tickets} onChange={(tickets) => savings.save({ tickets })} />
+          <Num label={t.quartzMonthly} value={s.monthly} onChange={(monthly) => savings.save({ monthly })} />
           <Num label={t.quartzRate} value={rate} step={0.1} max={100} onChange={setTyped} />
         </div>
+        <IncomePresets />
         <p className="text-sm text-night-200">{t.quartzResult(quartz, n)} <b className="text-lg text-gold-300">{(chance(n, rate, pity) * 100).toFixed(1)}%</b></p>
         <p className="text-xs text-night-400">{t.quartzNote}{pity ? ` ${t.quartzPity(PITY)}` : ''}</p>
       </div>

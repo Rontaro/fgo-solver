@@ -1,5 +1,6 @@
 import { get, set, update } from 'idb-keyval';
 import type { Region } from '../data/types';
+import { rewards, type RawRewards } from './mats';
 import { forecast, gssrGroups, lastRateUps, type Expected, type Pool, type RawEvent, type RawGacha } from './forecast';
 
 // The Events page reads Atlas Academy live (CORS open), unlike the solver's data, which is built with the site.
@@ -8,7 +9,7 @@ const STATIC = 'https://static.atlasacademy.io';
 const DAY = 86400;
 const REFRESH_MS = 6 * 3600e3;
 const SERVANTS_MS = 7 * DAY * 1000;
-const V = 'events:v2';
+const V = 'events:v3';
 
 export interface Servant {
   id: number; collectionNo: number; name: string; className: string; rarity: number; attribute: string; atk: number; hp: number; face: string; art: string;
@@ -18,7 +19,7 @@ export type GssrPool = Pool & { servants: Servant[] };
 /** A guaranteed summon open or announced on this server. */
 export interface Gssr { id: number; name: string; start: number; end: number; img: string; pools: GssrPool[] }
 export interface EventDetail {
-  banner?: string; text?: string; shop: number; missions: number; lottery: boolean; points: boolean; tower: boolean; warBoard: boolean; servants: Servant[];
+  banner?: string; text?: string; shop: number; missions: number; lottery: boolean; points: boolean; tower: boolean; warBoard: boolean; servants: Servant[]; mats: ReturnType<typeof rewards>;
 }
 export interface GameEvent { id: number; name: string; type: string; start: number; end: number; detail?: EventDetail }
 export interface Live { at: number; events: GameEvent[]; banners: Banner[]; gssr: Gssr[]; missions: { end: number; list: string[] } | null; stale?: boolean }
@@ -28,9 +29,9 @@ export interface Forecast { at: number; items: ExpectedItem[]; all: Servant[]; l
 export interface NoblePhantasm { card: 'arts' | 'buster' | 'quick' | null; target: 'aoe' | 'st' | 'support'; name: string; rank: string; effect?: string }
 
 interface RawServant { id: number; collectionNo: number; name: string; overwriteName?: string; className: string; rarity: number; attribute: string; atkMax: number; hpMax: number; face: string }
-interface RawDetail {
-  name: string; detail?: string; banner?: string; noticeBanner?: string; svts?: { svtId: number }[]; shop?: unknown[]; missions?: unknown[];
-  lotteries?: unknown[]; pointGroups?: unknown[]; pointBuffs?: unknown[]; towers?: unknown[]; warBoards?: unknown[];
+interface RawDetail extends RawRewards {
+  name: string; detail?: string; banner?: string; noticeBanner?: string; svts?: { svtId: number }[];
+  pointGroups?: unknown[]; pointBuffs?: unknown[];
 }
 interface RawMissions { id: number; startedAt: number; endedAt: number; missions: { detail: string }[] }
 interface RawNp { card: string; name?: string; rank?: string; detail?: string; functions?: { funcType: string; funcTargetType: string }[] }
@@ -95,7 +96,7 @@ export const loadDetail = (region: Region, id: number): Promise<EventDetail> => 
   return {
     banner: d.banner || d.noticeBanner, text: text && text !== clean(d.name) && !isJapanese(text) ? text : undefined, servants,
     shop: d.shop?.length ?? 0, missions: d.missions?.length ?? 0, lottery: some(d.lotteries), points: some(d.pointGroups) || some(d.pointBuffs),
-    tower: some(d.towers), warBoard: some(d.warBoards),
+    tower: some(d.towers), warBoard: some(d.warBoards), mats: rewards(d),
   };
 });
 

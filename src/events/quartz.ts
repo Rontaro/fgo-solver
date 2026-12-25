@@ -1,6 +1,13 @@
 /** What the player has and earns: `monthly` is their own estimate of the quartz earned in a month. */
 export interface Savings { quartz: number; tickets: number; monthly: number }
 
+/**
+ * Usual quartz a month without paying, a summon ticket counted as the 3 quartz it saves. `base`: weekly logins (4 a week),
+ * weekly master missions (21 fragments = 3 a week), the 50-day and monthly bonuses. `all`: also the shop's 5 tickets, events, campaigns
+ * and story, from players' yearly counts (about 1100-1400).
+ */
+export const INCOME = { base: 50, all: 110 };
+
 const MONTH = 30.44 * 86400;
 /** Summons without the featured 5★ after which the game gives it. */
 export const PITY = 330;
