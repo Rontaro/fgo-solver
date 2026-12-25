@@ -20,8 +20,9 @@ import { BonusChips, dropTotal, teamBonus } from './eventBonus';
 import { shareTeam } from '../saved/share';
 import { addResult, addTeam, type SavedQuest } from '../saved/store';
 import { dataVersionOf, toSavedMember } from '../saved/verify';
+import { EXAMPLE } from './example';
 import { emptySlot, TeamBuilder, type SlotState } from './TeamBuilder';
-import { defaultMaxS, noSolutionKind } from './picker';
+import { defaultMaxS, noSolutionKind, oneSupport, takesSupport } from './picker';
 import { MarginBars, TurnSteps } from './TurnSteps';
 import { FaceIcon } from '../app/ServantIcon';
 import { toFgaCommand } from '../fga/command';
@@ -95,7 +96,8 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
 
   useEffect(() => {
     if (!load) return;
-    if (load.slots) setSlots(load.slots.map((s) => ({ ...s })));
+    // Teams saved before the one-support rule may hold several.
+    if (load.slots) setSlots(oneSupport(load.slots, new Set(owned.map((o) => o.collectionNo))));
     if (load.mcId !== undefined && load.mcId !== null) setMcId(load.mcId);
     if (load.quest) setPreset({ ...load.quest, n: load.n });
     setNote(load.shared ? tt.saved.sharedOpened : '');
@@ -122,7 +124,8 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     if (!svt) return null;
     if (s.kind === 'support') return supportMember(svt, `s${i}`, ceOf(s), s.form);
     const o = owned.find((x) => x.collectionNo === s.collectionNo);
-    return s.kind === 'roster' && o ? ownedToMember(o, svt, `r${svt.collectionNo}`, ceOf(s), s.form) : null;
+    if (s.kind !== 'roster') return null;
+    return o ? ownedToMember(o, svt, `r${svt.collectionNo}`, ceOf(s), s.form) : supportMember(svt, `g${svt.collectionNo}`, ceOf(s), s.form);
   };
 
   const locked = slots.map(memberOf);
@@ -132,6 +135,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const problem = !quest ? t.noQuest
     : quest.unsupported ? t.unsupportedNode
     : !mc ? t.noMc
+    : slots.filter(takesSupport).length > 1 ? t.oneSupport
     : new Set(keys).size !== keys.length ? t.dupServant
     : slots.some((s, i) => (s.kind === 'roster' || s.kind === 'support') && !locked[i]) ? t.incomplete
     : slots.some((s) => s.kind === 'list' && !(s.list ?? []).length) ? t.emptyList
@@ -175,7 +179,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
         const svt = data.servants.get(no);
         const o = owned.find((x) => x.collectionNo === no);
         if (!svt) return [];
-        return [add(tab === 'roster' && o ? ownedToMember(o, svt, `r${no}`, ceOf(s), s.form) : supportMember(svt, `l${i}-${no}`, ceOf(s), s.form))];
+        return [add(tab === 'roster' && o ? ownedToMember(o, svt, `r${no}`, ceOf(s), s.form) : supportMember(svt, tab === 'roster' ? `g${no}` : `l${i}-${no}`, ceOf(s), s.form))];
       });
       const acSlots: Slot[] = slots.flatMap((s, i): Slot[] => (locked[i] ? [{ locked: locked[i]! }]
         : s.kind === 'free' ? [{ free: true }] : s.kind === 'supportAuto' ? [{ support: true }]
@@ -186,6 +190,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
       const scope = JSON.stringify([dataVersionOf(data), quest.id, quest.phase, quest.eventId, mc.id, MC_LV, getSettings().support]);
       if (solveCache.current.scope !== scope) solveCache.current = { scope, entries: new Map() };
       msg = { type: 'solve', id, payload: { ...common, kind: 'autocomplete', slots: acSlots, roster, supportPool, ceFill,
+        supportKeys: [...map.keys()].filter((k) => /^[sl]\d/.test(k)),
         cache: [...solveCache.current.entries],
         ownKeys: [...map.keys()].filter((k) => k.startsWith('r')), eventId: quest.eventId, cePool: cePoolFor(data.ces, eventCes, ownedCes, rosterCes),
         maxPerTeam: Math.max(1000, Math.min(5000, common.maxMs / 10)) } };
@@ -246,6 +251,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     w.postMessage({ type: 'solve', id, payload: { ...l.common, kind: 'hold', teams, maxMs: Math.max(HOLD_MIN_S, maxS) * 1000 } } satisfies InMsg);
   };
 
+  const isSupportKey = (k: string) => /^[spl]\d/.test(k);
   const ceOn = (h: CeHint, key: string | undefined) => [h, ...(h.and ? [h.and] : [])].find((x) => x.key === key);
   /** Puts the suggested CEs on their servants; a team found by autocomplete takes the slots it was tried in. */
   const wearCe = (h: CeHint & { team?: string[] }) => {
@@ -260,18 +266,18 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
       const key = keys.shift(), m = key !== undefined ? memberAt(key) : undefined;
       if (key === undefined || !m) return emptySlot();
       if (locked[i]?.key === key) return put(s, key);
-      return put({ kind: key.startsWith('r') ? 'roster' : 'support', collectionNo: m.svt.collectionNo, ceNo: m.ce?.collectionNo ?? null, ceLv: m.ceLv, ceMlb: m.ceMlb, ...(s.form && { form: s.form }) }, key);
+      return put({ kind: isSupportKey(key) ? 'support' : 'roster', collectionNo: m.svt.collectionNo, ceNo: m.ce?.collectionNo ?? null, ceLv: m.ceLv, ceMlb: m.ceMlb, ...(s.form && { form: s.form }) }, key);
     }));
   };
-  const ceFrom = (h: CeHint) => (h.from === 'own' ? t.ceOwn : !h.key.startsWith('r') ? t.ceFriend
+  const ceFrom = (h: CeHint) => (h.from === 'own' ? t.ceOwn : isSupportKey(h.key) ? t.ceFriend
     : ownedCes.some((o) => o.collectionNo === h.ceNo) ? t.ceUpgrade : t.ceMissing);
 
   const fgaTeam = (keys: string[]) => keys.flatMap((k) => { const m = memberAt(k); return m ? [m] : []; });
   const downloadFga = (f: Found, keys: string[], n: number) => {
     if (!run) return;
     const team = fgaTeam(keys);
-    // Support keys: s<slot> (locked support slot) or p<collectionNo> (autocomplete pool).
-    const sup = team.find((m) => /^[sp]\d/.test(m.key));
+    // Support keys: s<slot> (locked support slot), p<collectionNo> (autocomplete pool) or l<slot>-<collectionNo> (list).
+    const sup = team.find((m) => /^[spl]\d/.test(m.key));
     const json = toFgaConfig(f.solution, team, run.quest,
       sup ? { collectionNo: sup.svt.collectionNo, ceCollectionNo: sup.ce?.collectionNo, ceMlb: sup.ceMlb } : null);
     void saveFga(json, `${f.solution.hold ? '4T' : '3T'}-${run.quest.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_')}-${n}.fga`);
@@ -285,6 +291,15 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     if (name === null) return;
     void addTeam(region, { name: name.trim() || tt.saved.untitled, slots: slots.map((s) => ({ ...s })), mcId }).then(() => setNote(tt.saved.teamSaved));
   };
+  const canExample = !quest && !preset && slots.every((s) => s.kind === 'empty')
+    && EXAMPLE.slots.every((s) => s.collectionNo === null || data.servants.has(s.collectionNo))
+    && data.quests.some((w) => w.quests.some((q) => q.id === EXAMPLE.quest.id));
+  const loadExample = () => {
+    setSlots(EXAMPLE.slots.map((s) => ({ ...s })));
+    setMcId(EXAMPLE.mcId);
+    setPreset({ ...EXAMPLE.quest, n: Date.now() });
+    setNote(t.exampleLoaded);
+  };
   const share = () => {
     void shareTeam({ region, mcId, quest: quest && { id: quest.id, phase: quest.phase }, slots }, quest?.label ?? tt.saved.untitled)
       .then((copied) => setNote(copied ? tt.saved.linkCopied : ''), () => setNote(tt.saved.linkFailed));
@@ -293,7 +308,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   /** Saves a found solution or the closest line (Results tab). */
   const saveResult = (id: string, keys: string[], front: string[], back: string[], x: { kind: 'solution'; s: Found['solution'] } | { kind: 'closest'; c: NearMiss }) => {
     if (!run) return;
-    const ms = keys.flatMap((k) => { const m = memberAt(k); return m ? [toSavedMember(m, !k.startsWith('r'))] : []; });
+    const ms = keys.flatMap((k) => { const m = memberAt(k); return m ? [toSavedMember(m, /^[spl]\d/.test(k))] : []; });
     const base = {
       name: run.quest, quest: run.q, members: ms, front, back, mcId: run.mc.id, dataVersion: dataVersionOf(data),
     };
@@ -366,6 +381,12 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
 
   return (
     <div className="space-y-4">
+      {canExample && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-gold-500/40 bg-night-950/60 px-4 py-3 text-sm">
+          <p className="min-w-0 flex-1 basis-64 text-night-200">{t.exampleIntro}</p>
+          <button type="button" onClick={loadExample} className="btn-ghost min-h-10 px-4">{t.exampleLoad}</button>
+        </div>
+      )}
       <QuestPicker region={region} wars={data.quests} onChange={setQuest} preset={preset} />
       <TeamBuilder slots={slots} setSlots={setSlots} servants={data.servants} ces={data.ces} mcs={data.mcs} owned={owned}
         mcId={mcId} setMcId={setMcId} maxS={maxS} setMaxS={setMaxS} isAuto={isAuto} defaultMaxS={defaultMaxS(isAuto)} onSaveTeam={saveTeam} onShareTeam={share} ownedCes={ownedCes} eventCes={eventCes} />

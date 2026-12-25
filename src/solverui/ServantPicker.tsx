@@ -14,18 +14,23 @@ export type PickerTab = 'roster' | 'support';
 const byUsableThenRarity = (a: CompactServant, b: CompactServant) =>
   Number(!isUsable(a)) - Number(!isUsable(b)) || compareServants(a, b);
 
-/** Servant grid with roster / support tabs, search and class / type chips. */
-export function ServantPicker({ title, initialTab, servants, owned, usedRoster, onPick, onClose, selected }: {
-  title: string; initialTab: PickerTab; servants: ReadonlyMap<number, CompactServant>; owned: readonly OwnedServant[];
+/** 'guest': servants missing from the roster, picked as the player's own to try them. */
+type Tab = PickerTab | 'guest';
+
+/** Servant grid with roster / not owned / support tabs, search and class / type chips. */
+export function ServantPicker({ title, initialTab, servants, owned, usedRoster, supportTaken, onPick, onClose, selected }: {
+  title: string; initialTab: Tab; servants: ReadonlyMap<number, CompactServant>; owned: readonly OwnedServant[];
   /** Roster servants already in another slot (one copy each). */
   usedRoster: ReadonlySet<number>;
+  /** Another slot already holds the party's one support. */
+  supportTaken: boolean;
   onPick: (tab: PickerTab, collectionNo: number) => void; onClose: () => void;
   /** Multi-select mode (list slot): the picks so far; onPick toggles one and the picker stays open. */
   selected?: readonly { tab: PickerTab; no: number }[];
 }) {
   const tt = useT();
   const t = tt.picker;
-  const [tab, setTab] = useState<PickerTab>(initialTab);
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [query, setQuery] = useState('');
   const [classes, setClasses] = useState<string[]>([]);
   const [types, setTypes] = useState<SvtType[]>([]);
@@ -35,7 +40,7 @@ export function ServantPicker({ title, initialTab, servants, owned, usedRoster, 
   const ownedSet = useMemo(() => new Set(ownedBy.keys()), [ownedBy]);
   const list = useMemo(() => (tab === 'roster'
     ? owned.flatMap((o) => { const s = servants.get(o.collectionNo); return s ? [s] : []; })
-    : [...servants.values()]).sort(byUsableThenRarity), [tab, owned, servants]);
+    : [...servants.values()].filter((s) => tab === 'support' || !ownedSet.has(s.collectionNo))).sort(byUsableThenRarity), [tab, owned, ownedSet, servants]);
   const classOpts = useMemo(() => classesOf(list), [list]);
   const shown = useMemo(() => filterServants(list, { ...EMPTY_FILTERS, classes, types }, ownedSet, query),
     [list, classes, types, ownedSet, query]);
@@ -45,9 +50,11 @@ export function ServantPicker({ title, initialTab, servants, owned, usedRoster, 
 
   const reason = (s: CompactServant): string | null =>
     !isUsable(s) ? t.unusable(s.unsupported.join(', '))
-    : tab === 'roster' && usedRoster.has(s.collectionNo) ? t.inTeam
+    : tab === 'support' && supportTaken ? t.supportTaken
+    : tab !== 'support' && usedRoster.has(s.collectionNo) ? t.inTeam
     : null;
 
+  const slotTab: PickerTab = tab === 'support' ? 'support' : 'roster';
   const tile = (s: CompactServant) => {
     const why = reason(s);
     const parts = partialParts(s);
@@ -56,9 +63,9 @@ export function ServantPicker({ title, initialTab, servants, owned, usedRoster, 
       + (p.effects.length ? ` (${p.effects.join(', ')})` : '')).join('; ');
     return (
       <ServantTile key={s.collectionNo} s={s} disabled={!!why} title={why ? `${s.name}: ${why}` : s.name}
-        onClick={() => onPick(tab, s.collectionNo)}
+        onClick={() => onPick(slotTab, s.collectionNo)}
         corners={<>
-          {selected?.some((x) => x.tab === tab && x.no === s.collectionNo)
+          {selected?.some((x) => x.tab === slotTab && x.no === s.collectionNo)
             && <Corner pos="tl" cls="bg-quick !text-night-950" label={t.selected}>✓</Corner>}
           {tab === 'support' && ownedSet.has(s.collectionNo)
             && <Corner pos="tr" cls="bg-gold-500 !text-night-950" label={tt.catalog.inRoster}>✓</Corner>}
@@ -86,10 +93,10 @@ export function ServantPicker({ title, initialTab, servants, owned, usedRoster, 
         </div>
       )}
       <div className="flex rounded bg-night-800 p-0.5 text-sm" role="tablist">
-        {(['roster', 'support'] as const).map((k) => (
+        {(['roster', 'support', 'guest'] as const).map((k) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
             className={`flex-1 rounded px-3 py-1.5 ${tab === k ? 'bg-gold-600 text-night-950' : 'text-night-400 hover:text-night-200'}`}>
-            {k === 'roster' ? t.tabRoster : t.tabSupport}
+            {k === 'roster' ? t.tabRoster : k === 'support' ? t.tabSupport : t.tabGuest}
           </button>
         ))}
       </div>
@@ -105,7 +112,9 @@ export function ServantPicker({ title, initialTab, servants, owned, usedRoster, 
           <Chip key={c} on={classes.includes(c)} onClick={() => setClasses(toggle(classes, c))}>{classLabel(c)}</Chip>
         ))}
       </div>
-      {tab === 'support' && <p className="text-xs text-night-500">{((sup) => t.supportNote(sup.lv, sup.npLv, sup.skillLv.join('/'), sup.fou))(getSettings().support)}</p>}
+      {tab === 'support' && supportTaken && <p className="text-sm text-amber-300">{t.supportTaken}</p>}
+      {tab === 'guest' && <p className="text-xs text-night-500">{t.guestNote}</p>}
+      {tab !== 'roster' && <p className="text-xs text-night-500">{((sup) => t.supportNote(sup.lv, sup.npLv, sup.skillLv.join('/'), sup.fou))(getSettings().support)}</p>}
       {recentShown.length > 0 && (
         <div>
           <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-night-400">{t.recent}</p>

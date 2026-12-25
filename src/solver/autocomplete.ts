@@ -80,6 +80,8 @@ export interface AutocompleteRequest {
   slots: readonly Slot[];
   roster: readonly TeamMember[];
   supportPool: readonly TeamMember[];
+  /** Keys of the locked and listed members that are supports: a team has one support at most. */
+  supportKeys?: readonly string[];
   mc: CompactMC; mcLv: number; quest: Quest; constants: Constants;
   opts: AutocompleteOptions;
   maxCandidates?: number;
@@ -202,7 +204,8 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
   const nFree = slots.filter((s) => 'free' in s).length;
   const nSupport = slots.filter((s) => 'support' in s).length;
   const pools = slots.flatMap((s) => ('pool' in s ? [s.pool] : []));
-  const picks = poolPicks(pools);
+  const isSupport = new Set(req.supportKeys ?? []);
+  const picks = poolPicks(pools).filter((pick) => nSupport + [...locked, ...pick].filter((m) => isSupport.has(m.key)).length <= 1);
   // Free / support picks never repeat a member of a pool slot's list (candidates exclude it).
   const listed = pools.flat();
   const base = combinations(candidates(req.roster, [...locked, ...listed], max), nFree, candidates(req.supportPool, [...locked, ...listed], max), nSupport);

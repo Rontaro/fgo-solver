@@ -48,7 +48,7 @@ function Shell() {
   const { region, setRegion, data, loading, error } = useRegionData();
   const page = usePage();
   // Kept here so the tab survives a trip to Home or About.
-  const [tab, setTab] = useState<Tab>('roster');
+  const [tab, setTab] = useState<Tab>('solver');
   const session = useSession();
   // Invite links used to open the app: they go on to the page that takes them.
   useEffect(() => { if (inviteFromUrl() && page !== 'login') navigate(PATHS.login + window.location.search); }, [page]);

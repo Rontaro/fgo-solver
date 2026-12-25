@@ -24,9 +24,10 @@ describe('team links', () => {
   it('refuses anything damaged', () => {
     for (const h of ['', '#x', '#t=NA.20..r300', '#t=EU.20..r1_____', '#t=NA.20..r_____', '#t=NA.20..z1_____', '#t=NA.20..r1:34_____', '#t=NA.20..l_____', '#t=%']) expect(readTeam(h)).toBeNull();
   });
-  it('servants the reader does not own become supports', () => {
+  it('servants the reader does not own stay as not owned, old links keep one support', () => {
     const got = forRoster(team.slots, new Set([2]));
-    expect(got[0]).toMatchObject({ kind: 'support', collectionNo: 300, ceNo: 34 });
+    expect(got[0]).toMatchObject({ kind: 'roster', collectionNo: 300, ceNo: 34 });
+    expect(got.filter((x) => x.kind === 'support' || x.kind === 'supportAuto')).toHaveLength(1);
     expect(got[5].list).toEqual([{ tab: 'roster', no: 2 }, { tab: 'support', no: 316 }]);
   });
 });

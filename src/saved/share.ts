@@ -8,6 +8,7 @@
  * :CE:level and "m" for MLB.
  */
 import type { Region } from '../data/types';
+import { oneSupport } from '../solverui/picker';
 import { emptySlot, type SlotState } from '../solverui/TeamBuilder';
 
 export interface SharedTeam { region: Region; mcId: number | null; quest: { id: number; phase: number } | null; slots: SlotState[] }
@@ -51,10 +52,11 @@ export function readTeam(hash: string): SharedTeam | null {
   return { region: m[1] as Region, mcId: m[2] ? Number(m[2]) : null, quest: m[3] ? { id: Number(m[3]), phase: Number(m[4]) } : null, slots: slots as SlotState[] };
 }
 
-/** The sender's servants, for someone else: the ones missing from this roster become supports. */
-export const forRoster = (slots: readonly SlotState[], owned: ReadonlySet<number>): SlotState[] => slots.map((s) =>
-  s.kind === 'roster' && !owned.has(s.collectionNo!) ? { ...s, kind: 'support' }
-    : s.kind === 'list' ? { ...s, list: s.list!.map((x) => (x.tab === 'roster' && !owned.has(x.no) ? { ...x, tab: 'support' as const } : x)) } : s);
+/**
+ * The sender's servants, for someone else: the ones missing from this roster stay in their slot as not owned (support
+ * stats). Links made before the one-support rule keep one support.
+ */
+export const forRoster = (slots: readonly SlotState[], owned: ReadonlySet<number>): SlotState[] => oneSupport(slots, owned);
 
 /** Shares with the phone's own menu, or copies the link; true when it was copied. */
 export async function shareTeam(t: SharedTeam, title: string): Promise<boolean> {

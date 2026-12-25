@@ -4,8 +4,9 @@ import { en } from '../i18n/en';
 import { it as itDict } from '../i18n/it';
 import { isDefaultOwned, newOwned } from '../roster/defaults';
 import {
-  addRecent, availablePresets, commonCes, defaultMaxS, filterCes, noSolutionKind, partialParts, PRESETS, resolvePreset,
+  addRecent, availablePresets, commonCes, defaultMaxS, filterCes, noSolutionKind, oneSupport, partialParts, PRESETS, resolvePreset,
 } from './picker';
+import type { SlotState } from './TeamBuilder';
 
 const usable = { unsupported: [] as string[] };
 const broken = { unsupported: ['someEffect'] };
@@ -91,5 +92,22 @@ describe('recents and CEs', () => {
     const ces = [{ collectionNo: 34, name: 'Kaleidoscope' }, { collectionNo: 48, name: 'The Black Grail' }, { collectionNo: 50, name: 'Grail Black' }];
     expect(filterCes(ces, 'black grail').map((c) => c.collectionNo)).toEqual([50, 48]);
     expect(filterCes(ces, '').length).toBe(3);
+  });
+});
+
+describe('one support per party', () => {
+  const s = (kind: string, collectionNo: number | null = null) => ({ kind, collectionNo }) as Pick<SlotState, 'kind' | 'collectionNo' | 'list'>;
+  const kinds = (slots: ReturnType<typeof s>[], owned: number[] = []) => oneSupport(slots, new Set(owned)).map((x) => x.kind);
+  it('a servant used twice is the support', () => {
+    expect(kinds([s('support', 309), s('support', 314), s('support', 314), s('support', 316)])).toEqual(['roster', 'roster', 'support', 'roster']);
+    expect(kinds([s('support', 309), s('roster', 314), s('support', 314)])).toEqual(['roster', 'roster', 'support']);
+  });
+  it('else one not owned, else the first', () => {
+    expect(kinds([s('support', 1), s('support', 2)], [1])).toEqual(['roster', 'support']);
+    expect(kinds([s('support', 1), s('support', 2)], [1, 2])).toEqual(['support', 'roster']);
+    expect(kinds([s('supportAuto'), s('supportAuto')])).toEqual(['supportAuto', 'free']);
+  });
+  it('leaves a team with one support alone', () => {
+    expect(kinds([s('roster', 1), s('support', 1), s('free')])).toEqual(['roster', 'support', 'free']);
   });
 });

@@ -210,3 +210,11 @@ describe('autocomplete cache (earlier runs)', () => {
     expect(seen.length).toBe(r1.results.reduce((a, x) => a + x.solutions.length, 0));
   });
 });
+
+it('list slots never give a team with two supports', async () => {
+  const own = bat(60, 100), friendA = bat(61, 100), friendB = bat(62, 100);
+  const slots: Slot[] = [{ locked: alt }, { pool: [own, friendA] }, { pool: [friendB, bat(63, 100)] }];
+  const sp = spy();
+  await autocomplete(req(slots, { supportKeys: [friendA.key, friendB.key] }), { solve: sp.solve, yieldNow });
+  expect(sp.teams.map((t) => t.slice(1).map((m) => m.key))).toEqual([['m60', 'm62'], ['m60', 'm63'], ['m61', 'm63']]);
+});

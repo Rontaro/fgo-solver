@@ -1,0 +1,75 @@
+# FGO 3T Solver
+
+Finds 3-turn farming setups for Fate/Grand Order nodes, with your own servants and a friend support: **https://fgo.rontaro.com**
+
+Pick a quest and a team, or leave slots on "Any" and let the solver choose. It gives the order of skills, targets, Mystic Code and Noble Phantasms, turn by turn, with the damage margin on each wave. The Upgrade tab shows which upgrades would open the most nodes for your roster. Everything runs in the browser; no account is needed.
+
+## Example
+
+A level 90+ node, Pirate Hunt - Pride+ Rank, with Morgan at NP1 and a level 100 MLB Kaleidoscope. One Koyanskaya of Light is the friend support.
+
+![The node's three waves and the team](docs/images/node-and-team.png)
+
+The solver's answer. The percentages are the damage margin on each wave: 100% is exactly enough to clear it at the lowest damage roll.
+
+![The 3-turn solution, turn by turn](docs/images/solution.png)
+
+To try it, open the Solver tab and choose "Load an example".
+
+## What it does not do
+
+- A 3T uses NPs only: no face cards, no critical hits. When there is no 3T, "Try in 4 turns" also counts face cards; those results are likely, not certain, because the damage your team takes is not calculated.
+- Some servants, skills and CEs are only partly modelled, or not at all. The app marks them.
+- Some nodes are rejected: break bars, for example.
+- It can miss a 3T that exists. "Any" searches also stop at a time limit.
+
+The [About page](https://fgo.rontaro.com/about) explains the rules of the calculation.
+
+## How it's tested
+
+- **Automated tests** (`npm test`) cover the battle rules, the solver and the app. Some replay whole fights and compare the numbers with Chaldea's Laplace simulator.
+- **Teams shared by players.** We replayed 2,000 teams from [Chaldea](https://chaldea.center) that clear their node in three turns in Laplace. Results on 4 December 2026:
+
+| Check | Result |
+|---|---|
+| Our engine also clears the node | 1,082 of 1,983 teams it could load (55%) |
+| Same, leaving out teams that fail and use something we know is not modelled | 1,082 of 1,378 (79%) |
+| Starting from those 1,082 teams, the solver finds a 3T by itself in 10 seconds | 851 (79%) |
+
+So the solver misses some clears that exist. This comparison does not measure the opposite mistake, a 3T shown here that fails in game: if you find one, please report it. The [full report](test/laplace/report.md) lists the causes.
+
+## Report a wrong result
+
+[Open an issue](https://github.com/Rontaro/fgo-solver/issues/new/choose) with the team link ("Share" in the Solver tab) and what happened in game.
+
+## Run it locally
+
+You need Node 24.
+
+```bash
+npm install
+npm run data   # downloads and compacts the game data from Atlas Academy
+npm run dev
+```
+
+`npm test` runs the tests, `npm run lint` the linter, `npm run build` the production build.
+
+| Folder | Content |
+|---|---|
+| `src/engine` | Battle rules: damage, NP gain, buffs, waves |
+| `src/solver` | Search for the 3T, "Any" slots, upgrade and CE hints |
+| `src/data`, `scripts` | Atlas Academy data, turned into the compact format the engine reads |
+| `src/solverui`, `src/roster`, `src/events` | Pages of the app |
+
+## Contributing
+
+Pull requests are welcome, from a fork. For anything large, open an issue first. If you change a battle rule, add a test with the numbers and say where they come from (the game, or Chaldea's Laplace simulator).
+
+## Credits
+
+- Game data and images: [Atlas Academy](https://atlasacademy.io). The data is under ODC-BY 1.0.
+- Battle mechanics were cross-checked against [Chaldea](https://chaldea.center)'s Laplace simulator. None of its code is included.
+
+This is a fan-made tool, not affiliated with or endorsed by Aniplex, Lasengle, DELiGHTWORKS or TYPE-MOON. Fate/Grand Order and its assets belong to their owners.
+
+The [MIT license](LICENSE) covers the source code only, not the game data, names or images.
