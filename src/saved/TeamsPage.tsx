@@ -5,6 +5,7 @@ import type { SolverLoad } from '../solverui/SolverPage';
 import { useT } from '../i18n';
 import { loadTeams, newId, saveTeams, type SavedTeam } from './store';
 import { download, parseTeams } from './io';
+import { shareTeam } from './share';
 
 /** Saved teams: load one into the solver, rename, delete, export / import as JSON. */
 export function TeamsPage({ onLoad }: { onLoad: (l: Omit<SolverLoad, 'n'>) => void }) {
@@ -73,6 +74,10 @@ export function TeamsPage({ onLoad }: { onLoad: (l: Omit<SolverLoad, 'n'>) => vo
                 {mc && <p className="text-xs text-night-300">{mc.name}</p>}
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={() => onLoad({ slots: x.slots, mcId: x.mcId })}>{t.loadTeam}</button>
+                  <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => {
+                    void shareTeam({ region, mcId: x.mcId, quest: null, slots: x.slots }, x.name)
+                      .then((copied) => setNote(copied ? t.linkCopied : ''), () => setNote(t.linkFailed));
+                  }}>{t.share}</button>
                   <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => rename(x)}>{t.renameBtn}</button>
                   <button type="button" className="rounded-lg border border-red-500/40 px-3 py-1.5 text-xs text-red-300 hover:border-red-400" onClick={() => remove(x)}>{t.delete}</button>
                 </div>

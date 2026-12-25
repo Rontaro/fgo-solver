@@ -18,6 +18,8 @@ import { TeamsPage } from './saved/TeamsPage';
 import { ResultsPage } from './saved/ResultsPage';
 import { AccountPage } from './sync/AccountPage';
 import { useSession } from './sync/api';
+import { IdbRosterStore } from './roster/store';
+import { forRoster, readTeam } from './saved/share';
 import { inviteFromUrl } from './sync/invite';
 import type { SolverLoad } from './solverui/SolverPage';
 
@@ -52,6 +54,21 @@ function Shell() {
   // A team / node to load into the solver (Teams and Results tabs).
   const [load, setLoad] = useState<SolverLoad | null>(null);
   const openInSolver = (l: Omit<SolverLoad, 'n'>) => { setLoad({ ...l, n: Date.now() }); setTab('solver'); };
+  // A shared team (#t=...): load it, then clean the address so a reload does not bring it back.
+  useEffect(() => {
+    const read = () => {
+      const shared = readTeam(window.location.hash);
+      if (!shared) return;
+      window.history.replaceState(null, '', PATHS.app);
+      setRegion(shared.region);
+      void new IdbRosterStore().load(shared.region).then((d) => {
+        openInSolver({ slots: forRoster(shared.slots, new Set(d.servants.map((s) => s.collectionNo))), mcId: shared.mcId, quest: shared.quest ?? undefined, shared: true });
+      });
+    };
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const t = useT();
   useEffect(() => { document.title = page === 'about' ? t.titles.about : page === 'privacy' ? t.titles.privacy : page === 'events' ? t.titles.events : page === 'settings' || page === 'login' ? `${page === 'login' ? t.nav.account : t.nav.settings} · FGO 3T Solver` : t.titles.default; }, [page, t]);
   const [lang, setLang] = useLang();

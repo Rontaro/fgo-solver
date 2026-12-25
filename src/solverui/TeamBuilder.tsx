@@ -34,6 +34,8 @@ interface Props {
   isAuto: boolean; defaultMaxS: number;
   /** Saves the current team (Teams tab); absent = no button. */
   onSaveTeam?: () => void;
+  /** Shares the current team as a link; absent = no button. */
+  onShareTeam?: () => void;
   /** CEs of the roster: picking one takes its level and MLB. */
   ownedCes?: readonly OwnedCE[];
   /** CEs tied to the chosen quest (eventCesFor). */
@@ -42,7 +44,7 @@ interface Props {
 
 type Picking = { slot: number; what: 'servant' | 'ce' | 'list' };
 
-export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, setMcId, maxS, setMaxS, isAuto, defaultMaxS, onSaveTeam, ownedCes = [], eventCes = [] }: Props) {
+export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, setMcId, maxS, setMaxS, isAuto, defaultMaxS, onSaveTeam, onShareTeam, ownedCes = [], eventCes = [] }: Props) {
   const tt = useT();
   const t = tt.team;
   const sup = getSettings().support;
@@ -178,8 +180,12 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
     <section className="panel space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="flex items-baseline gap-3"><span className="panel-num" aria-hidden="true">II</span><span className="panel-title">{t.heading}</span></h2>
-        {onSaveTeam && slots.some((s) => s.kind !== 'empty') && (
-          <button type="button" onClick={onSaveTeam} className="ml-auto rounded-md border border-gold-500/40 px-2.5 py-1 text-xs text-gold-300 hover:border-gold-400">{t.saveTeam}</button>
+        {slots.some((s) => s.kind !== 'empty') && (
+          <span className="ml-auto flex gap-2">
+            {[[onShareTeam, tt.saved.share], [onSaveTeam, t.saveTeam]].map(([f, label]) => typeof f === 'function' && (
+              <button key={String(label)} type="button" onClick={f} className="rounded-md border border-gold-500/40 px-2.5 py-1 text-xs text-gold-300 hover:border-gold-400">{String(label)}</button>
+            ))}
+          </span>
         )}
       </div>
       {presets.length > 0 && (

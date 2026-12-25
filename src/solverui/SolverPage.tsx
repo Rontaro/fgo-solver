@@ -9,10 +9,12 @@ import { compareSolutions, type NearMiss, type Partial, type Solution, type Solv
 import { equippedMember, type CeFill, type Slot } from '../solver/autocomplete';
 import type { InMsg, OutMsg, Progress } from '../solver/worker-handler';
 import type { UpgradeHints } from '../solver/upgrades';
+import type { CeHint } from '../solver/ces';
 import { defaultMc, describeTurns, formatTurns, ownedToMember, slotEnemyNames, supportMember, SUPPORT_POOL_CAP, type CeChoice } from './members';
 import { QuestPicker, type PickedQuest, type QuestPreset } from './QuestPicker';
-import { eventCeFill, eventCesFor } from './eventCes';
+import { cePoolFor, eventCeFill, eventCesFor } from './eventCes';
 import { BonusChips, dropTotal, teamBonus } from './eventBonus';
+import { shareTeam } from '../saved/share';
 import { addResult, addTeam, type SavedQuest } from '../saved/store';
 import { dataVersionOf, toSavedMember } from '../saved/verify';
 import { emptySlot, TeamBuilder, type SlotState } from './TeamBuilder';
@@ -34,7 +36,8 @@ interface Found { solution: Solution; team?: string[] }
 interface Run { kind: 'team' | 'autocomplete'; front: string[]; back: string[]; mc: CompactMC; quest: string; q: SavedQuest; slotNames: (string | undefined)[][] }
 
 /** A team and / or node to load into the solver (from the Teams / Results tabs); n changes on every request. */
-export interface SolverLoad { n: number; slots?: SlotState[]; mcId?: number | null; quest?: { id: number; phase: number } }
+export interface SolverLoad { n: number; slots?: SlotState[]; mcId?: number | null; quest?: { id: number; phase: number };
+  /** It comes from someone else's link. */ shared?: true }
 
 export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const { region, data } = useRegionData();
@@ -52,6 +55,8 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const [stats, setStats] = useState<Progress | SolveStats | null>(null);
   const [best, setBest] = useState<Partial | null | undefined>(undefined);
   const [closest, setClosest] = useState<NearMiss | null>(null);
+  const [ceHints, setCeHints] = useState<CeHint[]>([]);
+  const [hinting, setHinting] = useState(false);
   const [upgrades, setUpgrades] = useState<UpgradeHints | null>(null);
   const [exhausted, setExhausted] = useState<boolean | null>(null);
   const [stoppedByUser, setStoppedByUser] = useState(false);
@@ -83,6 +88,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     if (load.slots) setSlots(load.slots.map((s) => ({ ...s })));
     if (load.mcId !== undefined && load.mcId !== null) setMcId(load.mcId);
     if (load.quest) setPreset({ ...load.quest, n: load.n });
+    setNote(load.shared ? tt.saved.sharedOpened : '');
   }, [load?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -148,6 +154,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     const common = { mc, mcLv: MC_LV, constants: data.constants, rawQuest: quest.raw, maxMs: maxS * 1000 };
     let msg: InMsg;
     let ceFill: CeFill | undefined;
+    const rosterCes = slots.flatMap((s) => ((s.kind === 'roster' || s.kind === 'list') && s.ceNo !== null ? [s.ceNo] : []));
     if (isAuto) {
       const ok = (cn: number) => data.servants.get(cn)?.unsupported.length === 0;
       const roster = owned.filter((o) => ok(o.collectionNo)).map((o) => add(ownedToMember(o, data.servants.get(o.collectionNo)!, `r${o.collectionNo}`)));
@@ -164,7 +171,6 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
         : s.kind === 'free' ? [{ free: true }] : s.kind === 'supportAuto' ? [{ support: true }]
         : s.kind === 'list' ? [{ pool: listMembers(s, i) }] : []));
       // Event node: auto-picked members wear the event CEs (owned copies; the support the best one MLB).
-      const rosterCes = slots.flatMap((s) => ((s.kind === 'roster' || s.kind === 'list') && s.ceNo !== null ? [s.ceNo] : []));
       ceFill = eventCes.length ? eventCeFill(eventCes, ownedCes, rosterCes, quest.eventId) : undefined;
       // Same data, quest, MC and support stats: reuse the complete solves of earlier runs.
       const scope = JSON.stringify([dataVersionOf(data), quest.id, quest.phase, quest.eventId, mc.id, MC_LV, getSettings().support]);
@@ -173,7 +179,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
         cache: [...solveCache.current.entries],
         maxPerTeam: Math.max(1000, Math.min(5000, common.maxMs / 10)) } };
     } else {
-      msg = { type: 'solve', id, payload: { ...common, kind: 'team', team, ownKeys: team.filter((m) => m.key.startsWith('r')).map((m) => m.key) } };
+      msg = { type: 'solve', id, payload: { ...common, kind: 'team', team, eventId: quest.eventId, cePool: cePoolFor(data.ces, eventCes, ownedCes, rosterCes), ownKeys: team.filter((m) => m.key.startsWith('r')).map((m) => m.key) } };
     }
     members.current = map;
     ceFillRef.current = ceFill;
@@ -181,13 +187,15 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     setRun({ kind: isAuto ? 'autocomplete' : 'team', front: k.slice(0, 3), back: k.slice(3), mc, quest: quest.label,
       q: { id: quest.id, phase: quest.phase, label: quest.label, eventId: quest.eventId }, slotNames: slotEnemyNames(quest.raw) });
     setSavedKeys(new Set());
-    setFound([]); setStats(null); setBest(undefined); setClosest(null); setUpgrades(null); setExhausted(null); setStoppedByUser(false); setError(null); setRunning(true);
+    setFound([]); setStats(null); setBest(undefined); setClosest(null); setCeHints([]); setHinting(false); setUpgrades(null); setExhausted(null); setStoppedByUser(false); setError(null); setRunning(true);
 
     w.onmessage = (e: MessageEvent<OutMsg>) => {
       const m = e.data;
       if (m.id !== jobId.current) return;
       if (m.type === 'solution') setFound((f) => [...f, { solution: m.solution, team: m.team }]);
       else if (m.type === 'progress') setStats(m.stats);
+      else if (m.type === 'hints') setHinting(true);
+      else if (m.type === 'ce') setCeHints((h) => [...h, m.hint]);
       else if (m.type === 'done') {
         if ('best' in m.result) { setBest(m.result.best); setClosest(m.result.closest ?? null); setUpgrades(m.result.upgrades ?? null); setStats(m.result.stats); }
         else setStats((s) => ({ triedTeams: (m.result as { triedTeams: number }).triedTeams, solutions: s && 'solutions' in s ? s.solutions : 0, ms: s?.ms ?? 0 }));
@@ -203,6 +211,13 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     w.onerror = (e) => { setError({ message: e.message || t.workerError }); setRunning(false); };
     w.postMessage(msg);
   };
+
+  /** Puts a suggested CE on its servant, when the slot still holds it. */
+  const wearCe = (h: CeHint) => {
+    setSlots(slots.map((s, i) => (locked[i]?.key === h.key ? { ...s, ceNo: h.ceNo, ceLv: h.lv, ceMlb: h.mlb } : s)));
+  };
+  const ceFrom = (h: CeHint) => (h.from === 'own' ? t.ceOwn : h.key.startsWith('s') ? t.ceFriend
+    : ownedCes.some((o) => o.collectionNo === h.ceNo) ? t.ceUpgrade : t.ceMissing);
 
   const fgaTeam = (keys: string[]) => keys.flatMap((k) => { const m = memberAt(k); return m ? [m] : []; });
   const downloadFga = (f: Found, keys: string[], n: number) => {
@@ -227,6 +242,10 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     const name = window.prompt(tt.saved.teamNamePrompt, quest?.label ?? '');
     if (name === null) return;
     void addTeam(region, { name: name.trim() || tt.saved.untitled, slots: slots.map((s) => ({ ...s })), mcId }).then(() => setNote(tt.saved.teamSaved));
+  };
+  const share = () => {
+    void shareTeam({ region, mcId, quest: quest && { id: quest.id, phase: quest.phase }, slots }, quest?.label ?? tt.saved.untitled)
+      .then((copied) => setNote(copied ? tt.saved.linkCopied : ''), () => setNote(tt.saved.linkFailed));
   };
   /** Saves a found solution or the closest line (Results tab). */
   const saveResult = (id: string, keys: string[], front: string[], back: string[], x: { kind: 'solution'; s: Solution } | { kind: 'closest'; c: NearMiss }) => {
@@ -263,7 +282,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     <div className="space-y-4">
       <QuestPicker region={region} wars={data.quests} onChange={setQuest} preset={preset} />
       <TeamBuilder slots={slots} setSlots={setSlots} servants={data.servants} ces={data.ces} mcs={data.mcs} owned={owned}
-        mcId={mcId} setMcId={setMcId} maxS={maxS} setMaxS={setMaxS} isAuto={isAuto} defaultMaxS={defaultMaxS(isAuto)} onSaveTeam={saveTeam} ownedCes={ownedCes} eventCes={eventCes} />
+        mcId={mcId} setMcId={setMcId} maxS={maxS} setMaxS={setMaxS} isAuto={isAuto} defaultMaxS={defaultMaxS(isAuto)} onSaveTeam={saveTeam} onShareTeam={share} ownedCes={ownedCes} eventCes={eventCes} />
       {note && <p role="status" className="text-sm text-gold-300">{note}</p>}
       <section className={`panel space-y-4 ${sorted.length > 0 ? 'border-gold-500 shadow-[0_0_40px_rgba(217,184,108,0.12)]' : ''}`}>
         <h2 className="flex items-baseline gap-3"><span className="panel-num" aria-hidden="true">III</span><span className="panel-title">{t.heading}</span></h2>
@@ -271,7 +290,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
           <button onClick={start} disabled={running || !!problem} className="btn-primary min-h-11 px-8 font-display text-base font-bold tracking-widest">{t.start}</button>
           <button onClick={stop} disabled={!running} className="btn-ghost min-h-11 disabled:opacity-40">{t.stop}</button>
           {problem && <span className="text-sm text-night-400">{problem}</span>}
-          {running && <span className="text-sm text-gold-400">{t.running}</span>}
+          {running && <span className="text-sm text-gold-400">{hinting ? t.runningHints : t.running}</span>}
         </div>
         {stats && (
           <p className="text-xs text-night-400">
@@ -300,7 +319,30 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
               : t.npNotCharged(best.wave)) : ''}
           </p>
         )}
-        {!running && run && found.length === 0 && !error && unusedEventCes.length > 0 && (
+        {run && ceHints.length > 0 && (
+          <div className="space-y-3 rounded-lg border border-gold-500/60 bg-night-950/60 p-4 text-sm">
+            <p className="font-semibold text-gold-200">{t.cesTitle}</p>
+            <ul className="space-y-3">
+              {ceHints.map((h) => {
+                const ce = data.ces.find((c) => c.collectionNo === h.ceNo), at = locked.find((m) => m?.key === h.key);
+                const on = at?.ce?.collectionNo === h.ceNo && at.ceMlb === h.mlb;
+                return ce && (
+                  <li key={`${h.key}-${h.ceNo}`} className="flex items-center gap-2">
+                    <FaceIcon face={unit(h.key)?.svt.face} name={name(h.key)} size={36} />
+                    <FaceIcon face={ce.face} name={ce.name} size={36} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block">{ce.name}{h.mlb ? ' MLB' : ''} <span className="text-night-400">{t.ceOn(name(h.key))}</span></span>
+                      <span className={`block text-xs ${h.from === 'own' ? 'text-emerald-300' : 'text-night-400'}`}>{ceFrom(h)}</span>
+                    </span>
+                    {at && <button type="button" disabled={running || on} onClick={() => wearCe(h)} className="btn-ghost shrink-0 px-3 py-1.5 text-xs disabled:opacity-40">{on ? t.ceWorn : t.ceWear}</button>}
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="text-xs text-night-400">{t.cesNote}</p>
+          </div>
+        )}
+        {!running && run && found.length === 0 && !error && ceHints.length === 0 && unusedEventCes.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-gold-500/30 bg-night-950/60 p-3 text-sm">
             <span className="text-gold-300">{t.eventCeHint}</span>
             {unusedEventCes.slice(0, 8).map((c) => <FaceIcon key={c.collectionNo} face={c.face} name={c.name} size={32} />)}

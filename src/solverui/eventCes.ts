@@ -1,7 +1,9 @@
 import type { CompactCE, Effect } from '../data/types';
 import { fieldTraitsOf, type RawQuest } from '../engine/quest';
 import type { OwnedCE } from '../roster/types';
-import type { CeFill } from '../solver/autocomplete';
+import type { CeFill, CeFillChoice } from '../solver/autocomplete';
+import type { CePool } from '../solver/ces';
+import { commonCes } from './picker';
 
 /** An effect conditioned on this quest (its event, or a field trait it has). */
 const tiedTo = (e: Effect, eventId: number, fieldTraits: readonly number[]) =>
@@ -33,15 +35,29 @@ export function ceDropBonus(ce: CompactCE, mlb: boolean, eventId: number): numbe
  * (the tie order).
  */
 export function eventCeFill(eventCes: readonly CompactCE[], owned: readonly OwnedCE[], usedByRoster: readonly number[], eventId: number): CeFill {
-  const used = [...usedByRoster];
   const order = (c: CompactCE) => eventCes.indexOf(c);
-  const roster = owned.flatMap((o) => {
-    const ce = eventCes.find((c) => c.collectionNo === o.collectionNo);
+  const roster = freeCopies(eventCes, owned, usedByRoster).sort((a, b) => ceDropBonus(b.ce, b.mlb, eventId) - ceDropBonus(a.ce, a.mlb, eventId) || order(a.ce) - order(b.ce));
+  const best = [...eventCes].sort((a, b) => ceDropBonus(b, true, eventId) - ceDropBonus(a, true, eventId) || order(a) - order(b))[0];
+  return { roster, support: best ? { ce: best, lv: best.atkGrowth.length, mlb: true } : null };
+}
+
+/** The user's copies of these CEs, minus the ones the team's own slots already wear (usedByRoster: their CE numbers). */
+function freeCopies(ces: readonly CompactCE[], owned: readonly OwnedCE[], usedByRoster: readonly number[]): CeFillChoice[] {
+  const used = [...usedByRoster];
+  const by = new Map(ces.map((c) => [c.collectionNo, c]));
+  return owned.flatMap((o) => {
+    const ce = by.get(o.collectionNo);
     if (!ce) return [];
     const u = used.indexOf(o.collectionNo);
     if (u >= 0) { used.splice(u, 1); return []; }
     return [{ ce, lv: o.lv, mlb: o.mlb }];
-  }).sort((a, b) => ceDropBonus(b.ce, b.mlb, eventId) - ceDropBonus(a.ce, a.mlb, eventId) || order(a.ce) - order(b.ce));
-  const best = [...eventCes].sort((a, b) => ceDropBonus(b, true, eventId) - ceDropBonus(a, true, eventId) || order(a) - order(b))[0];
-  return { roster, support: best ? { ce: best, lv: best.atkGrowth.length, mlb: true } : null };
+  });
+}
+
+/** The CEs to try on a team without a 3T: the user's free copies, then the usual 3T ones and the node's event CEs, MLB. */
+export function cePoolFor(ces: readonly CompactCE[], eventCes: readonly CompactCE[], owned: readonly OwnedCE[], usedByRoster: readonly number[]): CePool {
+  return {
+    own: freeCopies(ces, owned, usedByRoster),
+    any: [...new Set([...commonCes(ces), ...eventCes])].map((ce) => ({ ce, mlb: true, lv: ce.atkGrowth.length })),
+  };
 }

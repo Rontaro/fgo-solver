@@ -2,6 +2,7 @@ import type { CompactMC, Constants } from '../data/types';
 import type { Quest, TeamMember } from '../engine/state';
 import { questFromAtlas, UnsupportedQuestError, type RawQuest } from '../engine/quest';
 import { findClosest, solve, type Solution, type SolveResult, type SolveStats } from './solve';
+import { findCes, type CeHint, type CePool } from './ces';
 import { findUpgrades } from './upgrades';
 import { autocomplete, type AutocompleteDeps, type AutocompleteResult, type CeFill, type Slot } from './autocomplete';
 
@@ -21,7 +22,9 @@ interface Common { mc: CompactMC; mcLv: number; constants: Constants }
 
 export type SolvePayload = Common & QuestInput & { kind: 'team'; team: TeamMember[]; maxMs: number; maxSolutions?: number;
   /** Keys of the user's own servants: upgrade hints may raise their stats (others only their CE). */
-  ownKeys?: string[] };
+  ownKeys?: string[];
+  /** CEs to try on the team when it has no 3T (none: no CE hints), and the event of the quest. */
+  cePool?: CePool; eventId?: number };
 export type AutocompletePayload = Common & QuestInput & {
   kind: 'autocomplete'; slots: Slot[]; roster: TeamMember[]; supportPool: TeamMember[];
   maxMs: number; maxPerTeam: number; maxCandidates?: number; ceFill?: CeFill;
@@ -36,6 +39,10 @@ export type InMsg =
 export interface Progress { triedTeams: number; solutions: number; ms: number }
 export type OutMsg =
   | { type: 'solution'; id: number; solution: Solution; team?: string[] }
+  /** No 3T with the team as it is, but this CE gives one (sent as soon as it is found). */
+  | { type: 'ce'; id: number; hint: CeHint }
+  /** The team's own search is over without a 3T: from here on it is about hints. */
+  | { type: 'hints'; id: number }
   | { type: 'progress'; id: number; stats: Progress | SolveStats }
   /** cache: the complete solves this run added (autocomplete only). */
   | { type: 'done'; id: number; result: SolveResult | AutocompleteResult; cache?: [string, Solution[]][] }
@@ -43,6 +50,7 @@ export type OutMsg =
 
 export const PROGRESS_EVERY_MS = 250;
 const UPGRADE_MAX_MS = 30_000;
+const CE_MAX_MS = 20_000;
 const jobs = new Map<number, { cancelled: boolean }>();
 
 export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps: AutocompleteDeps = {}): Promise<void> {
@@ -63,11 +71,18 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
       });
       // No 3T: a second search for the closest line, with the same time limit.
       if (!result.solutions.length && !cancel.cancelled && !deps.solve) {
+        post({ type: 'hints', id });
+        const own = new Set(p.ownKeys ?? []);
+        // The cheapest fix first: another CE.
+        const ces = p.cePool ? findCes(p.team, own, p.cePool, result.best, p.mc, p.mcLv, quest, p.constants,
+          { maxMs: CE_MAX_MS, eventId: p.eventId, cancel, onHint: (hint) => post({ type: 'ce', id, hint }) }) : [];
         result.closest = findClosest(p.team, p.mc, p.mcLv, quest, p.constants, { maxMs: p.maxMs, cancel, maxLines: 5 });
         // Then which single upgrade would give a 3T (bounded by the same time, at most 30 s).
         if (!cancel.cancelled) {
-          result.upgrades = findUpgrades(p.team, new Set(p.ownKeys ?? []), p.mc, p.mcLv, quest, p.constants,
+          result.upgrades = findUpgrades(p.team, own, p.mc, p.mcLv, quest, p.constants,
             { maxMs: Math.min(p.maxMs, UPGRADE_MAX_MS), cancel });
+          // Upgrades never swap a CE: nothing is hopeless when a swap works.
+          if (ces.length) result.upgrades.hopeless = false;
         }
       }
       post({ type: 'done', id, result });
