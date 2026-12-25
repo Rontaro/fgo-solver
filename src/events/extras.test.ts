@@ -36,7 +36,7 @@ describe('follow', () => {
   const data = { items: [item(10), item(11, { rotation: true }), item(12, { servants: [svt(2)] }),
     item(20, { kind: 'gssr', servants: [], pools: [{ id: 20, name: 'a', svtIds: [], servants: [svt(1)] }, { id: 21, name: 'b', svtIds: [], servants: [svt(3)] }] })] } as unknown as Forecast;
   const pin: Pin = { ids: [10], kind: 'banner', name: 'p', at: 5, margin: 3, svtIds: [1] };
-  const f: Follow = { servants: [{ id: 1, name: 'S1' }], pins: [pin], telegram: true, linked: true, updatedAt: '2027-01-01' };
+  const f: Follow = { servants: [{ id: 1, name: 'S1' }], pins: [pin], telegram: true, linked: 'me', updatedAt: '2027-01-01' };
 
   it('sends the estimates of the followed servants, not the rotations', () => {
     const doc = watchDoc(f, data, (x) => x.name);
@@ -49,10 +49,11 @@ describe('follow', () => {
   });
   it('joins the lists once, then the last change wins', () => {
     const server: WatchDoc = { enabled: true, servants: [{ id: 2, name: 'S2' }], pins: [], expected: [], updatedAt: '2027-02-01' };
-    expect(joinServer({ ...f, linked: false }, server).servants.map((s) => s.id)).toEqual([1, 2]);
-    expect(joinServer(f, server).servants.map((s) => s.id)).toEqual([2]);
-    expect(joinServer({ ...f, updatedAt: '2027-03-01' }, server).servants.map((s) => s.id)).toEqual([1]);
-    expect(joinServer({ ...f, updatedAt: '', servants: [], pins: [], linked: false }, server).servants.map((s) => s.id)).toEqual([2]);
+    expect(joinServer({ ...f, linked: '' }, server, 'me').servants.map((s) => s.id)).toEqual([1, 2]);
+    expect(joinServer(f, server, 'me').servants.map((s) => s.id)).toEqual([2]);
+    expect(joinServer(f, server, 'someone else').servants.map((s) => s.id)).toEqual([1, 2]);
+    expect(joinServer({ ...f, updatedAt: '2027-03-01' }, server, 'me').servants.map((s) => s.id)).toEqual([1]);
+    expect(joinServer({ ...f, updatedAt: '', servants: [], pins: [], linked: '' }, server, 'me').servants.map((s) => s.id)).toEqual([2]);
   });
 });
 

@@ -7,12 +7,12 @@ import { loadResults, loadTeams, saveResults, saveTeams } from '../saved/store';
 import { download as saveFile, parseResults, parseTeams } from '../saved/io';
 import { useT } from '../i18n';
 import {
-  changePassword, clearSession, deleteAccount, exportAccount, fetchAll, getSession, login, logoutAll, putDoc, recover, register,
-  SyncAuthError, SyncRefusal, type ServerDocs, type SyncSession,
+  changePassword, clearSession, deleteAccount, exportAccount, fetchAll, login, logoutAll, putDoc, recover, register,
+  SyncAuthError, SyncRefusal, useSession, type ServerDocs, type SyncSession,
 } from './api';
 import { dropInvite, inviteFromUrl } from './invite';
 
-const inp = 'w-full rounded border border-gold-500/30 bg-night-950 px-2 py-1 text-sm text-night-50 focus:border-gold-400 focus:outline-none sm:w-64';
+const inp = 'w-full rounded-lg border border-gold-500/30 bg-night-950 px-3 py-2 text-sm text-night-50 focus:border-gold-400 focus:outline-none';
 const link = 'text-sm text-gold-300 underline';
 const store = new IdbRosterStore();
 const MIN_PASSWORD = 10;
@@ -21,11 +21,24 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   return <label className="flex flex-col gap-1 text-xs text-night-300">{label}{children}{hint && <span className="text-night-400">{hint}</span>}</label>;
 }
 
+/** Named and next to the user name, or password managers do not offer to save it; readable on request, to copy it by hand. */
+function Password({ value, onChange, isNew, name }: { value: string; onChange: (v: string) => void; isNew?: boolean; name: string }) {
+  const t = useT().sync;
+  const [shown, setShown] = useState(false);
+  return (
+    <span className="flex items-center gap-2">
+      <input className={inp} type={shown ? 'text' : 'password'} name={name} value={value} onChange={(e) => onChange(e.target.value)}
+        autoComplete={isNew ? 'new-password' : 'current-password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      <button type="button" className="shrink-0 px-1 py-1 text-xs text-gold-300 underline" aria-pressed={shown} onClick={() => setShown((v) => !v)}>{shown ? t.hidePassword : t.showPassword}</button>
+    </span>
+  );
+}
+
 type Run = (f: () => Promise<void>) => Promise<void>;
-type Entered = { session: SyncSession; recoveryCode: string };
+type Entered = { recoveryCode: string };
 
 /** Logged out: log in, sign up with an invite, or come back with the recovery code. */
-function Enter({ run, busy, onSession, onCode }: { run: Run; busy: boolean; onSession: (s: SyncSession) => void; onCode: (e: Entered) => void }) {
+function Enter({ run, busy, status, onCode }: { run: Run; busy: boolean; status: ReactNode; onCode: (e: Entered) => void }) {
   const t = useT().sync;
   const [mode, setMode] = useState<'login' | 'register' | 'recover'>(() => (inviteFromUrl() ? 'register' : 'login'));
   const [user, setUser] = useState(''), [pass, setPass] = useState('');
@@ -37,21 +50,22 @@ function Enter({ run, busy, onSession, onCode }: { run: Run; busy: boolean; onSe
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      if (mode === 'login') onSession(await login(user.trim(), pass));
+      if (mode === 'login') await login(user.trim(), pass);
       else if (mode === 'recover') onCode(await recover(user.trim(), code, pass));
       else { const r = await register(user.trim(), pass, invite, TERMS_VERSION); dropInvite(); onCode(r); }
     });
   };
   return (
-    <form className="space-y-3" onSubmit={submit}>
-      <p className="text-sm text-night-300">{t.intro}</p>
-      {mode === 'register' && <Field label={t.invite} hint={t.inviteHint}><input className={inp} value={invite} onChange={(e) => setInvite(e.target.value)} autoComplete="off" autoCapitalize="characters" /></Field>}
+    <form className="panel space-y-5 !p-6 shadow-2xl shadow-black/40 sm:!p-8" onSubmit={submit}>
+      <h1 className="text-center font-display text-3xl font-bold tracking-wide text-gold-400">{t.titles[mode]}</h1>
+      <p className="text-center text-sm text-night-300">{t.intro}</p>
+      {mode === 'register' && <Field label={t.invite} hint={t.inviteHint}><input className={inp} name="invite" value={invite} onChange={(e) => setInvite(e.target.value)} autoComplete="off" autoCapitalize="characters" /></Field>}
+      {mode === 'recover' && <Field label={t.recoveryCode}><input className={inp} value={code} onChange={(e) => setCode(e.target.value)} name="recovery-code" autoComplete="off" autoCapitalize="characters" /></Field>}
       <Field label={t.username} hint={mode === 'register' ? t.usernameHint : undefined}>
-        <input className={inp} value={user} onChange={(e) => setUser(e.target.value)} autoComplete="username" autoCapitalize="none" autoCorrect="off" maxLength={mode === 'register' ? 24 : undefined} />
+        <input className={inp} name="username" value={user} onChange={(e) => setUser(e.target.value)} autoComplete="username" autoCapitalize="none" autoCorrect="off" maxLength={mode === 'register' ? 24 : undefined} />
       </Field>
-      {mode === 'recover' && <Field label={t.recoveryCode}><input className={inp} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" autoCapitalize="characters" /></Field>}
       <Field label={mode === 'recover' ? t.newPassword : t.password} hint={isNew ? t.passwordHint : undefined}>
-        <input className={inp} type="password" value={pass} onChange={(e) => setPass(e.target.value)} autoComplete={isNew ? 'new-password' : 'current-password'} />
+        <Password name="password" value={pass} onChange={setPass} isNew={isNew} />
       </Field>
       {mode === 'register' && (
         <label className="flex items-start gap-2 text-sm text-night-200">
@@ -59,8 +73,9 @@ function Enter({ run, busy, onSession, onCode }: { run: Run; busy: boolean; onSe
           <span>{t.agree} <a href={PATHS.privacy} target="_blank" rel="noreferrer" className={link}>{t.agreeLink}</a></span>
         </label>
       )}
-      <button type="submit" disabled={busy || !ready} className="btn-primary px-3 py-1.5 text-sm">{mode === 'login' ? t.login : mode === 'register' ? t.register : t.recover}</button>
-      <p className="flex flex-wrap gap-x-4 gap-y-2">
+      <button type="submit" disabled={busy || !ready} className="btn-primary w-full">{mode === 'login' ? t.login : mode === 'register' ? t.register : t.recover}</button>
+      {status}
+      <p className="flex flex-wrap justify-center gap-x-5 gap-y-3 border-t border-gold-500/20 pt-4">
         {mode !== 'login' && <button type="button" className={link} onClick={() => setMode('login')}>{t.haveAccount}</button>}
         {mode !== 'register' && <button type="button" className={link} onClick={() => setMode('register')}>{t.haveInvite}</button>}
         {mode !== 'recover' && <button type="button" className={link} onClick={() => setMode('recover')}>{t.forgot}</button>}
@@ -74,8 +89,8 @@ function RecoveryCode({ code, onDone }: { code: string; onDone: () => void }) {
   const t = useT().sync;
   const [saved, setSaved] = useState(false), [copied, setCopied] = useState(false);
   return (
-    <div className="space-y-3 rounded border border-amber-300/50 p-3 text-sm">
-      <p className="font-semibold text-amber-200">{t.codeTitle}</p>
+    <div className="panel space-y-4 !border-amber-300/50 !p-6 text-sm sm:!p-8">
+      <h1 className="font-display text-2xl font-bold tracking-wide text-amber-200">{t.codeTitle}</h1>
       <p className="text-night-200">{t.codeHelp}</p>
       <p className="select-all break-words font-mono text-base text-night-50">{code}</p>
       <button type="button" className="btn-ghost px-3 py-1.5 text-sm" onClick={() => void navigator.clipboard.writeText(code).then(() => setCopied(true), () => {})}>{copied ? t.copied : t.copy}</button>
@@ -86,16 +101,17 @@ function RecoveryCode({ code, onDone }: { code: string; onDone: () => void }) {
 }
 
 /** Password, sessions, a copy of everything, deletion: only for accounts (the author's user is managed elsewhere). */
-function Manage({ session, run, busy, onSession, onOut, say }: { session: SyncSession; run: Run; busy: boolean; onSession: (s: SyncSession) => void; onOut: (note: string) => void; say: (s: string) => void }) {
+function Manage({ session, run, busy, onOut, say }: { session: SyncSession; run: Run; busy: boolean; onOut: (note: string) => void; say: (s: string) => void }) {
   const t = useT().sync;
   const [old, setOld] = useState(''), [next, setNext] = useState(''), [del, setDel] = useState('');
   return (
-    <details className="rounded border border-gold-500/20 p-3">
-      <summary className="cursor-pointer text-night-200">{t.manage}</summary>
-      <div className="mt-3 space-y-5">
-        <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void run(async () => { onSession(await changePassword(session, old, next)); setOld(''); setNext(''); say(t.passwordChanged); }); }}>
+    <details className="panel">
+      <summary className="panel-title cursor-pointer">{t.manage}</summary>
+      <div className="mt-5 space-y-7">
+        <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void run(async () => { await changePassword(session, old, next); setOld(''); setNext(''); say(t.passwordChanged); }); }}>
+          <input type="text" name="username" autoComplete="username" value={session.username} readOnly hidden />
           <Field label={t.currentPassword}><input className={inp} type="password" autoComplete="current-password" value={old} onChange={(e) => setOld(e.target.value)} /></Field>
-          <Field label={t.newPassword} hint={t.passwordHint}><input className={inp} type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /></Field>
+          <Field label={t.newPassword} hint={t.passwordHint}><Password name="new-password" value={next} onChange={setNext} isNew /></Field>
           <button disabled={busy || !old || next.length < MIN_PASSWORD} className="btn-ghost px-3 py-1.5 text-sm">{t.changePassword}</button>
         </form>
         <div className="flex flex-wrap gap-3">
@@ -112,11 +128,11 @@ function Manage({ session, run, busy, onSession, onOut, say }: { session: SyncSe
   );
 }
 
-/** Settings section: enter, then upload or download roster, teams and results of the current region. */
-export function SyncPanel() {
+/** /login: enter, then upload or download roster, teams and results of the current region. */
+export function AccountPage() {
   const t = useT().sync;
   const { region } = useRegionData();
-  const [session, setSession] = useState<SyncSession | null>(getSession);
+  const session = useSession();
   const [fresh, setFresh] = useState<Entered | null>(null);
   const [server, setServer] = useState<ServerDocs | null>(null);
   const [busy, setBusy] = useState(false);
@@ -125,7 +141,7 @@ export function SyncPanel() {
   const run: Run = async (f) => {
     setBusy(true); setNote('');
     try { await f(); } catch (e) {
-      if (e instanceof SyncAuthError) { setSession(null); setNote(t.expired); }
+      if (e instanceof SyncAuthError) setNote(t.expired);
       else if (e instanceof SyncRefusal) setNote(t.refusals[e.code as keyof typeof t.refusals] ?? t.error(e.code));
       else setNote(t.error(e instanceof Error ? e.message : String(e)));
     } finally { setBusy(false); }
@@ -134,10 +150,11 @@ export function SyncPanel() {
   useEffect(() => { if (session) void refresh(session); }, [session?.username, session?.account, region]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const status = note && <p role="status" className="text-sm text-amber-200">{note}</p>;
-  if (fresh) return <RecoveryCode code={fresh.recoveryCode} onDone={() => { setSession(fresh.session); setFresh(null); }} />;
-  if (!session) return <div className="space-y-3"><Enter run={run} busy={busy} onSession={setSession} onCode={setFresh} />{status}</div>;
+  const small = 'mx-auto w-full max-w-md px-4 py-8 sm:py-14';
+  if (fresh) return <div className={small}><RecoveryCode code={fresh.recoveryCode} onDone={() => setFresh(null)} /></div>;
+  if (!session) return <div className={small}><Enter run={run} busy={busy} status={status} onCode={setFresh} /></div>;
 
-  const out = (why = '') => { clearSession(); setSession(null); setServer(null); setNote(why); };
+  const out = (why = '') => { clearSession(); setServer(null); setNote(why); };
   const upload = () => run(async () => {
     const [roster, teams, results] = await Promise.all([store.load(region), loadTeams(region), loadResults(region)]);
     await putDoc(session, region, 'roster', roster);
@@ -160,22 +177,26 @@ export function SyncPanel() {
   const when = (k: keyof ServerDocs) => (server?.[k] ? new Date(server[k]!.updatedAt).toLocaleString() : t.never);
 
   return (
-    <div className="space-y-3 text-sm">
-      <p className="text-night-200">{t.loggedAs(session.username)}{' '}
-        <button type="button" className="text-xs text-gold-300 underline" onClick={() => out()}>{t.logout}</button>
-      </p>
-      <ul className="text-xs text-night-300">
-        <li>{t.kindRoster}: {when('roster')}</li>
-        <li>{t.kindTeams}: {when('teams')}</li>
-        <li>{t.kindResults}: {when('results')}</li>
-      </ul>
-      <div className="flex flex-wrap gap-3">
-        <button type="button" disabled={busy} onClick={() => void upload()} className="btn-primary px-3 py-1.5 text-sm">{t.upload(region)}</button>
-        <button type="button" disabled={busy} onClick={() => void download()} className="btn-ghost px-3 py-1.5 text-sm">{t.download(region)}</button>
+    <div className="mx-auto w-full max-w-3xl space-y-4 px-4 py-8 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="min-w-0 break-words font-display text-3xl font-bold tracking-wide text-gold-400">{t.loggedAs(session.username)}</h1>
+        <button type="button" className="btn-ghost px-3 py-1.5 text-sm" onClick={() => out()}>{t.logout}</button>
       </div>
-      <p className="text-xs text-night-400">{t.help}</p>
-      {session.account && <Manage session={session} run={run} busy={busy} onSession={setSession} onOut={out} say={setNote} />}
       {status}
+      <section className="panel space-y-4">
+        <h2 className="panel-title">{t.copyHeading}</h2>
+        <dl className="grid gap-3 sm:grid-cols-3">
+          {([['roster', t.kindRoster], ['teams', t.kindTeams], ['results', t.kindResults]] as const).map(([k, label]) => (
+            <div key={k} className="rounded-lg border border-night-700 p-3"><dt className="text-xs text-night-400">{label}</dt><dd className="mt-1 text-night-100">{when(k)}</dd></div>
+          ))}
+        </dl>
+        <div className="flex flex-wrap gap-3">
+          <button type="button" disabled={busy} onClick={() => void upload()} className="btn-primary px-3 py-1.5 text-sm">{t.upload(region)}</button>
+          <button type="button" disabled={busy} onClick={() => void download()} className="btn-ghost px-3 py-1.5 text-sm">{t.download(region)}</button>
+        </div>
+        <p className="text-xs text-night-400">{t.help}</p>
+      </section>
+      {session.account && <Manage session={session} run={run} busy={busy} onOut={out} say={setNote} />}
     </div>
   );
 }

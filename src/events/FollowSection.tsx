@@ -3,9 +3,9 @@ import { Link } from '../app/Link';
 import { PATHS } from '../app/router';
 import { FaceIcon } from '../app/ServantIcon';
 import { useT } from '../i18n';
-import { fetchWatch, getAdminSession, putWatch, SyncAuthError, SYNC_ENABLED, testWatch } from '../sync/api';
+import { fetchWatch, putWatch, SyncAuthError, telegramLink, testWatch, unlinkTelegram, useSession, type SyncSession } from '../sync/api';
 import type { Forecast, Live } from './atlas';
-import { getFollow, joinServer, refreshPin, setFollow, setTelegram, toggleServant, togglePin, useFollow, watchDoc, type Pin } from './follow';
+import { getFollow, joinServer, ownerOf, refreshPin, setFollow, setTelegram, toggleServant, togglePin, useFollow, watchDoc, type Pin } from './follow';
 import { date, itemName, rateUpsOf, type Found, type Sheet } from './format';
 
 /** Follow / unfollow, as a star. */
@@ -25,43 +25,66 @@ export function ServantStar({ servant }: { servant: { id: number; name: string }
 const LIST = 'flex w-full min-w-0 items-center gap-3 rounded-lg border border-night-700 px-3 py-2 text-left hover:border-gold-400';
 
 /** Keeps the followed list on the server, which sends the Telegram alerts, whenever it or the estimates change. */
-function Telegram({ data }: { data: Forecast }) {
+function Server({ data }: { data: Forecast }) {
   const tt = useT(), t = tt.events;
   const follow = useFollow();
+  const session = useSession();
   const [note, setNote] = useState<string | null>(null);
-  const [session, setSession] = useState(getAdminSession);
-  const [joined, setJoined] = useState(false);
+  const [joined, setJoined] = useState<SyncSession | null>(null);
+  const [chat, setChat] = useState(false), [link, setLink] = useState('');
   const sent = useRef('');
+  const ready = !!session && joined === session;
 
   useEffect(() => {
     if (!session) return;
     let alive = true;
-    const fail = (e: unknown) => {
-      if (!alive) return;
-      if (e instanceof SyncAuthError) setSession(null); else setNote(t.telegramError(e instanceof Error ? e.message : String(e)));
-    };
-    if (!joined) {
-      fetchWatch(session).then(({ watch }) => {
+    const fail = (e: unknown) => { if (alive && !(e instanceof SyncAuthError)) setNote(t.telegramError(e instanceof Error ? e.message : String(e))); };
+    if (!ready) {
+      fetchWatch(session).then(({ watch, telegram }) => {
         if (!alive) return;
-        setFollow(joinServer(getFollow(), watch));
-        setJoined(true);
+        sent.current = '';
+        setFollow(joinServer(getFollow(), watch, ownerOf(session)));
+        setChat(telegram ?? true);
+        setJoined(session);
       }, fail);
     } else if (follow.updatedAt) {
       const doc = watchDoc(follow, data, (x) => itemName(tt, x)), body = JSON.stringify(doc);
       if (body !== sent.current) putWatch(session, doc).then(() => { sent.current = body; if (alive) setNote(null); }, fail);
     }
     return () => { alive = false; };
-  }, [session, joined, follow, data, tt, t]);
+  }, [session, ready, follow, data, tt, t]);
 
-  if (!session) return <p className="text-sm text-night-400">{t.telegramLogin} <Link to={PATHS.app} className="text-gold-300 underline">{tt.app.tabs.settings}</Link></p>;
-  const test = () => { setNote(t.telegramSending); testWatch(session).then(() => setNote(t.telegramSent), (e: unknown) => setNote(t.telegramError(e instanceof Error ? e.message : String(e)))); };
+  // back from Telegram: is the chat linked now?
+  useEffect(() => {
+    if (!session || !link || chat) return;
+    const check = () => {
+      if (document.visibilityState !== 'visible') return;
+      fetchWatch(session).then((r) => { if (r.telegram) { setChat(true); setLink(''); setNote(t.telegramLinked); setTelegram(true); } }, () => { /* tried again on the next return */ });
+    };
+    document.addEventListener('visibilitychange', check);
+    const timer = setInterval(check, 4000);
+    return () => { document.removeEventListener('visibilitychange', check); clearInterval(timer); };
+  }, [session, link, chat, t]);
+
+  if (!session) return <p className="text-sm text-night-400">{t.telegramLogin} <Link to={PATHS.login} className="text-gold-300 underline">{tt.sync.login}</Link></p>;
+  const run = (f: () => Promise<string | null>) => () => { setNote(t.telegramSending); f().then(setNote, (e: unknown) => setNote(t.telegramError(e instanceof Error ? e.message : String(e)))); };
+  const act = 'text-gold-300 underline';
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-      <label className="flex items-center gap-2 text-night-200">
-        <input type="checkbox" checked={follow.telegram} disabled={!joined} onChange={(e) => setTelegram(e.target.checked)} className="accent-gold-500" />{t.telegram}
-      </label>
-      {follow.telegram && joined && <button onClick={test} className="text-gold-300 underline">{t.telegramTest}</button>}
-      {note && <span role="status" className="text-night-400">{note}</span>}
+    <div className="space-y-2 text-sm">
+      <p className="text-night-400">{t.savedOn(session.username)}</p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {ready && chat && <>
+          <label className="flex items-center gap-2 text-night-200">
+            <input type="checkbox" checked={follow.telegram} onChange={(e) => setTelegram(e.target.checked)} className="accent-gold-500" />{t.telegram}
+          </label>
+          {follow.telegram && <button className={act} onClick={run(async () => { await testWatch(session); return t.telegramSent; })}>{t.telegramTest}</button>}
+          {session.account && <button className={act} onClick={run(async () => { await unlinkTelegram(session); setChat(false); setTelegram(false); return null; })}>{t.telegramUnlink}</button>}
+        </>}
+        {ready && !chat && (!session.account ? <span className="text-night-400">{t.telegramTracker}</span> : link
+          ? <a href={link} target="_blank" rel="noreferrer" className="btn-primary px-3 py-1.5 text-sm">{t.telegramOpen}</a>
+          : <button className="btn-ghost px-3 py-1.5 text-sm" onClick={run(async () => { setLink((await telegramLink(session)).url); return t.telegramStart; })}>{t.telegramLink}</button>)}
+        {note && <span role="status" className="text-night-400">{note}</span>}
+      </div>
     </div>
   );
 }
@@ -120,7 +143,7 @@ export function FollowSection({ live, data, now, onOpen }: { live: Live | null; 
           );
         })}
       </ul>
-      {SYNC_ENABLED && <Telegram data={data} />}
+      <Server data={data} />
     </section>
   );
 }

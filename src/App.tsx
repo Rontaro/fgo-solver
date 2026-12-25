@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from './app/Link';
 import { RegionDataProvider, useRegionData } from './app/RegionData';
 import { ReloadButton } from './app/ReloadButton';
-import { PATHS, usePage, type Page } from './app/router';
+import { navigate, PATHS, usePage, type Page } from './app/router';
 import type { Region } from './data/types';
 import { CatalogPage } from './catalog/CatalogPage';
 import { RosterPage } from './roster/RosterPage';
@@ -16,10 +16,12 @@ import { LandingPage } from './pages/LandingPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TeamsPage } from './saved/TeamsPage';
 import { ResultsPage } from './saved/ResultsPage';
+import { AccountPage } from './sync/AccountPage';
+import { useSession } from './sync/api';
 import { inviteFromUrl } from './sync/invite';
 import type { SolverLoad } from './solverui/SolverPage';
 
-type Tab = 'roster' | 'catalog' | 'solver' | 'teams' | 'results' | 'settings';
+type Tab = 'roster' | 'catalog' | 'solver' | 'teams' | 'results';
 const REGIONS: Region[] = ['NA', 'JP'];
 
 /** The site's mark (also the favicon's shape). */
@@ -33,22 +35,33 @@ function Crest() {
   );
 }
 
+const icon = { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const;
+const Gear = () => (
+  <svg {...icon}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.8 1.17V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 7.2 19.7l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.2 14H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.3 7.2l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10 3.2V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 2.8 1.17l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.8 10H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
+);
+const Person = () => <svg {...icon}><circle cx="12" cy="8" r="4" /><path d="M4.5 20.5c.9-4 3.9-6 7.5-6s6.6 2 7.5 6" /></svg>;
+
 function Shell() {
   const { region, setRegion, data, loading, error } = useRegionData();
   const page = usePage();
   // Kept here so the tab survives a trip to Home or About.
-  const [tab, setTab] = useState<Tab>(() => (inviteFromUrl() ? 'settings' : 'roster'));
+  const [tab, setTab] = useState<Tab>('roster');
+  const session = useSession();
+  // Invite links used to open the app: they go on to the page that takes them.
+  useEffect(() => { if (inviteFromUrl() && page !== 'login') navigate(PATHS.login + window.location.search); }, [page]);
   // A team / node to load into the solver (Teams and Results tabs).
   const [load, setLoad] = useState<SolverLoad | null>(null);
   const openInSolver = (l: Omit<SolverLoad, 'n'>) => { setLoad({ ...l, n: Date.now() }); setTab('solver'); };
   const t = useT();
-  useEffect(() => { document.title = page === 'about' ? t.titles.about : page === 'privacy' ? t.titles.privacy : page === 'events' ? t.titles.events : t.titles.default; }, [page, t]);
+  useEffect(() => { document.title = page === 'about' ? t.titles.about : page === 'privacy' ? t.titles.privacy : page === 'events' ? t.titles.events : page === 'settings' || page === 'login' ? `${page === 'login' ? t.nav.account : t.nav.settings} · FGO 3T Solver` : t.titles.default; }, [page, t]);
   const [lang, setLang] = useLang();
   const segCls = (on: boolean) => `px-3 py-1 text-sm ${on ? 'bg-gold-500 font-semibold text-night-950' : 'text-night-300 hover:text-gold-200'}`;
   const tabCls = (t: Tab) =>
-    `border-b-2 px-4 py-2.5 text-sm ${tab === t ? 'border-gold-500 font-semibold text-gold-200' : 'border-transparent text-night-300 hover:text-gold-200'}`;
+    `min-w-0 flex-1 border-b-2 px-1 py-2.5 text-sm sm:flex-none sm:px-4 ${tab === t ? 'border-gold-500 font-semibold text-gold-200' : 'border-transparent text-night-300 hover:text-gold-200'}`;
   const navCls = (p: Page) =>
     `border-b pb-0.5 text-sm tracking-wide ${page === p ? 'border-gold-500 text-gold-200' : 'border-transparent text-night-300 hover:text-gold-200'}`;
+  const iconCls = (p: Page) =>
+    `flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm ${page === p ? 'border-gold-500 text-gold-200' : 'border-gold-500/35 text-night-300 hover:text-gold-200'}`;
   const navItems: [Page, string][] = [['landing', t.nav.home], ['app', t.nav.app], ['events', t.nav.events], ['about', t.nav.about]];
 
   return (
@@ -67,7 +80,7 @@ function Shell() {
             </nav>
           </div>
           <div className="flex flex-wrap gap-2">
-            {(page === 'app' || page === 'events') && <div className="flex overflow-hidden rounded-md border border-gold-500/35" role="group" aria-label={t.app.region}>
+            {(page === 'app' || page === 'events' || page === 'settings' || page === 'login') && <div className="flex overflow-hidden rounded-md border border-gold-500/35" role="group" aria-label={t.app.region}>
               {REGIONS.map((r) => (
                 <button key={r} onClick={() => setRegion(r)} aria-pressed={region === r} className={segCls(region === r)}>
                   {r}
@@ -81,21 +94,26 @@ function Shell() {
                 </button>
               ))}
             </div>
+            <Link to={PATHS.settings} className={iconCls('settings')} aria-current={page === 'settings' ? 'page' : undefined} aria-label={t.nav.settings} title={t.nav.settings}><Gear /></Link>
+            <Link to={PATHS.login} className={iconCls('login')} aria-current={page === 'login' ? 'page' : undefined} aria-label={session ? `${t.nav.account}: ${session.username}` : t.sync.login} title={session ? session.username : t.sync.login}>
+              <Person /><span className="hidden max-w-32 truncate sm:inline">{session ? session.username : t.sync.login}</span>
+            </Link>
             <ReloadButton />
           </div>
         </div>
-        {page === 'app' && <nav className="mx-auto grid max-w-6xl grid-cols-3 px-4 sm:flex">
+        {page === 'app' && <nav className="mx-auto flex max-w-6xl px-2 sm:px-4">
           <button className={tabCls('roster')} onClick={() => setTab('roster')}>{t.app.tabs.roster}</button>
           <button className={tabCls('catalog')} onClick={() => setTab('catalog')}>{t.app.tabs.catalog}</button>
           <button className={tabCls('solver')} onClick={() => setTab('solver')}>{t.app.tabs.solver}</button>
           <button className={tabCls('teams')} onClick={() => setTab('teams')}>{t.app.tabs.teams}</button>
           <button className={tabCls('results')} onClick={() => setTab('results')}>{t.app.tabs.results}</button>
-          <button className={tabCls('settings')} onClick={() => setTab('settings')}>{t.app.tabs.settings}</button>
         </nav>}
       </header>
 
       {page === 'landing' && <main className="flex-1"><LandingPage /></main>}
       {page === 'events' && <main className="flex-1"><EventsPage key={region} region={region} onSolver={openInSolver} /></main>}
+      {page === 'settings' && <main className="flex-1"><SettingsPage /></main>}
+      {page === 'login' && <main className="flex-1"><AccountPage /></main>}
       {page === 'about' && <main className="flex-1"><AboutPage /></main>}
       {page === 'privacy' && <main className="flex-1"><PrivacyPage /></main>}
       {page === 'app' && <main className="mx-auto w-full max-w-6xl flex-1 space-y-4 px-4 py-6">
@@ -111,7 +129,7 @@ function Shell() {
         )}
         {loading && <p className="text-night-400">{t.app.loading(region)}</p>}
         {data && (tab === 'roster' ? <RosterPage /> : tab === 'catalog' ? <CatalogPage /> : tab === 'solver' ? <SolverPage load={load} />
-          : tab === 'teams' ? <TeamsPage onLoad={openInSolver} /> : tab === 'results' ? <ResultsPage onLoad={openInSolver} /> : <SettingsPage />)}
+          : tab === 'teams' ? <TeamsPage onLoad={openInSolver} /> : <ResultsPage onLoad={openInSolver} />)}
       </main>}
       <Footer />
     </div>

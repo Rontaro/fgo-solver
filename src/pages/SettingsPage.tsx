@@ -5,7 +5,6 @@ import { useRegionData } from '../app/RegionData';
 import { DEFAULT_SETTINGS, getSettings, saveSettings, type Settings } from '../app/settings';
 import { IdbRosterStore } from '../roster/store';
 import { useT } from '../i18n';
-import { SyncPanel } from '../sync/SyncPanel';
 
 const inp = 'w-24 rounded border border-gold-500/30 bg-night-950 px-2 py-1 text-sm text-night-50 focus:border-gold-400 focus:outline-none';
 
@@ -23,7 +22,6 @@ const Heading = ({ num, children }: { num: string; children: string }) => (
 
 export function SettingsPage() {
   const t = useT().settings;
-  const tSync = useT().sync;
   const { region, data } = useRegionData();
   const [s, setS] = useState<Settings>(getSettings);
   const [note, setNote] = useState('');
@@ -46,7 +44,8 @@ export function SettingsPage() {
   const built = data ? new Date(data.version.build ? Date.parse(data.version.build) : data.version.timestamp * 1000).toLocaleString() : '';
 
   return (
-    <div className="space-y-4">
+    <div className="mx-auto w-full max-w-3xl space-y-4 px-4 py-8">
+      <h1 className="font-display text-3xl font-bold tracking-wide text-gold-400">{useT().nav.settings}</h1>
       <section className="panel space-y-3">
         <Heading num="I">{t.searchHeading}</Heading>
         <label className="flex items-center gap-3 text-sm">
@@ -80,10 +79,6 @@ export function SettingsPage() {
             onClick={() => void clearRoster()}>{t.clearRoster(region)}</button>
         </div>
         <p className="text-xs text-night-400">{t.localNote}</p>
-      </section>
-      <section className="panel space-y-3">
-        <Heading num="IV">{tSync.heading}</Heading>
-        <SyncPanel />
       </section>
       {note && <p role="status" className="text-sm text-gold-300">{note}</p>}
     </div>

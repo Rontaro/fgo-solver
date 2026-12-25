@@ -6,17 +6,23 @@ export interface Pin { ids: number[]; kind: 'banner' | 'gssr'; name: string; at:
 export interface Follow {
   servants: { id: number; name: string }[]; pins: Pin[];
   /** Telegram alerts wanted (needs the personal sync session). */ telegram: boolean;
-  /** This browser's list was already joined with the server's. */ linked: boolean;
+  /** Whose list on the server this browser's was already joined with, '' = nobody's. */ linked: string;
   /** When the user last changed the list (ISO), '' = never. */ updatedAt: string;
 }
 /** The document the server keeps (rontaro-workers, lib/fgoWatch.js). */
 export interface WatchDoc { enabled: boolean; servants: Follow['servants']; pins: Pin[]; expected: Pin[]; updatedAt: string }
 
 const KEY = 'fgo-solver:follow';
-const EMPTY: Follow = { servants: [], pins: [], telegram: false, linked: false, updatedAt: '' };
+const AUTHOR = 'author';
+export const ownerOf = (s: { username: string; account?: true }) => (s.account ? `account:${s.username}` : AUTHOR);
+const EMPTY: Follow = { servants: [], pins: [], telegram: false, linked: '', updatedAt: '' };
 
 function read(): Follow {
-  try { return { ...EMPTY, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Follow>) }; } catch { return EMPTY; }
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Follow> & { linked?: unknown };
+    // it was true / false when only the author had a list on the server
+    return { ...EMPTY, ...saved, linked: typeof saved.linked === 'string' ? saved.linked : saved.linked ? AUTHOR : '' };
+  } catch { return EMPTY; }
 }
 let current: Follow | null = null;
 const listeners = new Set<() => void>();
@@ -71,16 +77,16 @@ export function watchDoc(f: Follow, data: Forecast, nameOf: (x: ExpectedItem) =>
   return { enabled: f.telegram, servants: f.servants, pins: f.pins.map((p) => refreshPin(p, null, data)), expected, updatedAt: f.updatedAt };
 }
 
-/** This browser's list with the server's: the first time both are kept, afterwards the one changed last wins. */
-export function joinServer(local: Follow, server: WatchDoc | null): Follow {
-  if (!server) return { ...local, linked: true };
-  if (!local.linked && local.updatedAt) {
+/** This browser's list with the server's: the first time with this owner both are kept, afterwards the one changed last wins. */
+export function joinServer(local: Follow, server: WatchDoc | null, owner: string): Follow {
+  if (!server) return { ...local, linked: owner };
+  if (local.linked !== owner && local.updatedAt) {
     return {
       servants: [...local.servants, ...server.servants.filter((s) => !local.servants.some((l) => l.id === s.id))],
       pins: [...local.pins, ...server.pins.filter((p) => !local.pins.some((l) => samePin(l, p)))],
-      telegram: local.telegram || server.enabled, linked: true, updatedAt: new Date().toISOString(),
+      telegram: local.telegram || server.enabled, linked: owner, updatedAt: new Date().toISOString(),
     };
   }
-  if (server.updatedAt <= local.updatedAt) return { ...local, linked: true };
-  return { servants: server.servants, pins: server.pins, telegram: server.enabled, linked: true, updatedAt: server.updatedAt };
+  if (server.updatedAt <= local.updatedAt) return { ...local, linked: owner };
+  return { servants: server.servants, pins: server.pins, telegram: server.enabled, linked: owner, updatedAt: server.updatedAt };
 }

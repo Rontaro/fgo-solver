@@ -1,9 +1,10 @@
 /**
  * Accounts on rontaro-workers (api.rontaro.com): roster, saved teams and saved results, one JSON document per region and
  * kind. Two kinds of login: the invited people's accounts (/api/fgo/account, a 30-day session) and the author's own
- * admin user (/api/fgo), which alone has the Telegram alerts. What an account sends and keeps is described in
+ * admin user (/api/fgo). What an account sends and keeps is described in
  * pages/PrivacyPage.tsx: change both together.
  */
+import { useSyncExternalStore } from 'react';
 import type { Region } from '../data/types';
 import type { WatchDoc } from '../events/follow';
 
@@ -11,7 +12,7 @@ const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'https://ap
 const KEY = 'fgo-solver:sync';
 const UNLOCK_KEY = 'fgo-solver:sync-unlocked';
 
-/** ?sync in the address once: this browser shows the author's extras (Telegram alerts) from then on. */
+/** ?sync in the address once: this browser shows the author's extras (fga/enabled.ts) from then on. */
 function unlocked(): boolean {
   try {
     if (new URLSearchParams(window.location.search).has('sync')) localStorage.setItem(UNLOCK_KEY, '1');
@@ -33,19 +34,33 @@ export class SyncRefusal extends Error {
   constructor(code: string) { super(code); this.code = code; }
 }
 
+let raw: string | null = null, parsed: SyncSession | null = null;
 export function getSession(): SyncSession | null {
-  try { const raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) as SyncSession : null; } catch { return null; }
+  try {
+    const now = localStorage.getItem(KEY);
+    if (now !== raw) { parsed = now ? JSON.parse(now) as SyncSession : null; raw = now; }
+    return parsed;
+  } catch { return null; }
 }
+const listeners = new Set<() => void>();
+const changed = () => listeners.forEach((f) => f());
+/** The login of this browser, kept in step with every part of the page and the other tabs. */
+export const useSession = () => useSyncExternalStore((f) => {
+  listeners.add(f); window.addEventListener('storage', f);
+  return () => { listeners.delete(f); window.removeEventListener('storage', f); };
+}, getSession);
 export function getAdminSession(): SyncSession | null {
   const s = getSession();
   return s && !s.account ? s : null;
 }
 function keep(s: SyncSession): SyncSession {
-  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage blocked: session for this page only */ }
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage blocked: not logged in */ }
+  changed();
   return s;
 }
 export function clearSession(): void {
   try { localStorage.removeItem(KEY); } catch { /* storage blocked */ }
+  changed();
 }
 
 async function call<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
@@ -103,7 +118,11 @@ export const fetchAll = (s: SyncSession, region: Region) => call<ServerDocs>(`${
 export const putDoc = (s: SyncSession, region: Region, kind: SyncKind, data: unknown) =>
   call<{ ok: true; updatedAt: string }>(`${syncPath(s)}/${region}/${kind}`, { method: 'PUT', body: JSON.stringify({ data }) }, s.token);
 
-/** The followed servants and rate-ups: the server sends their Telegram alerts. */
-export const fetchWatch = (s: SyncSession) => call<{ watch: WatchDoc | null }>('/api/fgo/watch', {}, s.token);
-export const putWatch = (s: SyncSession, doc: WatchDoc) => call<{ ok: true }>('/api/fgo/watch', { method: 'PUT', body: JSON.stringify(doc) }, s.token);
-export const testWatch = (s: SyncSession) => call<{ ok: true }>('/api/fgo/watch/test', { method: 'POST' }, s.token);
+/** The followed servants and rate-ups: the server sends their alerts to the linked Telegram chat (`telegram` = there is one). */
+const watchPath = (s: SyncSession) => (s.account ? `${ACCOUNT}/watch` : '/api/fgo/watch');
+export const fetchWatch = (s: SyncSession) => call<{ watch: WatchDoc | null; telegram?: boolean }>(watchPath(s), {}, s.token);
+export const putWatch = (s: SyncSession, doc: WatchDoc) => call<{ ok: true }>(watchPath(s), { method: 'PUT', body: JSON.stringify(doc) }, s.token);
+export const testWatch = (s: SyncSession) => call<{ ok: true }>(`${watchPath(s)}/test`, { method: 'POST' }, s.token);
+/** Accounts only: a t.me link that connects the chat it is opened from. The author's chat is the tracker's. */
+export const telegramLink = (s: SyncSession) => post<{ url: string }>(`${ACCOUNT}/telegram`, {}, s.token);
+export const unlinkTelegram = (s: SyncSession) => call<{ ok: true }>(`${ACCOUNT}/telegram`, { method: 'DELETE' }, s.token);
