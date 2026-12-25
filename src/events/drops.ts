@@ -25,10 +25,10 @@ export function readDrops(raw: unknown): Drops {
   return { ap: q.consumeType === 'ap' || q.consumeType === undefined ? q.consume ?? 0 : 0, runs: Math.max(0, ...(q.drops ?? []).map((d) => d.runs)), list };
 }
 
-export interface ShopItem { id: number; svt: boolean; name: string; /** pieces per purchase */ set: number; /** purchases, 0 = no limit */ limit: number; price: number }
+export interface ShopItem { /** the shop's own number for this row */ key: number; id: number; svt: boolean; name: string; /** pieces per purchase */ set: number; /** purchases, 0 = no limit */ limit: number; price: number }
 export interface ShopGroup { id: number; name: string; icon: string; items: ShopItem[]; /** to buy everything that has a limit */ total: number }
 interface RawShop {
-  name: string; purchaseType: string; targetIds?: number[]; setNum: number; limitNum: number; payType?: string; cost?: { item?: { id: number; name: string; icon: string }; amount: number };
+  id?: number; name: string; purchaseType: string; targetIds?: number[]; setNum: number; limitNum: number; payType?: string; cost?: { item?: { id: number; name: string; icon: string }; amount: number };
 }
 /** The shop by currency, in the game's order; what has no limit goes last in its group. */
 export function readShop(shop: readonly RawShop[] | undefined, clean = (s: string) => s): ShopGroup[] {
@@ -37,23 +37,10 @@ export function readShop(shop: readonly RawShop[] | undefined, clean = (s: strin
     const pay = s.cost?.item, id = s.targetIds?.[0];
     if (!pay || !s.cost!.amount || id === undefined) continue;
     const g = by.get(pay.id) ?? { id: pay.id, name: clean(pay.name), icon: pay.icon, items: [], total: 0 };
-    g.items.push({ id, svt: s.purchaseType === 'servant', name: clean(s.name), set: id === QP ? 1 : s.setNum, limit: s.limitNum, price: s.cost!.amount });
+    g.items.push({ key: s.id ?? g.items.length, id, svt: s.purchaseType === 'servant', name: clean(s.name), set: id === QP ? 1 : s.setNum, limit: s.limitNum, price: s.cost!.amount });
     g.total += s.limitNum * s.cost!.amount;
     by.set(pay.id, g);
   }
   for (const g of by.values()) g.items = [...g.items.filter((i) => i.limit), ...g.items.filter((i) => !i.limit)];
   return [...by.values()].sort((a, b) => b.total - a.total);
-}
-
-export interface Farm { node: number; each: number; runs: number; ap: number }
-/** The node that gives `total` of an item for the least AP, with `bonus` more per drop from the CEs worn. */
-export function bestNode(item: number, total: number, nodes: ReadonlyMap<number, Drops>, bonus: number): Farm | null {
-  let best: Farm | null = null;
-  for (const [node, d] of nodes) {
-    const each = d.list.reduce((n, x) => (x.id === item && !x.svt ? n + (x.num + bonus) * x.times : n), 0);
-    if (!each) continue;
-    const runs = Math.ceil(total / each), ap = runs * d.ap;
-    if (!best || ap < best.ap || (ap === best.ap && runs < best.runs)) best = { node, each, runs, ap };
-  }
-  return best;
 }

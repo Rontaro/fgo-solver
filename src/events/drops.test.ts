@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestNode, iconOf, readDrops, readShop, type Drops } from './drops';
+import { iconOf, readDrops, readShop } from './drops';
 
 const drop = (type: string, objectId: number, num: number, dropExpected: number) => ({ type, objectId, num, runs: 50, dropExpected });
 
@@ -22,16 +22,6 @@ describe('readShop', () => {
     expect(g.map((x) => [x.id, x.total, x.items.map((i) => i.name)])).toEqual([[2, 1500, ['Card']], [1, 200, ['Bone', 'QP']]]);
     expect(g[0]!.items[0]).toMatchObject({ svt: true, limit: 5, price: 300 });
     expect(readShop(undefined)).toEqual([]);
-  });
-});
-
-describe('bestNode', () => {
-  const node = (ap: number, num: number, times: number): Drops => ({ ap, runs: 9, list: [{ id: 7, svt: false, num, times }] });
-  it('takes the least AP, and the CE bonus goes on every drop', () => {
-    const nodes = new Map([[1, node(40, 3, 10)], [2, node(20, 3, 6)], [3, { ap: 1, runs: 0, list: [] }]]);
-    expect(bestNode(7, 300, nodes, 0)).toEqual({ node: 2, each: 18, runs: 17, ap: 340 });
-    expect(bestNode(7, 300, nodes, 3)).toEqual({ node: 2, each: 36, runs: 9, ap: 180 });
-    expect(bestNode(8, 300, nodes, 0)).toBeNull();
   });
 });
 

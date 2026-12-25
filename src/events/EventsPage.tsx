@@ -14,7 +14,8 @@ import {
   type Banner, type EventDetail, type ExpectedItem, type Forecast, type GameEvent, type Gssr, type GssrPool, type Live, type NoblePhantasm, type Servant,
 } from './atlas';
 import { downloadIcs, type CalendarEntry } from './calendar';
-import { DropList, Shop } from './DropsShop';
+import { DropList } from './DropList';
+import { Shop } from './Shop';
 import type { Drops } from './drops';
 import { pinOf, samePin, togglePin, useFollow, type Pin } from './follow';
 import { FollowSection, ServantStar, StarButton } from './FollowSection';
@@ -286,7 +287,7 @@ function Pools({ pools }: { pools: GssrPool[] }) {
 }
 
 /** The event's farming nodes in the site's data, with what they drop (one tap opens a node in the solver), and its shop. */
-function EventFarm({ event, region, onSolver }: { event: GameEvent; region: Region; onSolver: OpenSolver }) {
+function EventFarm({ event, region, now, onSolver }: { event: GameEvent; region: Region; now: number; onSolver: OpenSolver }) {
   const t = useT();
   const nodes = (useRegionData().data?.quests ?? []).filter((w) => w.eventId === event.id).flatMap((w) => w.quests);
   const shop = event.detail?.shop ?? [];
@@ -302,7 +303,7 @@ function EventFarm({ event, region, onSolver }: { event: GameEvent; region: Regi
     return () => { alive = false; };
   }, [wanted, ids, region]);
   const known = new Map([...drops].flatMap(([id, d]) => (d ? [[id, d] as const] : [])));
-  const nameOf = (id: number) => { const q = nodes.find((x) => x.id === id); return q ? (q.lv ? `Lv ${q.lv}` : q.name) : ''; };
+  const open = (id: number) => { onSolver({ quest: { id, phase: lastPhase(nodes.find((q) => q.id === id)!) ?? 1 } }); navigate(PATHS.app); };
   return <>
     {nodes.length > 0 && (
       <details className="rounded-lg border border-gold-500/40 p-3" onToggle={(e) => { if (e.currentTarget.open) setWanted(true); }}>
@@ -312,7 +313,7 @@ function EventFarm({ event, region, onSolver }: { event: GameEvent; region: Regi
           const d = drops.get(q.id);
           return (
             <li key={q.id} className="space-y-2 rounded border border-night-700 p-2">
-              <button onClick={() => { onSolver({ quest: { id: q.id, phase: lastPhase(q) ?? 1 } }); navigate(PATHS.app); }}
+              <button onClick={() => open(q.id)}
                 className="flex w-full items-center gap-3 rounded px-1 py-1 text-left text-sm hover:text-gold-300">
                 <span className="min-w-0 flex-1">{q.name}</span>{!!d?.ap && <span className="shrink-0 text-xs text-night-400">{d.ap} AP</span>}<LevelBadge lv={q.lv} /></button>
               {d ? <DropList drops={d} region={region} shop={shop} /> : <p className="px-1 text-xs text-night-400">{d === null ? t.events.dropsFailed : t.events.loading}</p>}
@@ -322,7 +323,8 @@ function EventFarm({ event, region, onSolver }: { event: GameEvent; region: Regi
         <p className="mt-2 text-xs text-night-400">{t.events.dropNote}</p>
       </details>
     )}
-    <Shop shop={shop} region={region} nodes={known} nodeName={nameOf} onOpen={() => setWanted(true)} />
+    <Shop id={event.id} shop={shop} region={region} nodes={nodes} drops={known} loading={wanted && drops.size < nodes.length}
+      seconds={event.end - Math.max(event.start, now)} onOpen={() => setWanted(true)} onNode={open} />
   </>;
 }
 
@@ -426,7 +428,7 @@ function JpDetail({ id }: { id: number }) {
   if (!data) return <p className="text-sm text-night-400">{t.events.loading}</p>;
   return <>
     {data.banner && <Picture url={data.banner} width={1000} className="w-full rounded-lg" />}
-    <Shop shop={data.shop} region="JP" />
+    <Shop id={id} shop={data.shop} region="JP" />
     <DetailBody detail={data} region="JP" />
   </>;
 }
@@ -464,7 +466,7 @@ function SheetDialog({ sheet, region, now, onSolver, onClose }: { sheet: Sheet; 
           {sheet.event.detail?.banner && <Picture url={sheet.event.detail.banner} width={1000} className="w-full rounded-lg" />}
           {when(sheet.event.start, sheet.event.end)}
           <Actions entry={real(`event-${sheet.event.id}`, sheet.event.start, sheet.event.end)} />
-          <EventFarm event={sheet.event} region={region} onSolver={onSolver} />
+          <EventFarm event={sheet.event} region={region} now={now} onSolver={onSolver} />
           {sheet.event.detail ? <DetailBody detail={sheet.event.detail} region={region} /> : <p className="text-sm text-night-300">{t.events.campaignNote(region)}</p>}
           <MoreInfo id={sheet.event.id} name={sheet.event.name} region={region} />
         </>}

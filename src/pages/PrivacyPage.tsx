@@ -17,7 +17,7 @@ const TEXTS: Record<'it' | 'en', { title: string; updated: string; privacy: stri
     who: 'Il titolare del trattamento è Antonio Romano (Rontaro), che gestisce questo sito a titolo personale.',
     p: [
       { heading: 'Se usi il sito senza account', text: [
-        'Roster, team, risultati, impostazioni, servant ed eventi seguiti e piano di quartz e materiali restano nel tuo browser (IndexedDB e localStorage) e non ci vengono inviati.',
+        'Roster, team, risultati, impostazioni, servant ed eventi seguiti e piano di quartz, materiali e shop restano nel tuo browser (IndexedDB e localStorage) e non ci vengono inviati.',
         "Come per ogni sito, chi fornisce le pagine e le immagini riceve il tuo indirizzo IP e i dati tecnici del browser: Cloudflare (che ospita il sito), Atlas Academy (dati di gioco e immagini) e wsrv.nl (copie ridotte delle immagini degli eventi). Il motivo è mostrarti il sito e tenerlo sicuro (legittimo interesse, art. 6.1.f GDPR).",
       ] },
       { heading: 'Se crei un account', text: [
@@ -72,7 +72,7 @@ const TEXTS: Record<'it' | 'en', { title: string; updated: string; privacy: stri
     who: 'The data controller is Antonio Romano (Rontaro), who runs this site as a private person, from Italy.',
     p: [
       { heading: 'If you use the site without an account', text: [
-        'Your roster, teams, results, settings, followed servants and events and quartz and material plan stay in your browser (IndexedDB and localStorage) and are not sent to us.',
+        'Your roster, teams, results, settings, followed servants and events and quartz, material and shop plan stay in your browser (IndexedDB and localStorage) and are not sent to us.',
         "As with any site, whoever serves the pages and pictures receives your IP address and your browser's technical data: Cloudflare (which hosts the site), Atlas Academy (game data and pictures) and wsrv.nl (small copies of the event pictures). The purpose is to show you the site and keep it safe (legitimate interest, art. 6.1.f GDPR).",
       ] },
       { heading: 'If you create an account', text: [
