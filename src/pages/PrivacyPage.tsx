@@ -17,7 +17,7 @@ const TEXTS: Record<'it' | 'en', { title: string; updated: string; privacy: stri
     who: 'Il titolare del trattamento è Antonio Romano (Rontaro), che gestisce questo sito a titolo personale.',
     p: [
       { heading: 'Se usi il sito senza account', text: [
-        'Roster, team, risultati, impostazioni, servant ed eventi seguiti e conteggio dei quartz restano nel tuo browser (IndexedDB e localStorage) e non ci vengono inviati.',
+        'Roster, team, risultati, impostazioni, servant ed eventi seguiti e piano di quartz e materiali restano nel tuo browser (IndexedDB e localStorage) e non ci vengono inviati.',
         "Come per ogni sito, chi fornisce le pagine e le immagini riceve il tuo indirizzo IP e i dati tecnici del browser: Cloudflare (che ospita il sito), Atlas Academy (dati di gioco e immagini) e wsrv.nl (copie ridotte delle immagini degli eventi). Il motivo è mostrarti il sito e tenerlo sicuro (legittimo interesse, art. 6.1.f GDPR).",
       ] },
       { heading: 'Se crei un account', text: [
@@ -40,7 +40,7 @@ const TEXTS: Record<'it' | 'en', { title: string; updated: string; privacy: stri
         'Puoi presentare reclamo al Garante per la protezione dei dati personali (www.garanteprivacy.it) o all\'autorità del Paese in cui vivi.',
       ] },
       { heading: 'Cookie', text: [
-        'Il sito non usa cookie di profilazione né strumenti pubblicitari. Usa la memoria del browser solo per funzionare: lingua, impostazioni, dati che salvi, sessione di accesso. Per questo non trovi un banner.',
+        'Il sito non usa cookie di profilazione né strumenti pubblicitari. Usa la memoria del browser solo per funzionare: lingua, impostazioni, dati che salvi, sessione di accesso e una copia del sito per aprirlo senza rete. Per questo non trovi un banner.',
       ] },
       { heading: 'Età', text: [
         "Gli account sono riservati a chi ha almeno 14 anni (o l'età più alta richiesta nel proprio Paese). Se scopriamo un account di una persona più giovane lo cancelliamo.",
@@ -71,7 +71,7 @@ const TEXTS: Record<'it' | 'en', { title: string; updated: string; privacy: stri
     who: 'The data controller is Antonio Romano (Rontaro), who runs this site as a private person, from Italy.',
     p: [
       { heading: 'If you use the site without an account', text: [
-        'Your roster, teams, results, settings, followed servants and events and quartz count stay in your browser (IndexedDB and localStorage) and are not sent to us.',
+        'Your roster, teams, results, settings, followed servants and events and quartz and material plan stay in your browser (IndexedDB and localStorage) and are not sent to us.',
         "As with any site, whoever serves the pages and pictures receives your IP address and your browser's technical data: Cloudflare (which hosts the site), Atlas Academy (game data and pictures) and wsrv.nl (small copies of the event pictures). The purpose is to show you the site and keep it safe (legitimate interest, art. 6.1.f GDPR).",
       ] },
       { heading: 'If you create an account', text: [
@@ -94,7 +94,7 @@ const TEXTS: Record<'it' | 'en', { title: string; updated: string; privacy: stri
         'You can lodge a complaint with the Italian data protection authority (www.garanteprivacy.it) or with the authority of the country you live in.',
       ] },
       { heading: 'Cookies', text: [
-        "The site uses no profiling cookies and no advertising tools. It uses the browser's storage only to work: language, settings, the data you save, your login session. That is why there is no banner.",
+        "The site uses no profiling cookies and no advertising tools. It uses the browser's storage only to work: language, settings, the data you save, your login session and a copy of the site to open it offline. That is why there is no banner.",
       ] },
       { heading: 'Age', text: [
         'Accounts are only for people aged 14 or over (or the higher age required in their country). If we find an account of a younger person we delete it.',
