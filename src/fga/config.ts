@@ -17,7 +17,7 @@ const ceNames: Record<string, string> = names.ces;
  * Support servants are FGA asset folder names, CEs asset file names (.png).
  */
 export function toFgaConfig(solution: Solution, team: readonly TeamMember[], questName: string,
-  supportInfo: SupportInfo | null): string {
+  supportInfo: SupportInfo | null, rounds?: readonly (boolean | undefined)[]): string {
   const label = (m: TeamMember) => m.svt.name + (m.ce ? ` [${m.ce.name}${m.ceMlb ? ' MLB' : ''}]` : '');
   const notes = [
     `Front: ${team.slice(0, 3).map(label).join(', ')}`,
@@ -26,7 +26,7 @@ export function toFgaConfig(solution: Solution, team: readonly TeamMember[], que
   ].filter(Boolean).join('\n');
   const cfg: Record<string, string | number | boolean | string[]> = {
     autoskill_name: `${Math.max(3, solution.turns.length)}T ${questName.trim()}`.trim(),
-    autoskill_cmd: toFgaCommand(solution, team),
+    autoskill_cmd: toFgaCommand(solution, team, rounds),
     autoskill_notes: notes,
     autoskill_party: '-1',
   };

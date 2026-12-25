@@ -24,6 +24,8 @@ export interface RawStage {
   NoEntryIds?: readonly number[] | null;
   originalScript?: { enemyEntryOrder?: readonly number[]; enemyAutoTargetOrder?: readonly number[] } | null;
   enemies: readonly RawEnemy[];
+  /** Set by splitRounds: the reinforcements of the wave before, which enter when all of its enemies are dead. */
+  round?: true;
 }
 type Traits = readonly { id: number }[];
 export interface RawQuest {
@@ -151,9 +153,41 @@ function checkPassive(where: string, funcs: readonly RawFunc[], out: string[], s
  * with its empty slots filled; a later wave is placed after that turn-start
  * refill, its empty slots wait) and, only on quests flagged
  * enemyImmediateAppear, after every NP (and attack card). Without the flag a
- * reinforcement enters next turn, so the wave cannot die on the turn it
- * appears: rejected.
+ * reinforcement enters next turn: splitRounds makes a wave of its own of it.
  */
+/**
+ * Without enemyImmediateAppear, a wave with a reserve cleared of its field every
+ * turn plays like as many waves: the next enemies take the empty slots at the
+ * next turn start, and nobody is left to act in between. Each of those rounds
+ * becomes a stage here (`round`), with its enemies' deckId as their slot; waves
+ * are numbered again. Quests without such a wave come back as they are.
+ */
+export function splitRounds<Q extends RawQuest>(raw: Q): Q {
+  if (raw.flags?.includes('enemyImmediateAppear')) return raw;
+  let split = false;
+  const stages = [...raw.stages].sort((a, b) => a.wave - b.wave).flatMap((st, si): RawStage[] => {
+    const slots = st.enemyFieldPosCount ?? 3, others = st.enemies.filter((e) => e.deck !== 'enemy');
+    const deck = st.enemies.filter((e) => e.deck === 'enemy').sort((a, b) => a.deckId - b.deckId);
+    const field = deck.filter((e) => e.deckId <= slots), reserve = deck.slice(field.length), refill = refillSlots(st, slots);
+    const empty = si ? [] : refill.filter((i) => !field.some((e) => e.deckId === i + 1));
+    // an entry order that does not fit the slots is refused by layout()
+    if (reserve.length <= empty.length || !refill.length || (st.originalScript?.enemyEntryOrder?.length ?? 0) > slots) return [st];
+    split = true;
+    const enter = (free: readonly number[]) => reserve.splice(0, free.length).map((e, i) => ({ ...e, deckId: free[i]! + 1 }));
+    // the first wave starts with its empty slots filled, a later one fills them at its next turn
+    const out: RawStage[] = [{ ...st, enemies: [...field, ...enter(empty), ...others] }];
+    while (reserve.length) out.push({ ...st, enemies: enter(refill), round: true });
+    return out;
+  });
+  return split ? { ...raw, stages: stages.map((st, i) => ({ ...st, wave: i + 1 })) } : raw;
+}
+/** Slots (from 0) in the order reinforcements take them: Chaldea sorts the enemyEntryOrder entries by value; without it, slot order. */
+function refillSlots(st: RawStage, slots: number): number[] {
+  const order = st.originalScript?.enemyEntryOrder, noEntry = new Set(st.NoEntryIds ?? []);
+  return (order ? order.map((_, i) => i).sort((a, b) => order[a] - order[b] || a - b) : Array.from({ length: slots }, (_, i) => i))
+    .filter((i) => i < slots && !noEntry.has(i + 1));
+}
+
 function layout(st: RawStage, first: boolean, immediate: boolean, enemies: readonly RawEnemy[], w: string, out: string[]): WaveLayout | undefined {
   const slots = st.enemyFieldPosCount ?? 3;
   const field: number[] = Array.from({ length: slots }, () => -1);
@@ -178,13 +212,9 @@ function layout(st: RawStage, first: boolean, immediate: boolean, enemies: reado
     if (field.every((x, i) => x === (i < enemies.length ? i : -1)) && isPlain(retarget)) return undefined;
     return { field, reserve, refill: [], retarget };
   }
-  // Refill order: Chaldea sorts the enemyEntryOrder entries by value and
-  // refills their positions; without it, slot order.
   const order = st.originalScript?.enemyEntryOrder;
   if (order && order.length > slots) out.push(`${w}: enemyEntryOrder longer than the ${slots} slots`);
-  const noEntry = new Set(st.NoEntryIds ?? []);
-  const refill = (order ? order.map((_, i) => i).sort((a, b) => order[a] - order[b] || a - b) : field.map((_, i) => i))
-    .filter((i) => i < slots && !noEntry.has(i + 1));
+  const refill = refillSlots(st, slots);
   if (refill.length === 0) out.push(`${w}: reinforcements with no slot to enter`);
   let r = 0;
   if (first) for (const slot of refill) if (field[slot] < 0 && r < reserve.length) field[slot] = reserve[r++];
@@ -215,15 +245,18 @@ export function fieldTraitsOf(raw: RawQuest): number[] {
 
 /**
  * Atlas quest phase -> engine quest. Throws UnsupportedQuestError (with every
- * reason) for reinforcements that only enter next turn, shift/call/change
+ * reason) for more reinforcements than a turn can clear, shift/call/change
  * decks and enemy passives that could reduce our damage or keep an enemy alive.
  */
-export function questFromAtlas(raw: RawQuest): Quest {
+export function questFromAtlas(atlas: RawQuest): Quest {
+  const raw = splitRounds(atlas);
   const reasons: string[] = [];
   const immediate = raw.flags?.includes('enemyImmediateAppear') ?? false;
   const stages = [...raw.stages].sort((a, b) => a.wave - b.wave);
   const layouts: (WaveLayout | undefined)[] = [];
-  const waves = stages.map((st, si) => {
+  // What the enemies give their whole side covers every round of their wave.
+  let side: Defence = { defUp: 0, dmgCut: 0, noDebuff: false };
+  const read = stages.map((st, si) => {
     const w = `wave ${st.wave}`;
     if (st.call?.length) reasons.push(`${w}: call deck`);
     for (const e of st.enemies) if (e.deck !== 'enemy') reasons.push(`${w}: ${e.deck} deck (${e.name})`);
@@ -234,7 +267,7 @@ export function questFromAtlas(raw: RawQuest): Quest {
       reasons.push(`${w}: reinforcements enter next turn (${enemies.length} enemies, ${st.enemyFieldPosCount ?? 3} on field)`);
     }
     layouts.push(lay);
-    const side: Defence = { defUp: 0, dmgCut: 0, noDebuff: false };
+    if (!st.round) side = { defUp: 0, dmgCut: 0, noDebuff: false };
     const own = enemies.map((e) => {
       const self: Defence = { defUp: 0, dmgCut: 0, noDebuff: false };
       const where = `${w} ${e.name}`;
@@ -243,7 +276,9 @@ export function questFromAtlas(raw: RawQuest): Quest {
       }
       return self;
     });
-    return enemies.map((e, i): Enemy => {
+    return { enemies, own, side };
+  });
+  const waves = read.map(({ enemies, own, side }) => enemies.map((e, i): Enemy => {
       const defUp = own[i].defUp + side.defUp, dmgCut = own[i].dmgCut + side.dmgCut;
       return {
         hp: e.hp, className: e.svt.className, attribute: e.svt.attribute,
@@ -252,8 +287,7 @@ export function questFromAtlas(raw: RawQuest): Quest {
         ...(defUp > 0 && { defUp }), ...(dmgCut > 0 && { dmgCut }),
         ...((own[i].noDebuff || side.noDebuff) && { noDebuff: true as const }),
       };
-    });
-  });
+    }));
   if (reasons.length) throw new UnsupportedQuestError([...new Set(reasons)]);
   const fieldTraits = fieldTraitsOf(raw);
   return {

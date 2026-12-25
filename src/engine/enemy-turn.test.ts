@@ -27,6 +27,10 @@ describe('waveHolds', () => {
     expect(waveHolds(quest([fn('addState', 'self', 1, 'someNewBuff')]))[0]!.why?.what).toBe('other');
     expect(waveHolds(quest([fn('someNewFunction', 'self', 1)]))[0]!.why?.what).toBe('other');
   });
+  it('refuses a wave with reinforcements behind it, not the last of them', () => {
+    const q = quest([]), st = q.stages[0]!, r = { ...q, stages: [{ ...st, enemies: [1, 2, 3, 4].map((deckId) => ({ ...st.enemies[0]!, deckId })) }] };
+    expect(waveHolds(r).map((h) => h.why)).toEqual([{ name: 'E1', what: 'reinforced' }, undefined]);
+  });
   it('names what they may do to us', () => {
     const [h] = waveHolds(quest([fn('subState', 'enemyAll', 0), fn('addState', 'enemy', 0, 'donotNoble')], [fn('instantDeath', 'enemy', 0), fn('damageNp', 'enemyAll', 1000)]));
     expect(h!.why).toBeUndefined();

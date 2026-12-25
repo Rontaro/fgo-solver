@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { questFromAtlas, fieldTraitsOf, UnsupportedQuestError, type RawEnemy, type RawQuest, type RawStage } from './quest';
+import { questFromAtlas, fieldTraitsOf, UnsupportedQuestError, type RawEnemy, type RawQuest, type RawStage, splitRounds } from './quest';
 import { prisonRuins, prisonRuinsRaw } from './test-helpers';
 
 const base = prisonRuinsRaw.stages[0].enemies[0];
@@ -48,12 +48,29 @@ describe('questFromAtlas', () => {
     const q = questFromAtlas(quest({ enemies: [mk({ deckId: 2, hp: 2 }), mk({ deckId: 1, hp: 1 })] }));
     expect(q.waves[0].map((e) => e.hp)).toEqual([1, 2]);
   });
-  it('rejects reinforcements that enter next turn (no enemyImmediateAppear)', () => {
-    const four = [1, 2, 3, 4].map((deckId) => mk({ deckId }));
-    expect(reasons(quest({ enemies: four }))).toEqual([expect.stringMatching(/wave 1: reinforcements enter next turn/)]);
-    expect(reasons(quest({ enemies: four, enemyFieldPosCount: 6 }))).toEqual([]);
-    // Later wave, slot 1 empty: deckId 4 only enters at the next turn start.
-    expect(reasons(quest({}, { enemies: [mk({ deckId: 2 }), mk({ deckId: 4 })] }))[0]).toMatch(/wave 2: reinforcements/);
+  it('reinforcements that enter next turn (no enemyImmediateAppear) are waves of their own', () => {
+    const e = (...ids: number[]) => ids.map((deckId) => mk({ deckId, hp: deckId }));
+    const hps = (r: RawQuest) => questFromAtlas(r).waves.map((w) => w.map((x) => x.hp));
+    expect(hps(quest({ enemies: e(8, 1, 2, 3, 4, 5, 6, 7) }, { enemies: e(1) }))).toEqual([[1, 2, 3], [4, 5, 6], [7, 8], [1]]);
+    // the same quest written with its rounds as waves: nothing else tells them apart
+    expect(questFromAtlas(quest({ enemies: e(1, 2, 3, 4) }))).toEqual(questFromAtlas(quest({ enemies: e(1, 2, 3) }, { enemies: [mk({ deckId: 1, hp: 4 })] })));
+    expect(hps(quest({ enemies: e(1, 2, 3, 4), enemyFieldPosCount: 6 }))).toEqual([[1, 2, 3, 4]]);
+    // Later wave, slots 1 and 3 empty: deckId 4 only enters at the next turn start. The first wave starts full.
+    expect(hps(quest({}, { enemies: e(2, 4) })).slice(1)).toEqual([[2], [4]]);
+    expect(hps(quest({ enemies: e(2, 4, 5, 6) }))).toEqual([[4, 2, 5], [6]]);
+    // Slots: the entry order, without those never refilled.
+    const r = splitRounds(quest({ enemies: e(1, 2, 3, 4, 5, 6), NoEntryIds: [2], originalScript: { enemyEntryOrder: [3, 2, 1] } }));
+    expect(r.stages.map((s) => [s.wave, s.round, s.enemies.map((x) => [x.hp, x.deckId])])).toEqual(
+      [[1, undefined, [[1, 1], [2, 2], [3, 3]]], [2, true, [[4, 3], [5, 1]]], [3, true, [[6, 3]]]]);
+    expect(splitRounds(r)).toBe(r);
+    const flagged = { ...quest({ enemies: e(1, 2, 3, 4) }), flags: ['enemyImmediateAppear'] };
+    expect(splitRounds(flagged)).toBe(flagged);
+    expect(reasons(quest({ enemies: e(1, 2, 3, 4), originalScript: { enemyEntryOrder: [1, 2, 3, 4] } }))[0]).toMatch(/enemyEntryOrder longer/);
+  });
+  it('a defence given to the whole side covers the reinforcements too, and the wave before them', () => {
+    const cp = { classPassive: [{ functions: [{ funcType: 'addState', funcTargetType: 'ptAll', buffs: [{ type: 'upDefence' }], svals: [{ Value: 100 }] }] }] };
+    const q = questFromAtlas(quest({ enemies: [1, 2, 3, 4].map((deckId) => mk({ deckId, ...(deckId === 4 && { classPassive: cp }) })) }, {}));
+    expect(q.waves.map((w) => w.map((x) => x.defUp))).toEqual([[100, 100, 100], [100], [undefined]]);
   });
   it('wave 1 fills its empty slots at the turn start, even without the flag', () => {
     const q = questFromAtlas(quest({ enemies: [mk({ deckId: 1, hp: 1 }), mk({ deckId: 3, hp: 3 }), mk({ deckId: 5, hp: 5 })] }));

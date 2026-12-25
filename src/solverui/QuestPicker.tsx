@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { DropList } from '../events/DropList';
 import { readDrops } from '../events/drops';
 import type { QuestWar, Region } from '../data/types';
-import { questFromAtlas, UnsupportedQuestError, type RawQuest } from '../engine/quest';
+import { questFromAtlas, splitRounds, UnsupportedQuestError, type RawQuest } from '../engine/quest';
 import { loadFavs, loadRecent, pushRecent, saveFavs, saveRecent, type RecentNode } from './questPrefs';
 import { lastPhase, questIndex, searchQuests, type QuestItem } from './questSearch';
 import { LevelBadge } from '../app/LevelBadge';
@@ -11,6 +11,7 @@ import { useT } from '../i18n';
 export interface PickedQuest { raw: RawQuest; label: string; unsupported: readonly string[] | null; id: number; phase: number; eventId: number }
 
 const cache = new Map<string, Promise<RawQuest>>();
+/** An Atlas quest phase, with next-turn reinforcements as waves of their own (splitRounds). */
 export function fetchQuest(region: Region, id: number, phase: number): Promise<RawQuest> {
   const url = `https://api.atlasacademy.io/nice/${region}/quest/${id}/${phase}`;
   let p = cache.get(url);
@@ -18,7 +19,7 @@ export function fetchQuest(region: Region, id: number, phase: number): Promise<R
     p = fetch(url).then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json() as Promise<RawQuest>;
-    });
+    }).then(splitRounds);
     p.catch(() => cache.delete(url));
     cache.set(url, p);
   }
@@ -217,7 +218,7 @@ export function QuestPicker({ region, wars, onChange, preset }: {
         <div className="grid gap-2 sm:grid-cols-3">
           {[...picked.raw.stages].sort((a, b) => a.wave - b.wave).map((st) => (
             <div key={st.wave} className="rounded bg-night-800 p-2 text-sm">
-              <p className="font-semibold text-gold-400">{t.wave(st.wave)}</p>
+              <p className="font-semibold text-gold-400">{t.wave(st.wave)}{st.round && <span className="font-normal text-night-300"> · {t.round}</span>}</p>
               {st.enemies.filter((e) => e.deck === 'enemy').sort((a, b) => a.deckId - b.deckId).map((e) => (
                 <p key={e.deckId}>{e.name} <span className="text-night-400">· {e.svt.className} · {e.hp.toLocaleString(tt.locale)} HP</span></p>
               ))}

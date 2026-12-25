@@ -1,4 +1,4 @@
-import type { RawFunc, RawQuest } from './quest';
+import { splitRounds, type RawFunc, type RawQuest } from './quest';
 
 /*
  * What a wave that survives our turn can do before the next one. A 3T never
@@ -17,7 +17,7 @@ import type { RawFunc, RawQuest } from './quest';
 export type Risk = 'strip' | 'stun' | 'drain' | 'weaken' | 'death';
 export interface Standing { defUp: number; dmgCut: number; heal: number; /** share of its max HP, permille */ healPer: number }
 /** Why a wave cannot be left alive: which enemy, and what it may do. */
-export interface Why { name: string; what: 'evade' | 'invincible' | 'revive' | 'other' }
+export interface Why { name: string; what: 'evade' | 'invincible' | 'revive' | 'reinforced' | 'other' }
 export interface WaveHold { why?: Why; /** by enemy, in Quest.waves order */ after: Standing[]; risks: Risk[] }
 
 /** On an enemy itself, these change neither the damage it takes nor whether it dies. */
@@ -42,11 +42,12 @@ const top = (f: RawFunc) => Math.max(0, ...(f.svals ?? []).map((v) => v.Value ??
 
 /** By wave (Quest.waves order): whether it can be left alive for one turn, and what it looks like afterwards. */
 export function waveHolds(raw: RawQuest): WaveHold[] {
-  return [...raw.stages].sort((a, b) => a.wave - b.wave).map((st) => {
+  return [...splitRounds(raw).stages].sort((a, b) => a.wave - b.wave).map((st, si, all) => {
     const enemies = st.enemies.filter((e) => e.deck === 'enemy').sort((a, b) => a.deckId - b.deckId);
     const after = enemies.map((): Standing => ({ defUp: 0, dmgCut: 0, heal: 0, healPer: 0 }));
     const risks = new Set<Risk>();
-    let why: Why | undefined, healUp = 0;
+    // others would take the places of the dead ones, next to those left standing
+    let why: Why | undefined = all[si + 1]?.round && { name: enemies[0]?.name ?? '', what: 'reinforced' }, healUp = 0;
     enemies.forEach((e, i) => {
       const run = (f: RawFunc, passive: boolean) => {
         if (f.funcTargetTeam === 'player') return;

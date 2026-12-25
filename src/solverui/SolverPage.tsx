@@ -273,17 +273,18 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     : ownedCes.some((o) => o.collectionNo === h.ceNo) ? t.ceUpgrade : t.ceMissing);
 
   const fgaTeam = (keys: string[]) => keys.flatMap((k) => { const m = memberAt(k); return m ? [m] : []; });
+  const fgaRounds = () => lastRun.current?.common.rawQuest.stages.map((s) => s.round);
   const downloadFga = (f: Found, keys: string[], n: number) => {
     if (!run) return;
     const team = fgaTeam(keys);
     // Support keys: s<slot> (locked support slot), p<collectionNo> (autocomplete pool) or l<slot>-<collectionNo> (list).
     const sup = team.find((m) => /^[spl]\d/.test(m.key));
     const json = toFgaConfig(f.solution, team, run.quest,
-      sup ? { collectionNo: sup.svt.collectionNo, ceCollectionNo: sup.ce?.collectionNo, ceMlb: sup.ceMlb } : null);
+      sup ? { collectionNo: sup.svt.collectionNo, ceCollectionNo: sup.ce?.collectionNo, ceMlb: sup.ceMlb } : null, fgaRounds());
     void saveFga(json, `${f.solution.hold ? '4T' : '3T'}-${run.quest.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_')}-${n}.fga`);
   };
   const copyFga = (f: Found, keys: string[]) => {
-    void navigator.clipboard?.writeText(toFgaCommand(f.solution, fgaTeam(keys)));
+    void navigator.clipboard?.writeText(toFgaCommand(f.solution, fgaTeam(keys), fgaRounds()));
   };
 
   const saveTeam = () => {

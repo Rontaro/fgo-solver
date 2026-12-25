@@ -12,6 +12,13 @@ describe('toFgaCommand', () => {
     expect(toFgaCommand(sol([[sk('A', 1), np('A')], [sk('B', 2), np('A')], [sk('C', 3), np('A')]]), team))
       .toBe('a4,#,e4,#,i4');
   });
+  it('reinforcements are in the same battle: a new turn, not a new wave', () => {
+    const t = [np('A')];
+    expect(toFgaCommand(sol([t, t, t]), team, [undefined, true, undefined])).toBe('4,4,#,4');
+    // 4T with wave 2 (the reinforcements) held
+    expect(toFgaCommand({ ...sol([t, t, t, t]), hold: { wave: 1 } }, team, [undefined, true, undefined])).toBe('4,4,4,#,4');
+    expect(toFgaCommand({ ...sol([t, t, t, t]), hold: { wave: 0 } }, team, [undefined, undefined, true])).toBe('4,4,#,4,4');
+  });
   it('writes ally targets and empty turns', () => {
     expect(toFgaCommand(sol([[sk('B', 1, 'C'), np('C')], [], [np('C')]]), team)).toBe('d36,#,0,#,6');
   });
