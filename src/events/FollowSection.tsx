@@ -3,7 +3,7 @@ import { Link } from '../app/Link';
 import { PATHS } from '../app/router';
 import { FaceIcon } from '../app/ServantIcon';
 import { useT } from '../i18n';
-import { fetchWatch, getSession, putWatch, SyncAuthError, SYNC_ENABLED, testWatch } from '../sync/api';
+import { fetchWatch, getAdminSession, putWatch, SyncAuthError, SYNC_ENABLED, testWatch } from '../sync/api';
 import type { Forecast, Live } from './atlas';
 import { getFollow, joinServer, refreshPin, setFollow, setTelegram, toggleServant, togglePin, useFollow, watchDoc, type Pin } from './follow';
 import { date, itemName, rateUpsOf, type Found, type Sheet } from './format';
@@ -29,7 +29,7 @@ function Telegram({ data }: { data: Forecast }) {
   const tt = useT(), t = tt.events;
   const follow = useFollow();
   const [note, setNote] = useState<string | null>(null);
-  const [session, setSession] = useState(getSession);
+  const [session, setSession] = useState(getAdminSession);
   const [joined, setJoined] = useState(false);
   const sent = useRef('');
 

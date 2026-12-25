@@ -11,10 +11,12 @@ import { EventsPage } from './events/EventsPage';
 import { I18nProvider, LANGS, useLang, useT } from './i18n';
 import { AboutPage } from './pages/AboutPage';
 import { Footer } from './pages/Footer';
+import { PrivacyPage } from './pages/PrivacyPage';
 import { LandingPage } from './pages/LandingPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TeamsPage } from './saved/TeamsPage';
 import { ResultsPage } from './saved/ResultsPage';
+import { inviteFromUrl } from './sync/invite';
 import type { SolverLoad } from './solverui/SolverPage';
 
 type Tab = 'roster' | 'catalog' | 'solver' | 'teams' | 'results' | 'settings';
@@ -35,12 +37,12 @@ function Shell() {
   const { region, setRegion, data, loading, error } = useRegionData();
   const page = usePage();
   // Kept here so the tab survives a trip to Home or About.
-  const [tab, setTab] = useState<Tab>('roster');
+  const [tab, setTab] = useState<Tab>(() => (inviteFromUrl() ? 'settings' : 'roster'));
   // A team / node to load into the solver (Teams and Results tabs).
   const [load, setLoad] = useState<SolverLoad | null>(null);
   const openInSolver = (l: Omit<SolverLoad, 'n'>) => { setLoad({ ...l, n: Date.now() }); setTab('solver'); };
   const t = useT();
-  useEffect(() => { document.title = page === 'about' ? t.titles.about : page === 'events' ? t.titles.events : t.titles.default; }, [page, t]);
+  useEffect(() => { document.title = page === 'about' ? t.titles.about : page === 'privacy' ? t.titles.privacy : page === 'events' ? t.titles.events : t.titles.default; }, [page, t]);
   const [lang, setLang] = useLang();
   const segCls = (on: boolean) => `px-3 py-1 text-sm ${on ? 'bg-gold-500 font-semibold text-night-950' : 'text-night-300 hover:text-gold-200'}`;
   const tabCls = (t: Tab) =>
@@ -95,6 +97,7 @@ function Shell() {
       {page === 'landing' && <main className="flex-1"><LandingPage /></main>}
       {page === 'events' && <main className="flex-1"><EventsPage key={region} region={region} onSolver={openInSolver} /></main>}
       {page === 'about' && <main className="flex-1"><AboutPage /></main>}
+      {page === 'privacy' && <main className="flex-1"><PrivacyPage /></main>}
       {page === 'app' && <main className="mx-auto w-full max-w-6xl flex-1 space-y-4 px-4 py-6">
         {data?.stale && (
           <div className="rounded border border-amber-900 bg-amber-950/50 px-3 py-2 text-sm text-amber-300">

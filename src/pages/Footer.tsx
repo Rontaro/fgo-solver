@@ -9,7 +9,8 @@ export function Footer() {
       <div className="mx-auto max-w-6xl space-y-2 px-4 py-6 text-xs text-night-400">
         <p>{t.footer.disclaimer}</p>
         <p>{t.footer.credits}</p>
-        <p><Link to={PATHS.about} className="text-gold-400 hover:text-gold-200 hover:underline">{t.footer.about}</Link></p>
+        <p><Link to={PATHS.about} className="text-gold-400 hover:text-gold-200 hover:underline">{t.footer.about}</Link>
+          {' · '}<Link to={PATHS.privacy} className="text-gold-400 hover:text-gold-200 hover:underline">{t.footer.privacy}</Link></p>
       </div>
     </footer>
   );

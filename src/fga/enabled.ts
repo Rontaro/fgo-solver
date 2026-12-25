@@ -12,6 +12,6 @@ function unlocked(): boolean {
 
 /**
  * The FGA export is hidden on the public site (automating the game is against its terms of service): shown with
- * VITE_ENABLE_FGA=true, or in a browser that has opened a page with ?fga once or shows the personal sync (?sync).
+ * VITE_ENABLE_FGA=true, or in a browser that has opened a page with ?fga once or shows the author's extras (?sync).
  */
 export const FGA_ENABLED = import.meta.env.VITE_ENABLE_FGA === 'true' || SYNC_ENABLED || unlocked();
