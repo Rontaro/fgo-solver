@@ -1,8 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
+import { FGA_ENABLED } from '../fga/enabled';
 import { useT } from '../i18n';
-
-// Off unless VITE_ENABLE_FGA=true (set in .env.local for personal use; the public build never has it).
-const FGA = import.meta.env.VITE_ENABLE_FGA === 'true';
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -42,7 +40,7 @@ export function AboutPage() {
     ['limits', limits.heading], ['faq', faq.heading], ['credits', credits.heading],
   ];
   const qa: [string, string][] = [[faq.q1, faq.a1], [faq.q2, faq.a2], [faq.q3, faq.a3]];
-  if (FGA) qa.push([faq.q4, faq.a4]);
+  if (FGA_ENABLED) qa.push([faq.q4, faq.a4]);
 
   return (
     <div className="mx-auto max-w-3xl space-y-10 px-4 py-10 text-night-300">

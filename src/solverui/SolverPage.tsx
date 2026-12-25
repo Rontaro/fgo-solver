@@ -21,6 +21,7 @@ import { MarginBars, TurnSteps } from './TurnSteps';
 import { FaceIcon } from '../app/ServantIcon';
 import { toFgaCommand } from '../fga/command';
 import { toFgaConfig } from '../fga/config';
+import { FGA_ENABLED } from '../fga/enabled';
 import { useT } from '../i18n';
 
 const store = new IdbRosterStore();
@@ -28,8 +29,6 @@ const MC_LV = 10;
 /** Team solves kept between autocomplete runs (see solveCache). */
 const SOLVE_CACHE_CAP = 20_000;
 const MAX_SHOWN = 50;
-// Off unless VITE_ENABLE_FGA=true (set in .env.local for personal use; the public build never has it).
-const FGA = import.meta.env.VITE_ENABLE_FGA === 'true';
 
 interface Found { solution: Solution; team?: string[] }
 interface Run { kind: 'team' | 'autocomplete'; front: string[]; back: string[]; mc: CompactMC; quest: string; q: SavedQuest; slotNames: (string | undefined)[][] }
@@ -375,7 +374,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
                   {formatTurns(f.solution.turns, front, back, name, run.mc, tt.turns).map((l, j) => <p key={j}>{l}</p>)}
                 </div>
               )}
-              {FGA && (
+              {FGA_ENABLED && (
                 <div className="pt-1">
                   <div className="flex flex-wrap gap-2">
                     <button onClick={() => downloadFga(f, tk, i + 1)} className="rounded-md border border-gold-500/40 px-2.5 py-1 text-xs text-gold-300 hover:border-gold-400">{t.downloadFga}</button>
