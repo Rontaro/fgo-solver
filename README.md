@@ -2,7 +2,7 @@
 
 Finds 3-turn farming setups for Fate/Grand Order nodes, with your own servants and a friend support: **https://fgo.rontaro.com**
 
-Pick a quest and a team, or leave slots on "Any" and let the solver choose. It gives the order of skills, targets, Mystic Code and Noble Phantasms, turn by turn, with the damage margin on each wave. Everything runs in the browser; no account is needed.
+Pick a quest and a team, or leave slots on "Any" and let the solver choose. It gives the order of skills, targets, Mystic Code and Noble Phantasms, turn by turn, with the damage margin on each wave. The Upgrade tab shows which upgrades would open the most nodes for your roster. Everything runs in the browser; no account is needed.
 
 ## Example
 
@@ -18,7 +18,7 @@ To try it, open the Solver tab and choose "Load an example".
 
 ## What it does not do
 
-- It uses NPs only: no face cards, no critical hits.
+- A 3T uses NPs only: no face cards, no critical hits. When there is no 3T, "Try in 4 turns" also counts face cards; those results are likely, not certain, because the damage your team takes is not calculated.
 - Some servants, skills and CEs are only partly modelled, or not at all. The app marks them.
 - Some nodes are rejected: break bars, for example.
 - It can miss a 3T that exists. "Any" searches also stop at a time limit.

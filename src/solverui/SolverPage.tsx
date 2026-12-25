@@ -251,6 +251,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     w.postMessage({ type: 'solve', id, payload: { ...l.common, kind: 'hold', teams, maxMs: Math.max(HOLD_MIN_S, maxS) * 1000 } } satisfies InMsg);
   };
 
+  const isSupportKey = (k: string) => /^[spl]\d/.test(k);
   const ceOn = (h: CeHint, key: string | undefined) => [h, ...(h.and ? [h.and] : [])].find((x) => x.key === key);
   /** Puts the suggested CEs on their servants; a team found by autocomplete takes the slots it was tried in. */
   const wearCe = (h: CeHint & { team?: string[] }) => {
@@ -265,10 +266,10 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
       const key = keys.shift(), m = key !== undefined ? memberAt(key) : undefined;
       if (key === undefined || !m) return emptySlot();
       if (locked[i]?.key === key) return put(s, key);
-      return put({ kind: key.startsWith('r') ? 'roster' : 'support', collectionNo: m.svt.collectionNo, ceNo: m.ce?.collectionNo ?? null, ceLv: m.ceLv, ceMlb: m.ceMlb, ...(s.form && { form: s.form }) }, key);
+      return put({ kind: isSupportKey(key) ? 'support' : 'roster', collectionNo: m.svt.collectionNo, ceNo: m.ce?.collectionNo ?? null, ceLv: m.ceLv, ceMlb: m.ceMlb, ...(s.form && { form: s.form }) }, key);
     }));
   };
-  const ceFrom = (h: CeHint) => (h.from === 'own' ? t.ceOwn : !h.key.startsWith('r') ? t.ceFriend
+  const ceFrom = (h: CeHint) => (h.from === 'own' ? t.ceOwn : isSupportKey(h.key) ? t.ceFriend
     : ownedCes.some((o) => o.collectionNo === h.ceNo) ? t.ceUpgrade : t.ceMissing);
 
   const fgaTeam = (keys: string[]) => keys.flatMap((k) => { const m = memberAt(k); return m ? [m] : []; });
