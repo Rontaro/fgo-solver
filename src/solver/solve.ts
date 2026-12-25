@@ -17,7 +17,7 @@ import type { UpgradeHints } from './upgrades';
  * list the NPs fire: every ordered sequence of up to 3 distinct charged front
  * units, stopping as soon as the wave dies. Single-target NPs hit the turn's
  * target (one per turn, chosen before the NPs; see fireSeq for the choices
- * tried). Reinforcements enter after each NP (fireNp), so a
+ * tried); so does the debuff some AoE NPs put on one enemy. Reinforcements enter after each NP (fireNp), so a
  * wave with a reserve needs several NPs in the turn; the wave dies when field
  * and reserve are empty.
  *
@@ -28,7 +28,9 @@ import type { UpgradeHints } from './upgrades';
  * Any other skill is used after the swap: its effect on the units that stay is
  * the same, it reaches the incoming unit instead of the outgoing one, and the
  * outgoing unit never comes back, so its later state does not matter. Using it
- * before the swap is dominated.
+ * before the swap is dominated. The exception is a team with a unit that dies
+ * or retreats (Arash): the one that went out may be next in line, so what the
+ * others give it before leaving is tried too (mayReturn).
  *
  * Last turn: every immediate modelled effect but orderChange and demerits
  * (isHarmful: an immediate NP loss, a seal / stun, a negative value) can only
@@ -357,7 +359,8 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
   });
 
   /**
-   * Move order for a front line: moves with NP charge first (then list order),
+   * Move order for a front line: moves giving a trait that another skill's
+   * effect asks for, then moves with NP charge (then list order),
    * so the gauge bound in moveNode cuts a line as soon as it skipped too much
    * charge; then moves with shortenSkill. The engine sets a skill's cooldown
    * when it is used, so a shorten applied before another skill of the same
@@ -393,6 +396,10 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
   };
   // A deferred seal / sleep lands at the turn end: it blocks nothing this turn.
   const seals = (s: BattleState, m: Move) => effectsOf(s, m).some((e) => (e.kind === 'sealSkill' || e.kind === 'stun') && !e.deferred && e.target !== 'enemy' && e.target !== 'enemyAll');
+  // Traits that conditions of the team check (Effect.holderTraits): marks carrying them matter.
+  const markChecked = new Set(team.flatMap((m) => [...m.svt.skills.flatMap((k) => skillEffects(k)), ...(m.svt.np?.extra ?? [])].flatMap((e) => e.holderTraits ?? [])));
+  const givesTrait = (s: BattleState, m: Move) => markChecked.size > 0
+    && effectsOf(s, m).some((e) => e.target !== 'enemy' && e.target !== 'enemyAll' && !!e.buffTraits?.some((t) => markChecked.has(t)));
   const orderFor = (s: BattleState): Move[] => {
     // A skill on cooldown that the shortens left could bring back this turn (never without a shorten in the team).
     const cut = hasShorten ? shortenLeft(s, moves) : 0;
@@ -400,15 +407,21 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
     const key = s.front.map((u, slot) => (u ? `${u.key}${cut ? [1, 2, 3].map((num) => (cooling({ kind: 'skill', slot, num: num as 1 | 2 | 3 }) ? 1 : 0)).join('') : ''}` : '-')).join('/');
     let o = orders.get(key);
     if (!o) {
-      const late = (m: Move) => cooling(m) || seals(s, m);
+      // Its own caster's sealing skill gives the trait it asks for (Cnoc na Riabh S1 after S2, which seals the allies).
+      const afterSeal = (m: Move) => m.kind === 'skill' && !seals(s, m) && moves.some((o) => o.kind === 'skill' && o.slot === m.slot && seals(s, o)
+        && effectsOf(s, o).some((g) => g.target === 'ptOther' && effectsOf(s, m).some((e) => e.holderTraits?.some((t) => g.buffTraits?.includes(t)))));
+      const late = (m: Move) => cooling(m) || seals(s, m) || afterSeal(m);
       const plain = moves.filter((m) => !late(m) && !has(s, m, 'shortenSkill'));
       o = [
-        ...plain.filter((m) => has(s, m, 'gainNp')), ...plain.filter((m) => !has(s, m, 'gainNp')),
+        // A trait another skill asks its targets for comes first (Tezcatlipoca S3, then S1).
+        ...plain.filter((m) => givesTrait(s, m)),
+        ...plain.filter((m) => !givesTrait(s, m) && has(s, m, 'gainNp')), ...plain.filter((m) => !givesTrait(s, m) && !has(s, m, 'gainNp')),
         ...moves.filter((m) => !late(m) && has(s, m, 'shortenSkill')),
         // On cooldown now: usable only once a shorten above cut it to 0.
-        ...moves.filter((m) => cooling(m) && !seals(s, m)),
+        ...moves.filter((m) => cooling(m) && !seals(s, m) && !afterSeal(m)),
         // A seal / stun on allies stops the target's skills: after everyone's.
         ...moves.filter((m) => seals(s, m)),
+        ...moves.filter(afterSeal),
       ];
       orders.set(key, o);
       orderIds.set(o, orderIds.size);
@@ -454,8 +467,6 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
   };
   // Some NP gives NP charge to other units (see wastedCharge).
   // Some skill removes field traits (subField): the quest's traits are part of the state.
-  // Traits that conditions of the team check (Effect.holderTraits): marks carrying them matter.
-  const markChecked = new Set(team.flatMap((m) => [...m.svt.skills.flatMap((k) => skillEffects(k)), ...(m.svt.np?.extra ?? [])].flatMap((e) => e.holderTraits ?? [])));
   // Field traits change during the battle (Tezcatlipoca S3, Archetype: EARTH's NP): part of the state.
   const fieldFx = (e: Effect) => e.kind === 'subField' || e.kind === 'addField';
   const subField = team.some((m) => m.svt.skills.some((k) => skillEffects(k).some(fieldFx)) || !!m.svt.np?.extra.some(fieldFx) || !!m.svt.supportNp?.extra.some(fieldFx));
@@ -526,11 +537,15 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
     }
     return h;
   };
-  // After the (single) swap, back units never return: only their identity counts.
+  // After the (single) swap a back unit only comes in for a unit that dies or
+  // retreats (Arash's NP): without one, only its identity counts.
+  const leaves = (m: Pick<TeamMember, 'svt'>) => [m.svt, ...(m.svt.forms ? [inForm(m.svt, 'low'), inForm(m.svt, 'high')] : [])].some((v) =>
+    [...v.skills.flatMap(skillEffects), ...(v.np?.extra ?? []), ...(v.supportNp?.extra ?? [])].some((e) => e.kind === 'selfDeath' || e.kind === 'retreat' || e.kind === 'allyDeath'));
+  const mayLeave = team.some(leaves);
   const line = (xs: string[], canon: boolean) => (canon ? xs.sort() : xs).join('/');
-  const backHash = (s: BattleState, canon: boolean) => line(s.swapped
+  const backHash = (s: BattleState, canon: boolean) => line(s.swapped && !mayLeave
     ? s.back.map((u) => String(buildOf.get(u.key)))
-    : s.back.map((u) => unitHash(u, s.wave)), canon);
+    : s.back.map((u) => unitHash(u, s.wave)), canon && !mayLeave); // who is first in line comes in first
   // Enemy HPs and the field layout (which slot each enemy is in) give the
   // reserve too: an enemy not on the field with full HP has not entered yet.
   const enemyHashes = new WeakMap<readonly Enemy[], string>();
@@ -654,6 +669,8 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
         if (!last && s.back.length > 0 && s.wave + (e.deferred.at === 'delay' ? e.deferred.turns : 1) <= lastWave) relevant = true;
         continue;
       }
+      // A seal or stun that gives a trait another effect asks for (Cnoc na Riabh S2).
+      if (v?.value && isHarmful(e) && e.target !== 'enemy' && e.target !== 'enemyAll' && e.buffTraits?.some((t) => markChecked.has(t))) relevant = true;
       if (!v || v.value === 0 || e.kind === 'orderChange' || e.kind === 'lossNp' || isHarmful(e)) continue;
       // Stars: for a star option this turn when the hand is short (gainStar),
       // or a later turn (regainStar).
@@ -789,19 +806,29 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
     if (!s.swapped && s.back.length > 0 && swapMcs.some((i) => s.mcCd[i] === 0)) {
       for (let fi = 0; fi < s.front.length && !stop; fi++) {
         if (!s.front[fi]) continue;
-        for (let bi = 0; bi < s.back.length && !stop; bi++) outNode(s, fi, bi, 1);
+        for (let bi = 0; bi < s.back.length && !stop; bi++) outNode(s, fi, bi, 0);
       }
     }
     turnStarts.pop();
     turnClears.pop();
   }
 
-  /** Swapping turn: use/skip over the outgoing unit's skills k..3, then the swap, then the full recursion. */
-  function outNode(s: BattleState, fi: number, bi: number, k: number): void {
+  /**
+   * Whether the unit going out may be back in time to fire: enough of the
+   * others may die or retreat to bring in everyone up to its place in the line.
+   */
+  const mayReturn = (s: BattleState, fi: number, bi: number) => mayLeave && s.wave !== lastWave && !!(s.front[fi]!.svt.np ?? s.front[fi]!.svt.supportNp)
+    && [...s.front.filter((u, i): u is Unit => !!u && i !== fi), s.back[bi]!].filter(leaves).length > bi;
+  /**
+   * Swapping turn: use/skip over the outgoing unit's skills (and, when it may
+   * return, over what the others can give it), then the swap, then the full recursion.
+   */
+  function outNode(s: BattleState, fi: number, bi: number, k: number, order = orderFor(s),
+    list: readonly Move[] = [...order.filter((m) => m.kind === 'skill' && m.slot === fi), ...(mayReturn(s, fi, bi) ? order.filter((m) => m.kind === 'mc' || m.slot !== fi) : [])]): void {
     if (tick()) return;
-    if (!visit(`${lastKey(s)}O${fi}${bi}${k}${stateHash(s, false)}`)) return;
+    if (!visit(`${lastKey(s)}O${fi}${bi}${k}${orderMatters ? `o${orderIds.get(order)}` : ''}${stateHash(s, false)}`)) return;
     const last = s.wave === lastWave;
-    if (k === 4) {
+    if (k === list.length) {
       for (const o of swapOptions(s, fi, bi, last)) {
         if (boundFails(o.state)) continue;
         cur().push(o.step); acts++;
@@ -811,7 +838,12 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
       }
       return;
     }
-    branch(s, expand(s, { kind: 'skill', slot: fi, num: k as 1 | 2 | 3 }, last), last, (x) => outNode(x, fi, bi, k + 1));
+    const m = list[k], out = s.front[fi]!.key;
+    // Of the others' skills only what reaches the unit going out.
+    const options = m.kind === 'skill' && m.slot === fi ? expand(s, m, last)
+      : effectsOf(s, m).some((e) => e.target === 'ptAll' || e.target === 'ptOne' || e.target === 'ptOther')
+        ? expand(s, m, last).filter((o) => o.step.target === undefined || o.step.target === out) : [];
+    branch(s, options, last, (x) => outNode(x, fi, bi, k + 1, order, list));
   }
 
   /** Skip or use (each option); on the last turn a usable move is always used. */
@@ -1017,8 +1049,8 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
 
   /**
    * Every ordered NP sequence from s. The turn's target (one per turn, chosen
-   * before the NPs, see fireNp) is chosen lazily, at the first single-target
-   * NP: the distinct outcomes are each enemy alive at the phase start and
+   * before the NPs, see fireNp) is chosen lazily, at the first NP it matters
+   * to (single-target, or an AoE one with a debuff on the target: Yamato Takeru): the distinct outcomes are each enemy alive at the phase start and
    * still alive now, plus the auto target when one of them has died. The
    * choice (a slot at the phase start) goes on the turn's first NP step.
    * start: the state at the phase start; first: index of the turn's first NP
@@ -1033,7 +1065,7 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
       // A support NP only before some damage NP still to come (it cannot clear).
       if (np.noDamage && !s.front.some((o, i) => o && o.svt.np && !o.svt.np.noDamage && !(used & (1 << i)) && canNp(o) && (o.gauge >= 10000 || supportCharge(u) > 0))) continue;
       fired = true;
-      for (const ti of targetChoices(s, start, np.aoe)) {
+      for (const ti of targetChoices(s, start, np.aoe && !np.extra.some((e) => e.target === 'enemy'))) {
         if (tick()) return;
         stats.npFires++;
         let r: ReturnType<typeof fireNp>;
@@ -1057,8 +1089,8 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
     if (!fired) recordShort(s);
   }
   /** Target slots (at the phase start) worth trying for this NP; [undefined] = no choice to make now. */
-  function targetChoices(s: BattleState, start: BattleState, aoe: boolean): (number | undefined)[] {
-    if (aoe || s.target >= 0) return [undefined];
+  function targetChoices(s: BattleState, start: BattleState, anyTarget: boolean): (number | undefined)[] {
+    if (anyTarget || s.target >= 0) return [undefined];
     const startLiving = livingSlots(start);
     if (startLiving.length < 2) return [undefined];
     const alive = startLiving.filter((sl) => s.enemies[start.field[sl]].hp > 0);
@@ -1117,16 +1149,18 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
    * in the same state. That line is explored (the no-swap branch of this turn
    * with the same steps, then the swap next turn).
    */
-  // Not when either unit regains NP, or stars when stars matter: who is on
-  // the field at the turn end decides the next turn's gauge and stars.
+  // Not when either unit regains NP, or stars when stars matter, or the one
+  // coming in has a buff that grows or an effect still to come: who is on the
+  // field at the turn end decides them.
   function swapDelayed(end: BattleState): boolean {
     const sw = cur().find((x) => x.swap);
-    if (!sw) return false;
+    if (!sw || mayLeave) return false; // the one that went out may be next in line
     const [fi, bi] = sw.swap!;
     const start = turnStarts[turnStarts.length - 1];
     const regen = (u: Unit | null | undefined, k: 'regainStar' | 'regainNp') => !!u?.buffs.some((b) => b.kind === k);
     if (starsMatter && (regen(start.back[bi], 'regainStar') || regen(start.front[fi], 'regainStar'))) return false;
     if (regen(start.back[bi], 'regainNp') || regen(start.front[fi], 'regainNp')) return false;
+    if (start.back[bi]?.pending.length || start.back[bi]?.buffs.some((b) => b.grow)) return false;
     return end.front[fi] === start.back[bi];
   }
   const stepKeys = new WeakMap<Step, string>();
@@ -1151,11 +1185,13 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
   // Also true for a skill with a demerit (isHarmful): using it a turn later is
   // not "at least as good" (the demerit lasts into later turns).
   // And for a star option: the stars on hand do not carry over to next turn.
+  // And for what works at every turn end (NP or star regeneration, a growing
+  // buff): a turn later is one turn end less.
   function deferredStep(x: Step, s: BattleState): boolean {
     if (x.opt) return true;
-    if (x.kind === 'mc') return mc.skills[x.num! - 1].effects.some((e) => e.deferred || isHarmful(e));
-    const u = [...s.front, ...s.back].find((v) => v?.key === x.unit)!;
-    return !!u.svt.skills.find((k) => k.num === x.num)?.effects.some((e) => e.deferred || isHarmful(e));
+    const u = x.kind === 'mc' ? null : [...s.front, ...s.back].find((v) => v?.key === x.unit)!;
+    const sk = u ? u.svt.skills.find((k) => k.num === x.num) : mc.skills[x.num! - 1];
+    return !!sk?.effects.some((e) => e.deferred || isHarmful(e) || e.grow || e.kind === 'regainNp' || (starsMatter && e.kind === 'regainStar'));
   }
   /**
    * A skill that puts its target to sleep at this turn's end (Oberon S3),

@@ -366,6 +366,42 @@ describe('solve: targeted cases against brute force', () => {
     const team = [member({ ...altria, skills: [] }, 'alt', { npLv: 5 }), member(s, 's')];
     expect(againstBrute(team, quest([5000], [5000], [5000]))).toBe(3);
   });
+  it('NP regeneration is used on the turn it needs, not put off because it changed nothing there', () => {
+    // B needs both turn ends of S1 (10% each) next to S3's 60% and the MC's 20%: S1 on turn 1 only.
+    const shot: CompactServant = { ...altria, id: 9325, skills: [], np: { ...altria.np!, extra: [] } };
+    const s = supp(9326, skill(1, 7, eff('regainNp', 'ptAll', 1000, 3)), skill(2, 7, eff('gainNp', 'ptOne', 10000)), skill(3, 7, eff('gainNp', 'ptOne', 6000)));
+    const team = [member(shot, 'a', { npLv: 5, ce: kaleidoscope, ceLv: 100, ceMlb: true }), member({ ...shot, id: 9327 }, 'b', { npLv: 5 }), member(s, 's')];
+    expect(againstBrute(team, quest([5000], [5000], [5000]))).toBe(4);
+  });
+  it('the enemy an AoE NP puts its debuff on is chosen (Yamato Takeru)', () => {
+    const shot: CompactServant = { ...altria, id: 9328, skills: [], np: { ...altria.np!, extra: [{ ...eff('cardResDown', 'enemy', 500, 1), cards: ['buster'], pre: true }] } };
+    const team = [member(shot, 'a', { npLv: 5, ce: kaleidoscope, ceLv: 100, ceMlb: true })];
+    const dealt = 1e9 - fireNp(initBattle(team, mcCombat, 10, quest([1000, 1e9]), constants), 'a').state.enemies[1].hp;
+    const q = quest([1000, Math.floor(dealt * 1.2)]);
+    expect(againstBrute(team, q)).toBe(0);
+    expect(run(team, mcB, q).solutions[0].turns[0]).toEqual([{ kind: 'np', unit: 'a', targetIndex: 1 }]);
+  });
+  it.each(['mark', 'sealSkill'] as const)('a skill that needs a trait another one gives (%s) comes after it (Tezcatlipoca S3, S1; Cnoc na Riabh S2, S1)', (kind) => {
+    const shot: CompactServant = { ...altria, id: 9341, skills: [], np: { ...altria.np!, extra: [] } };
+    const s = supp(9342, skill(1, 7, { ...eff('gainNp', 'ptAll', 10000), holderTraits: [2873] }), skill(2, 7, { ...eff(kind, 'ptOther', 1, 3), buffTraits: [2873] }));
+    // Not against the brute force: it plays the skills in list order.
+    expect(run([member(shot, 'a', { npLv: 5 }), member(s, 's')], mcB, quest([5000])).solutions[0]?.actions).toBe(2);
+  });
+  it('the unit swapped out is charged first and comes back when another one dies (Arash)', () => {
+    // A's S1 charges B and C; B or C goes out for S, who charges A; A dies firing
+    // and the one that went out, first in line, is back at 100%. Wave 1 needs A's NP,
+    // wave 2 both of the others'.
+    const swapOnly: CompactMC = { ...mcB, id: 9343, skills: [mcB.skills[2]] };
+    const shot: CompactServant = { ...altria, id: 9344, skills: [], np: { ...altria.np!, extra: [] } };
+    const arash: CompactServant = { ...shot, id: 9345, skills: [skill(1, 7, eff('gainNp', 'ptOther', 10000))], np: { ...shot.np!, mult: shot.np!.mult.map((x) => x.map((v) => v * 3)), extra: [eff('selfDeath', 'self', 1)] } };
+    const s = supp(9346, skill(1, 7, eff('gainNp', 'ptOne', 10000)));
+    const team = [member(arash, 'a', { npLv: 5 }), member(shot, 'b', { npLv: 5 }), member({ ...shot, id: 9347 }, 'c', { npLv: 5 }), member(s, 's')];
+    const dealt = 1e9 - fireNp(initBattle([member(shot, 'b', { npLv: 5, ce: kaleidoscope, ceLv: 100, ceMlb: true })], swapOnly, 10, quest([1e9]), constants), 'b').state.enemies[0].hp;
+    const q = quest([Math.floor(dealt * 2.5)], [Math.floor(dealt * 1.2)]);
+    const r = run(team, swapOnly, q);
+    expect(r.solutions[0]?.actions).toBe(3);
+    checkSolutions(team, swapOnly, q, r.solutions);
+  });
   it('an NP that charges its allies', () => {
     const charger: CompactServant = { ...altria, id: 9331, skills: [],
       np: { ...altria.np!, extra: [eff('gainNp', 'ptOther', 5000)] } };
