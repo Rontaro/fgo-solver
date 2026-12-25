@@ -9,6 +9,7 @@ export const it: Messages = {
     continue: 'Continua',
   },
   app: {
+    reload: 'Ricarica', update: 'Aggiorna', newVersion: 'Nuova versione online: tocca per aggiornare',
     region: 'Regione',
     language: 'Lingua',
     tabs: { roster: 'Roster', catalog: 'Catalogo', solver: 'Solver', teams: 'Team', results: 'Risultati', settings: 'Impostazioni' },

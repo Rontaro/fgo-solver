@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from './app/Link';
 import { RegionDataProvider, useRegionData } from './app/RegionData';
+import { ReloadButton } from './app/ReloadButton';
 import { PATHS, usePage, type Page } from './app/router';
 import type { Region } from './data/types';
 import { CatalogPage } from './catalog/CatalogPage';
@@ -63,7 +64,7 @@ function Shell() {
               ))}
             </nav>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {(page === 'app' || page === 'events') && <div className="flex overflow-hidden rounded-md border border-gold-500/35" role="group" aria-label={t.app.region}>
               {REGIONS.map((r) => (
                 <button key={r} onClick={() => setRegion(r)} aria-pressed={region === r} className={segCls(region === r)}>
@@ -78,6 +79,7 @@ function Shell() {
                 </button>
               ))}
             </div>
+            <ReloadButton />
           </div>
         </div>
         {page === 'app' && <nav className="mx-auto flex max-w-6xl px-4">

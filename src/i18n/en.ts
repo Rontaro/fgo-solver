@@ -8,6 +8,7 @@ export const en = {
     continue: 'Continue',
   },
   app: {
+    reload: 'Reload', update: 'Update', newVersion: 'New version online: tap to update',
     region: 'Region',
     language: 'Language',
     tabs: { roster: 'Roster', catalog: 'Catalog', solver: 'Solver', teams: 'Teams', results: 'Results', settings: 'Settings' },

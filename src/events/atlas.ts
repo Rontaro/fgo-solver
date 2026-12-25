@@ -1,4 +1,4 @@
-import { get, set } from 'idb-keyval';
+import { get, set, update } from 'idb-keyval';
 import type { Region } from '../data/types';
 import { forecast, gssrGroups, lastRateUps, type Expected, type Pool, type RawEvent, type RawGacha } from './forecast';
 
@@ -70,6 +70,10 @@ function cached<T extends object>(key: string, ttl: number, load: () => Promise<
   inFlight.set(key, p);
   return p;
 }
+
+/** The next load asks Atlas Academy again; the old copies stay for when it does not answer. */
+export const expireEvents = () => Promise.all([`${V}:live:NA`, `${V}:live:JP`, `${V}:forecast`].map((key) =>
+  update<{ at: number; value: unknown } | undefined>(key, (old) => old && { ...old, at: 0 }))).catch(() => { /* storage unavailable: nothing kept */ });
 
 const loadServants = async (region: Region): Promise<Map<number, Servant>> => {
   const { list } = await cached(`${V}:servants:${region}`, SERVANTS_MS, async () => ({
