@@ -115,6 +115,12 @@ function dreamOf({ m, list }: Plan): TeamMember {
   return { ...m, ce: { ...top, atkGrowth: [Math.max(...list.flatMap((x) => x.c.ce.atkGrowth))], effects, effectsMlb: effects }, ceLv: 1, ceMlb: true };
 }
 
+/** The user's own CEs worth wearing on one member, by what the team lacks. */
+export function ownCesFor(team: readonly TeamMember[], key: string, pool: CePool, best: Partial | null, eventId: number, max: number): TeamMember[][] {
+  const plan = plansFor(team, new Set([key]), { own: pool.own, any: [] }, shortOf(best), eventId).find((p) => p.m.key === key);
+  return (plan?.list ?? []).slice(0, max).map(({ c }) => wear(team, withCe(plan!.m, c)));
+}
+
 const wear = (team: readonly TeamMember[], ...xs: TeamMember[]) => team.map((y) => xs.find((x) => x.key === y.key) ?? y);
 const hintOf = (m: TeamMember, c: CeFillChoice, from: Plan['list'][number]['from']): CeHint =>
   ({ key: m.key, ceNo: c.ce.collectionNo, lv: Math.min(c.lv, c.ce.atkGrowth.length), mlb: c.mlb, from: from === 'own' ? 'own' : 'any' });

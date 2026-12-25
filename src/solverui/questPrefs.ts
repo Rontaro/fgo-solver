@@ -5,7 +5,7 @@ import type { Region } from '../data/types';
 export interface RecentNode { id: number; phase: number }
 export const MAX_RECENT = 8;
 
-const key = (kind: 'recent' | 'favs', region: Region) => `fgo-solver:quests:${kind}:${region}`;
+const key = (kind: 'recent' | 'favs' | 'plan', region: Region) => `fgo-solver:quests:${kind}:${region}`;
 
 function read<T>(k: string, ok: (v: unknown) => v is T, fallback: T): T {
   try {
@@ -22,6 +22,9 @@ const isRecent = (v: unknown): v is RecentNode[] => Array.isArray(v)
 const isIds = (v: unknown): v is number[] => Array.isArray(v) && v.every(Number.isInteger);
 
 export const loadRecent = (r: Region) => read(key('recent', r), isRecent, []).slice(0, MAX_RECENT);
+/** The nodes of the upgrade planner. */
+export const loadPlan = (r: Region) => read(key('plan', r), isRecent, []);
+export const savePlan = (r: Region, list: RecentNode[]) => write(key('plan', r), list);
 export const loadFavs = (r: Region) => read(key('favs', r), isIds, []);
 
 /** Puts `node` first (dropping older entries for the same quest), keeps MAX_RECENT. */

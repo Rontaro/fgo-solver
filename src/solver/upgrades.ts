@@ -49,7 +49,8 @@ function upgradesOf(m: TeamMember, stats: boolean): Omit<Upgrade, 'key'>[] {
   return out;
 }
 
-function maxed(m: TeamMember, stats: boolean): TeamMember {
+/** A member with every upgrade at once. */
+export function maxed(m: TeamMember, stats: boolean): TeamMember {
   let x = m;
   for (const u of upgradesOf(m, stats)) x = upgraded(x, u, stats) ?? x;
   return x;

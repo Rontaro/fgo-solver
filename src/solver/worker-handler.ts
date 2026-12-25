@@ -4,6 +4,7 @@ import { questFromAtlas, UnsupportedQuestError, type RawQuest } from '../engine/
 import { findClosest, further, solve, type Partial, type Solution, type SolveResult, type SolveStats } from './solve';
 import { findCePairs, findCes, type CeHint, type CePool } from './ces';
 import { findUpgrades } from './upgrades';
+import { checkInvests, investNode, type Invest, type InvestNode, type InvestResult } from './invest';
 import { autocomplete, type AutocompleteDeps, type AutocompleteResult, type CeFill, type Slot } from './autocomplete';
 
 /*
@@ -34,8 +35,11 @@ export type AutocompletePayload = Common & QuestInput & {
   ownKeys?: string[]; cePool?: CePool; eventId?: number;
 };
 
+/** The upgrade planner, one node at a time: what gives a 3T there, or which of `check` do on the teams already tried. */
+export type InvestPayload = Omit<InvestNode, 'quest'> & QuestInput & { kind: 'invest'; maxMs: number; check?: { tried: TeamMember[][]; invests: Invest[] } };
+
 export type InMsg =
-  | { type: 'solve'; id: number; payload: SolvePayload | AutocompletePayload }
+  | { type: 'solve'; id: number; payload: SolvePayload | AutocompletePayload | InvestPayload }
   | { type: 'cancel'; id: number };
 
 export interface Progress { triedTeams: number; solutions: number; ms: number }
@@ -45,6 +49,7 @@ export type OutMsg =
   | { type: 'ce'; id: number; hint: CeHint; /** autocomplete: the team it is for */ team?: string[] }
   /** The team's own search is over without a 3T: from here on it is about hints. */
   | { type: 'hints'; id: number }
+  | { type: 'invest'; id: number; result?: InvestResult; /** same order as check.invests: who carries it, or null */ checked?: (number | null)[] }
   | { type: 'progress'; id: number; stats: Progress | SolveStats }
   /** cache: the complete solves this run added (autocomplete only). */
   | { type: 'done'; id: number; result: SolveResult | AutocompleteResult; cache?: [string, Solution[]][] }
@@ -82,6 +87,11 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
   jobs.set(id, cancel);
   try {
     const quest = 'quest' in p ? p.quest : questFromAtlas(p.rawQuest);
+    if (p.kind === 'invest') {
+      const node: InvestNode = { ...p, quest }, opts = { maxMs: p.maxMs, cancel };
+      post({ type: 'invest', id, ...(p.check ? { checked: checkInvests(node, p.check.tried, p.check.invests, opts) } : { result: investNode(node, opts) }) });
+      return;
+    }
     if (p.kind === 'team') {
       const result = (deps.solve ?? solve)(p.team, p.mc, p.mcLv, quest, p.constants, {
         maxMs: p.maxMs, maxSolutions: p.maxSolutions, cancel,

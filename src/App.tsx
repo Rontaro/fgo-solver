@@ -21,9 +21,10 @@ import { useSession } from './sync/api';
 import { IdbRosterStore } from './roster/store';
 import { forRoster, readTeam } from './saved/share';
 import { inviteFromUrl } from './sync/invite';
+import { InvestPage } from './invest/InvestPage';
 import type { SolverLoad } from './solverui/SolverPage';
 
-type Tab = 'roster' | 'catalog' | 'solver' | 'teams' | 'results';
+type Tab = 'roster' | 'catalog' | 'solver' | 'invest' | 'teams' | 'results';
 const REGIONS: Region[] = ['NA', 'JP'];
 
 /** The site's mark (also the favicon's shape). */
@@ -74,7 +75,7 @@ function Shell() {
   const [lang, setLang] = useLang();
   const segCls = (on: boolean) => `px-3 py-1 text-sm ${on ? 'bg-gold-500 font-semibold text-night-950' : 'text-night-300 hover:text-gold-200'}`;
   const tabCls = (t: Tab) =>
-    `min-w-0 flex-1 border-b-2 px-1 py-2.5 text-sm sm:flex-none sm:px-4 ${tab === t ? 'border-gold-500 font-semibold text-gold-200' : 'border-transparent text-night-300 hover:text-gold-200'}`;
+    `flex-auto border-b-2 px-0.5 py-2.5 text-xs sm:flex-none sm:px-4 sm:text-sm ${tab === t ? 'border-gold-500 font-semibold text-gold-200' : 'border-transparent text-night-300 hover:text-gold-200'}`;
   const navCls = (p: Page) =>
     `border-b pb-0.5 text-sm tracking-wide ${page === p ? 'border-gold-500 text-gold-200' : 'border-transparent text-night-300 hover:text-gold-200'}`;
   const iconCls = (p: Page) =>
@@ -122,6 +123,7 @@ function Shell() {
           <button className={tabCls('roster')} onClick={() => setTab('roster')}>{t.app.tabs.roster}</button>
           <button className={tabCls('catalog')} onClick={() => setTab('catalog')}>{t.app.tabs.catalog}</button>
           <button className={tabCls('solver')} onClick={() => setTab('solver')}>{t.app.tabs.solver}</button>
+          <button className={tabCls('invest')} onClick={() => setTab('invest')}>{t.app.tabs.invest}</button>
           <button className={tabCls('teams')} onClick={() => setTab('teams')}>{t.app.tabs.teams}</button>
           <button className={tabCls('results')} onClick={() => setTab('results')}>{t.app.tabs.results}</button>
         </nav>}
@@ -146,6 +148,7 @@ function Shell() {
         )}
         {loading && <p className="text-night-400">{t.app.loading(region)}</p>}
         {data && (tab === 'roster' ? <RosterPage /> : tab === 'catalog' ? <CatalogPage /> : tab === 'solver' ? <SolverPage load={load} />
+          : tab === 'invest' ? <InvestPage key={region} onLoad={openInSolver} />
           : tab === 'teams' ? <TeamsPage onLoad={openInSolver} /> : <ResultsPage onLoad={openInSolver} />)}
       </main>}
       <Footer />
