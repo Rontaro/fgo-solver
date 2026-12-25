@@ -1,0 +1,45 @@
+import type { OwnedServant } from '../roster/types';
+
+export type Amount = [itemId: number, amount: number];
+/** public/data/mats.json, from JP's servants (the ones NA will have included): ascensions 1-4 and skill levels 1 to 10. */
+export interface MatsData { items: Record<string, { name: string; icon: string }>; servants: Record<string, { a: Amount[][]; s: Amount[][] }> }
+type Levels = Pick<OwnedServant, 'lv' | 'skillLv'>;
+
+const MAX_LV = [65, 60, 65, 70, 80, 90];
+export const add = (to: Map<number, number>, l: Amount[]) => { for (const [id, n] of l) to.set(id, (to.get(id) ?? 0) + n); return to; };
+
+/** What a servant still needs for the last ascension and the three skills at `target`. The roster has no ascension: the level tells it. */
+export function need(m: { a: Amount[][]; s: Amount[][] }, rarity: number, o: Levels, target: number, to = new Map<number, number>()) {
+  m.a.forEach((l, i) => { if (o.lv <= MAX_LV[rarity] - 40 + 10 * i) add(to, l); });
+  for (const lv of o.skillLv) for (const l of m.s.slice(lv - 1, target - 1)) add(to, l);
+  return to;
+}
+
+interface Gift { type: string; objectId: number; num: number }
+type Gifts = { gifts?: Gift[] }[];
+export interface RawRewards {
+  shop?: { purchaseType: string; targetIds?: number[]; setNum: number; limitNum: number }[];
+  missions?: Gifts; rewards?: Gifts; towers?: { rewards?: Gifts }[]; warBoards?: { stages?: { squares?: { treasures?: Gifts }[] }[] }[];
+  lotteries?: { boxes?: { maxNum: number; gifts?: Gift[] }[] }[];
+}
+/** The items an event gives in full (shop, missions, points, tower, war board) and those of its lottery's boxes; not what its quests drop. */
+export function rewards(d: RawRewards): { fixed: Amount[]; lottery: Amount[] } {
+  const fixed = new Map<number, number>(), lottery = new Map<number, number>();
+  // four-digit ids are the ascension and skill materials and the like, not the event's own items
+  const put = (to: Map<number, number>, id: number, n: number) => { if (id > 1000 && id < 10000 && n > 0) add(to, [[id, n]]); };
+  const gifts = (to: Map<number, number>, l: Gift[] | undefined, times = 1) => { for (const g of l ?? []) if (g.type === 'item') put(to, g.objectId, g.num * times); };
+  for (const s of d.shop ?? []) {
+    if (!s.limitNum) continue;   // no limit: a way to spend what is left, not a reward
+    if (s.purchaseType === 'item') for (const id of s.targetIds ?? []) put(fixed, id, s.setNum * s.limitNum);
+  }
+  const squares = (d.warBoards ?? []).flatMap((w) => w.stages ?? []).flatMap((x) => x.squares ?? []);
+  for (const l of [d.missions, d.rewards, ...(d.towers ?? []).map((x) => x.rewards), ...squares.map((x) => x.treasures)]) for (const x of l ?? []) gifts(fixed, x.gifts);
+  for (const l of d.lotteries ?? []) for (const b of l.boxes ?? []) gifts(lottery, b.gifts, b.maxNum);
+  return { fixed: [...fixed], lottery: [...lottery] };
+}
+
+let data: Promise<MatsData> | null = null;
+export const loadMats = (): Promise<MatsData> => (data ??= fetch('/data/mats.json').then((r) => {
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json() as Promise<MatsData>;
+}).catch((e: unknown) => { data = null; throw e; }));

@@ -173,6 +173,8 @@ async function buildRegion(region) {
   const rawMcs = await get(`/export/${region}/nice_mystic_code.json`);
   const triggers = await triggerLookup(region, info.hash, [...rawServants, ...transformTargets, ...rawCes, ...rawMcs]);
 
+  if (region === 'JP') await writeMats(rawServants);
+
   const dropped = [];
   const servants = rawServants.map((s) => {
     const parts = [];
@@ -252,6 +254,19 @@ async function buildRegion(region) {
     cesUnsupported: ces.filter((c) => c.unsupported.length).length,
     classGaps: classGapList,
   };
+}
+
+/*
+ * mats.json, for the Events page: what each servant's ascensions and skills take. One file from JP, which has every
+ * servant of NA and the coming ones; names in English where Atlas Academy has them.
+ */
+const amounts = (stages) => Object.entries(stages ?? {}).sort((a, b) => a[0] - b[0]).map(([, x]) => x.items.map((i) => [i.item.id, i.amount]));
+async function writeMats(jpServants) {
+  const servants = Object.fromEntries(jpServants.map((s) => [s.collectionNo, { a: amounts(s.ascensionMaterials), s: amounts(s.skillMaterials) }]));
+  const used = new Set(Object.values(servants).flatMap((m) => [...m.a, ...m.s].flat().map(([id]) => id)));
+  const items = Object.fromEntries((await get('/export/JP/nice_item_lang_en.json')).filter((i) => used.has(i.id)).map((i) => [i.id, { name: i.name, icon: i.icon }]));
+  await writeFile('public/data/mats.json', JSON.stringify({ items, servants }));
+  console.log(`[JP] mats.json: ${Object.keys(servants).length} servants, ${Object.keys(items).length} items`);
 }
 
 const results = [];

@@ -18,7 +18,9 @@ import { pinOf, samePin, togglePin, useFollow, type Pin } from './follow';
 import { FollowSection, ServantStar, StarButton } from './FollowSection';
 import { bannerName, className, date, dateTime, itemName, rateUpsOf, timeLeft, type Sheet } from './format';
 import { poolName } from './pools';
+import { Materials } from './Materials';
 import { QuartzCalc } from './QuartzCalc';
+import { QuartzPlan } from './QuartzPlan';
 
 type OpenSolver = (l: Omit<SolverLoad, 'n'>) => void;
 
@@ -521,6 +523,8 @@ function Personal({ live, slot, now, onOpen }: { live: Live | null; slot: number
   return <>
     <ServantFinder live={live} data={data} now={now} onOpen={onOpen} />
     <FollowSection live={live} data={data} now={now} onOpen={onOpen} />
+    <QuartzPlan live={live} data={data} now={now} />
+    <Materials live={live} data={data} now={now} />
   </>;
 }
 
