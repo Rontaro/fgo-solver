@@ -7,6 +7,8 @@ describe('pageFor', () => {
     expect(pageFor('/app')).toBe('app');
     expect(pageFor('/app/')).toBe('app');
     expect(pageFor('/app/solver')).toBe('app');
+    expect(pageFor('/events')).toBe('events');
+    expect(pageFor('/events/')).toBe('events');
     expect(pageFor('/about')).toBe('about');
     expect(pageFor('/about/')).toBe('about');
     expect(pageFor('/About')).toBe('about');

@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 
 /** The top-level pages. Anything unknown falls back to the landing page. */
-export type Page = 'landing' | 'app' | 'about';
+export type Page = 'landing' | 'app' | 'events' | 'about';
 
-export const PATHS: Record<Page, string> = { landing: '/', app: '/app', about: '/about' };
+export const PATHS: Record<Page, string> = { landing: '/', app: '/app', events: '/events', about: '/about' };
 
-/** Maps a location pathname to its page: `/app` and `/app/...` are the app, `/about` is About, the rest is Landing. */
+/** Maps a location pathname to its page: `/app` and `/app/...` are the app, `/events` is Events, `/about` is About, the rest is Landing. */
 export function pageFor(pathname: string): Page {
   const p = pathname.replace(/\/+$/, '').toLowerCase() || '/';
   if (p === '/app' || p.startsWith('/app/')) return 'app';
+  if (p === '/events') return 'events';
   if (p === '/about') return 'about';
   return 'landing';
 }

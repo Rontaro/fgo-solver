@@ -6,6 +6,7 @@ import type { Region } from './data/types';
 import { CatalogPage } from './catalog/CatalogPage';
 import { RosterPage } from './roster/RosterPage';
 import { SolverPage } from './solverui/SolverPage';
+import { EventsPage } from './events/EventsPage';
 import { I18nProvider, LANGS, useLang, useT } from './i18n';
 import { AboutPage } from './pages/AboutPage';
 import { Footer } from './pages/Footer';
@@ -38,14 +39,14 @@ function Shell() {
   const [load, setLoad] = useState<SolverLoad | null>(null);
   const openInSolver = (l: Omit<SolverLoad, 'n'>) => { setLoad({ ...l, n: Date.now() }); setTab('solver'); };
   const t = useT();
-  useEffect(() => { document.title = page === 'about' ? t.titles.about : t.titles.default; }, [page, t]);
+  useEffect(() => { document.title = page === 'about' ? t.titles.about : page === 'events' ? t.titles.events : t.titles.default; }, [page, t]);
   const [lang, setLang] = useLang();
   const segCls = (on: boolean) => `px-3 py-1 text-sm ${on ? 'bg-gold-500 font-semibold text-night-950' : 'text-night-300 hover:text-gold-200'}`;
   const tabCls = (t: Tab) =>
     `border-b-2 px-4 py-2.5 text-sm ${tab === t ? 'border-gold-500 font-semibold text-gold-200' : 'border-transparent text-night-300 hover:text-gold-200'}`;
   const navCls = (p: Page) =>
     `border-b pb-0.5 text-sm tracking-wide ${page === p ? 'border-gold-500 text-gold-200' : 'border-transparent text-night-300 hover:text-gold-200'}`;
-  const navItems: [Page, string][] = [['landing', t.nav.home], ['app', t.nav.app], ['about', t.nav.about]];
+  const navItems: [Page, string][] = [['landing', t.nav.home], ['app', t.nav.app], ['events', t.nav.events], ['about', t.nav.about]];
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -63,7 +64,7 @@ function Shell() {
             </nav>
           </div>
           <div className="flex gap-2">
-            {page === 'app' && <div className="flex overflow-hidden rounded-md border border-gold-500/35" role="group" aria-label={t.app.region}>
+            {(page === 'app' || page === 'events') && <div className="flex overflow-hidden rounded-md border border-gold-500/35" role="group" aria-label={t.app.region}>
               {REGIONS.map((r) => (
                 <button key={r} onClick={() => setRegion(r)} aria-pressed={region === r} className={segCls(region === r)}>
                   {r}
@@ -90,6 +91,7 @@ function Shell() {
       </header>
 
       {page === 'landing' && <main className="flex-1"><LandingPage /></main>}
+      {page === 'events' && <main className="flex-1"><EventsPage key={region} region={region} /></main>}
       {page === 'about' && <main className="flex-1"><AboutPage /></main>}
       {page === 'app' && <main className="mx-auto w-full max-w-6xl flex-1 space-y-4 px-4 py-6">
         {data?.stale && (
