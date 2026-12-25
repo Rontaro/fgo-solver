@@ -4,6 +4,18 @@ Finds 3-turn farming setups for Fate/Grand Order nodes, with your own servants a
 
 Pick a quest and a team, or leave slots on "Any" and let the solver choose. It gives the order of skills, targets, Mystic Code and Noble Phantasms, turn by turn, with the damage margin on each wave. Everything runs in the browser; no account is needed.
 
+## Example
+
+A level 90+ node, Pirate Hunt - Pride+ Rank, with Morgan at NP1 and a level 100 MLB Kaleidoscope. One Koyanskaya of Light is the friend support.
+
+![The node's three waves and the team](docs/images/node-and-team.png)
+
+The solver's answer. The percentages are the damage margin on each wave: 100% is exactly enough to clear it at the lowest damage roll.
+
+![The 3-turn solution, turn by turn](docs/images/solution.png)
+
+To try it, open the Solver tab and choose "Load an example".
+
 ## What it does not do
 
 - It uses NPs only: no face cards, no critical hits.
@@ -12,6 +24,19 @@ Pick a quest and a team, or leave slots on "Any" and let the solver choose. It g
 - It can miss a 3T that exists. "Any" searches also stop at a time limit.
 
 The [About page](https://fgo.rontaro.com/about) explains the rules of the calculation.
+
+## How it's tested
+
+- **Automated tests** (`npm test`) cover the battle rules, the solver and the app. Some replay whole fights and compare the numbers with Chaldea's Laplace simulator.
+- **Teams shared by players.** We replayed 2,000 teams from [Chaldea](https://chaldea.center) that clear their node in three turns in Laplace. Results on 4 December 2026:
+
+| Check | Result |
+|---|---|
+| Our engine also clears the node | 1,082 of 1,983 teams it could load (55%) |
+| Same, leaving out teams that fail and use something we know is not modelled | 1,082 of 1,378 (79%) |
+| Starting from those 1,082 teams, the solver finds a 3T by itself in 10 seconds | 851 (79%) |
+
+So the solver misses some clears that exist. This comparison does not measure the opposite mistake, a 3T shown here that fails in game: if you find one, please report it. The [full report](test/laplace/report.md) lists the causes.
 
 ## Report a wrong result
 
