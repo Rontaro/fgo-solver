@@ -3,6 +3,7 @@ import type { QuestWar, Region } from '../data/types';
 import { questFromAtlas, UnsupportedQuestError, type RawQuest } from '../engine/quest';
 import { loadFavs, loadRecent, pushRecent, saveFavs, saveRecent, type RecentNode } from './questPrefs';
 import { lastPhase, questIndex, searchQuests, type QuestItem } from './questSearch';
+import { LevelBadge } from '../app/LevelBadge';
 import { useT } from '../i18n';
 
 export interface PickedQuest { raw: RawQuest; label: string; unsupported: readonly string[] | null; id: number; phase: number; eventId: number }
@@ -143,6 +144,7 @@ export function QuestPicker({ region, wars, onChange, preset }: {
             <span className="block truncate font-medium">{item.quest.name}</span>
             <span className="block truncate text-xs text-night-400">{where(item)}</span>
           </span>
+          <LevelBadge lv={item.quest.lv} />
           <TypeBadge type={item.quest.type} />
           {item.quest.phases.length > 1 && (
             <details className="text-xs text-night-400">
@@ -195,6 +197,7 @@ export function QuestPicker({ region, wars, onChange, preset }: {
                   <span className="block truncate">{it.quest.name}</span>
                   <span className="block truncate text-xs text-night-500">{where(it)}</span>
                 </span>
+                <LevelBadge lv={it.quest.lv} />
                 <TypeBadge type={it.quest.type} />
               </li>
             ))}

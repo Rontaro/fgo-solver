@@ -1,3 +1,4 @@
+import { NumberInput } from '../app/NumberInput';
 import { useMemo, useState } from 'react';
 import { FaceIcon } from '../app/ServantIcon';
 import type { CompactCE } from '../data/types';
@@ -89,7 +90,7 @@ export function CePicker({ title, ces, value, onChange, onClose, ownedCes = [], 
     <Modal title={title} onClose={onClose}>
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <span className="text-night-400">{t.ceLevel}</span>
-        <input type="number" min={1} max={maxLv} value={value.ceLv} aria-label={t.ceLevel} onChange={(e) => setLv(Number(e.target.value))}
+        <NumberInput min={1} max={maxLv} value={value.ceLv} label={t.ceLevel} onChange={setLv}
           className="w-20 rounded border border-night-700 bg-night-800 px-2 py-1 text-sm text-night-100 focus:border-gold-500 focus:outline-none" />
         <div className="flex rounded bg-night-800 p-0.5" role="group" aria-label={t.ceLevel}>
           {[1, maxLv].map((lv) => (
@@ -142,7 +143,7 @@ export function CePicker({ title, ces, value, onChange, onClose, ownedCes = [], 
             {first && (
               <label className="flex items-center gap-1.5">
                 <span className="text-night-400">{t.ceMin(t.ceGroups[first])}</span>
-                <input type="number" min={0} value={filter.min || ''} onChange={(e) => patchFilter({ min: Math.max(0, Number(e.target.value) || 0) })}
+                <input type="number" inputMode="decimal" min={0} value={filter.min || ''} onChange={(e) => patchFilter({ min: Math.max(0, Number(e.target.value) || 0) })}
                   className="w-20 rounded border border-night-700 bg-night-800 px-2 py-1 text-night-100 focus:border-gold-500 focus:outline-none" />
                 {groupUnit(first) && <span className="text-night-400">{groupUnit(first)}</span>}
               </label>

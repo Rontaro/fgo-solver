@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { LevelBadge } from '../app/LevelBadge';
 import { FaceIcon } from '../app/ServantIcon';
 import { ServantSearch } from '../app/ServantSearch';
 import type { Region } from '../data/types';
@@ -290,9 +291,28 @@ function EventNodes({ eventId, onSolver }: { eventId: number; onSolver: OpenSolv
       <summary className="cursor-pointer text-sm font-semibold text-gold-300">{t.events.nodes(nodes.length)}</summary>
       <ul className="mt-2 space-y-1.5">{nodes.map((q) => (
         <li key={q.id}><button onClick={() => { onSolver({ quest: { id: q.id, phase: lastPhase(q) ?? 1 } }); navigate(PATHS.app); }}
-          className="w-full rounded border border-night-700 px-3 py-2 text-left text-sm hover:border-gold-400">{q.name}</button></li>
+          className="flex w-full items-center gap-3 rounded border border-night-700 px-3 py-2 text-left text-sm hover:border-gold-400">
+          <span className="min-w-0 flex-1">{q.name}</span><LevelBadge lv={q.lv} /></button></li>
       ))}</ul>
     </details>
+  );
+}
+
+/** Where to read more: Atlas Academy has the event's own page, the wiki and the web are searched by name (they also know the Japanese one). */
+function MoreInfo({ id, name, region }: { id: number; name: string; region: Region }) {
+  const t = useT().events;
+  const links = [
+    [t.infoAtlas, `https://apps.atlasacademy.io/db/${region}/event/${id}`],
+    [t.infoWiki, `https://fategrandorder.fandom.com/wiki/Special:Search?query=${encodeURIComponent(name)}`],
+    [t.infoWeb, `https://www.google.com/search?q=${encodeURIComponent(`FGO ${name}`)}`],
+  ];
+  return (
+    <div className="space-y-2 border-t border-gold-500/15 pt-3 text-sm">
+      <h3 className="font-semibold text-gold-300">{t.moreInfo}</h3>
+      <ul className="flex flex-wrap gap-2">{links.map(([label, href]) => (
+        <li key={href}><a href={href} target="_blank" rel="noreferrer" className="inline-block rounded-lg border border-gold-500/50 px-3 py-2 text-gold-300 hover:border-gold-400">{label} ↗</a></li>
+      ))}</ul>
+    </div>
   );
 }
 
@@ -417,6 +437,7 @@ function SheetDialog({ sheet, region, now, onSolver, onClose }: { sheet: Sheet; 
           <Actions entry={real(`event-${sheet.event.id}`, sheet.event.start, sheet.event.end)} />
           <EventNodes eventId={sheet.event.id} onSolver={onSolver} />
           {sheet.event.detail ? <DetailBody detail={sheet.event.detail} region={region} /> : <p className="text-sm text-night-300">{t.events.campaignNote(region)}</p>}
+          <MoreInfo id={sheet.event.id} name={sheet.event.name} region={region} />
         </>}
         {sheet.kind === 'banner' && <>
           <Picture url={sheet.banner.img} width={1000} className="w-full rounded-lg" />
@@ -443,6 +464,7 @@ function SheetDialog({ sheet, region, now, onSolver, onClose }: { sheet: Sheet; 
             entry={{ uid: `expected-${sheet.item.id}`, title: `FGO: ${title} (${t.events.estimated(sheet.item.margin)})`, start: sheet.item.at, end: sheet.item.end, allDay: true, note: t.events.bannerCaveat }} />
           {sheet.item.kind === 'banner' && <QuartzCalc servants={sheet.item.servants} until={sheet.item.end} now={now} />}
           {sheet.item.kind === 'event' ? <JpDetail id={sheet.item.id} /> : sheet.item.pools ? <Pools pools={sheet.item.pools} /> : sheet.item.servants.map((s) => <ServantCard key={s.id} servant={s} region="JP" />)}
+          {sheet.item.kind === 'event' && <MoreInfo id={sheet.item.id} name={sheet.item.name} region="JP" />}
         </>}
       </div>
     </dialog>

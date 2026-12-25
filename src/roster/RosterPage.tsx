@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { NumberInput } from '../app/NumberInput';
 import { useRegionData } from '../app/RegionData';
 import { FaceIcon } from '../app/ServantIcon';
 import { ServantSearch } from '../app/ServantSearch';
@@ -17,24 +18,8 @@ const MAX_RESULTS = 20;
 
 const newServant = newOwned;
 
-/** Integer input that commits only valid values in [min, max] and reverts on blur. */
-function NumberCell({ value, min, max, onChange, label }: {
-  value: number; min: number; max: number; onChange: (v: number) => void; label: string;
-}) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  return (
-    <input
-      type="number" min={min} max={max} value={text} aria-label={label}
-      className="w-16 rounded bg-night-800 px-1.5 py-0.5 text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-gold-500"
-      onChange={(e) => {
-        setText(e.target.value);
-        const n = Number(e.target.value);
-        if (e.target.value !== '' && Number.isInteger(n) && n >= min && n <= max) onChange(n);
-      }}
-      onBlur={() => setText(String(value))}
-    />
-  );
+function NumberCell(props: { value: number; min: number; max: number; onChange: (v: number) => void; label: string }) {
+  return <NumberInput {...props} className="w-16 rounded bg-night-800 px-1.5 py-0.5 text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-gold-500" />;
 }
 
 function UnsupportedBadge({ s }: { s: CompactServant | undefined }) {

@@ -100,6 +100,7 @@ function questIndex(wars) {
         quests.push({
           id: q.id, name: q.name, type: q.type, phases: q.phases,
           ...(spot.name && { spot: spot.name }),
+          ...(q.recommendLv && { lv: String(q.recommendLv) }),
           openedAt: q.openedAt, closedAt: q.closedAt,
         });
       }

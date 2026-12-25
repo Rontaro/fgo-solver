@@ -1,3 +1,4 @@
+import { NumberInput } from '../app/NumberInput';
 import { DEFAULT_FORM } from '../data/forms';
 import { getSettings } from '../app/settings';
 import { useEffect, useMemo, useState } from 'react';
@@ -200,14 +201,14 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
       </div>
       {isAuto && <p className="rounded border border-amber-900/70 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">{t.notExhaustive}</p>}
       <div className="flex flex-wrap items-center gap-3 border-t border-gold-500/15 pt-4 text-sm">
-        <label className="flex items-center gap-2">{t.mysticCode}
-          <select className={inp} value={mcId ?? ''} onChange={(e) => setMcId(Number(e.target.value))}>
+        <label className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{t.mysticCode}
+          <select className={`${inp} min-w-0 max-w-full`} value={mcId ?? ''} onChange={(e) => setMcId(Number(e.target.value))}>
             {mcs.map((m) => <option key={m.id} value={m.id}>{m.name}{m.unsupported.length ? t.mcUnsupported : ''}</option>)}
           </select>
           <span className="text-night-400">lv 10</span>
         </label>
         <label className="flex items-center gap-2">{t.maxTime}
-          <input type="number" min={1} max={600} className={`${inp} w-20`} value={maxS} onChange={(e) => setMaxS(Number(e.target.value) || defaultMaxS)} />
+          <NumberInput min={1} max={600} className={`${inp} w-20`} value={maxS} empty={defaultMaxS} onChange={setMaxS} />
         </label>
       </div>
       {p && ps && p.what === 'servant' && (

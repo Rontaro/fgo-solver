@@ -1,3 +1,5 @@
+import { SYNC_ENABLED } from '../sync/api';
+
 const UNLOCK_KEY = 'fgo-solver:fga-unlocked';
 
 /** ?fga in the address once: this browser shows the FGA export from then on. */
@@ -10,6 +12,6 @@ function unlocked(): boolean {
 
 /**
  * The FGA export is hidden on the public site (automating the game is against its terms of service): shown with
- * VITE_ENABLE_FGA=true, or in a browser that has opened a page with ?fga once.
+ * VITE_ENABLE_FGA=true, or in a browser that has opened a page with ?fga once or shows the personal sync (?sync).
  */
-export const FGA_ENABLED = import.meta.env.VITE_ENABLE_FGA === 'true' || unlocked();
+export const FGA_ENABLED = import.meta.env.VITE_ENABLE_FGA === 'true' || SYNC_ENABLED || unlocked();

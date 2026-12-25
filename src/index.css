@@ -40,3 +40,8 @@ body {
     @apply h-px flex-1 bg-gradient-to-r from-gold-500/50 to-transparent;
   }
 }
+
+/* iPhone zooms the whole page into a field with text under 16px, and stays zoomed. */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px !important; }
+}

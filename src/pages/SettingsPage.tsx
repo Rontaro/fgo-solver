@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { del } from 'idb-keyval';
+import { NumberInput } from '../app/NumberInput';
 import { useRegionData } from '../app/RegionData';
 import { DEFAULT_SETTINGS, getSettings, saveSettings, type Settings } from '../app/settings';
 import { IdbRosterStore } from '../roster/store';
@@ -12,8 +13,7 @@ const inp = 'w-24 rounded border border-gold-500/30 bg-night-950 px-2 py-1 text-
 function Num({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
   return (
     <label className="flex flex-col gap-1 text-xs text-night-300">{label}
-      <input type="number" className={inp} min={min} max={max} value={value}
-        onChange={(e) => { const v = Number(e.target.value); if (Number.isInteger(v)) onChange(Math.min(max, Math.max(min, v))); }} />
+      <NumberInput className={inp} min={min} max={max} value={value} onChange={onChange} />
     </label>
   );
 }

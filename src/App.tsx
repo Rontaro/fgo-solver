@@ -82,7 +82,7 @@ function Shell() {
             <ReloadButton />
           </div>
         </div>
-        {page === 'app' && <nav className="mx-auto flex max-w-6xl px-4">
+        {page === 'app' && <nav className="mx-auto grid max-w-6xl grid-cols-3 px-4 sm:flex">
           <button className={tabCls('roster')} onClick={() => setTab('roster')}>{t.app.tabs.roster}</button>
           <button className={tabCls('catalog')} onClick={() => setTab('catalog')}>{t.app.tabs.catalog}</button>
           <button className={tabCls('solver')} onClick={() => setTab('solver')}>{t.app.tabs.solver}</button>

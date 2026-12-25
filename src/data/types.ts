@@ -378,6 +378,7 @@ export interface Constants {
 export interface QuestEntry {
   id: number; name: string; type: string; phases: number[];
   spot?: string;           // map spot name, when the war has one
+  lv?: string;             // recommended level as the game writes it: "84", "90+", "90++"
   openedAt: number; closedAt: number;
 }
 
