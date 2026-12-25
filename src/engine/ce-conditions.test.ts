@@ -56,6 +56,21 @@ describe('CE conditions in the engine', () => {
     expect(useSkill(initBattle([member(cursing, 'a', { ce: stars })], mcCombat, 10, q2, constants), 'a', 1).enemies[0].status).toBeUndefined();
   });
 
+  it('damage vs debuffed enemies counts the card resist down its own NP puts first (Arjuna Alter)', () => {
+    const vs = ceOf({ kind: 'powerUp', target: 'self', lv: perm(500), opTraits: [3005] });
+    const down: Effect = { kind: 'cardResDown', target: 'enemyAll', cards: ['buster'], pre: true, lv: Array(10).fill({ value: 200, turns: 3, count: -1 }) };
+    const arjuna = { ...altria, passives: [], np: { ...altria.np!, extra: [down] } };
+    const dealt = (ce: CompactCE | null, noDebuff: boolean) => {
+      let s = initBattle([member(arjuna, 'a', ce ? { ce } : {})], mcCombat, 10, { waves: [[{ ...foe(10_000_000), ...(noDebuff && { noDebuff }) }]] }, constants);
+      s = { ...s, front: [{ ...s.front[0]!, gauge: 10000 }] };
+      expect(mods(s.front[0]!, s.enemies[0], 'buster').powerMod).toBe(0);
+      return 10_000_000 - fireNp(s, 'a').state.enemies[0].hp;
+    };
+    const noBonus = ceOf({ ...vs.effects[0], opTraits: [9999] });
+    expect(dealt(vs, false) / dealt(noBonus, false)).toBeCloseTo(1.5, 2);
+    expect(dealt(vs, true)).toBe(dealt(noBonus, true)); // immune to debuffs: no bonus
+  });
+
   it('status: the solver curses first when the bonus is needed', () => {
     const stars = ceOf({ kind: 'powerUp', target: 'self', lv: perm(1000), opTraits: [3026] });
     const curse: Effect = { kind: 'enemyStatus', target: 'enemy', lv: Array(10).fill({ value: 1, turns: 3, count: -1 }), buffTraits: [3026] };

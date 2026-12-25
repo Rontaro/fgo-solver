@@ -6,5 +6,8 @@
  * them is recorded on the enemy (Enemy.status, EffectKind enemyStatus), and a
  * buff's opTraits match the enemy's traits or its status (Chaldea: the
  * opponent's traits plus its buff traits).
+ * 3005 (ANY_DEBUFF): any debuff at all, DEF down and card resist down included
+ * (Arjuna Alter S1, whose NP puts Buster resist down before it hits).
  */
-export const STATUS_TRAITS: ReadonlySet<number> = new Set([3011, 3012, 3015, 3025, 3026, 3039, 3045, 3049, 3052, 3087]);
+export const ANY_DEBUFF = 3005;
+export const STATUS_TRAITS: ReadonlySet<number> = new Set([ANY_DEBUFF, 3011, 3012, 3015, 3025, 3026, 3039, 3045, 3049, 3052, 3087]);

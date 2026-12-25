@@ -1,6 +1,6 @@
 import type { Card, CompactMC, Constants, Effect, Skill } from '../data/types';
 import { inForm } from '../data/forms';
-import { STATUS_TRAITS } from '../data/status';
+import { ANY_DEBUFF, STATUS_TRAITS } from '../data/status';
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
 import { initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, skillEffects, mcValueUp, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit } from '../engine/state';
@@ -398,6 +398,9 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
   const seals = (s: BattleState, m: Move) => effectsOf(s, m).some((e) => (e.kind === 'sealSkill' || e.kind === 'stun') && !e.deferred && e.target !== 'enemy' && e.target !== 'enemyAll');
   // Traits that conditions of the team check (Effect.holderTraits): marks carrying them matter.
   const markChecked = new Set(team.flatMap((m) => [...m.svt.skills.flatMap((k) => skillEffects(k)), ...(m.svt.np?.extra ?? [])].flatMap((e) => e.holderTraits ?? [])));
+  // Enemy statuses some buff of the team checks (Effect.opTraits), wherever it comes from.
+  const statusChecked = new Set(team.flatMap((m) => [...(m.svt.forms ? [m.svt, inForm(m.svt, 'low'), inForm(m.svt, 'high')] : [m.svt]).flatMap((v) => [...v.skills.flatMap(skillEffects), ...(v.np?.extra ?? []), ...(v.supportNp?.extra ?? []), ...v.passives]),
+    ...(m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : [])]).concat(mc.skills.flatMap((k) => k.effects)).flatMap((e) => e.opTraits ?? []).filter((t) => STATUS_TRAITS.has(t)));
   const givesTrait = (s: BattleState, m: Move) => markChecked.size > 0
     && effectsOf(s, m).some((e) => e.target !== 'enemy' && e.target !== 'enemyAll' && !!e.buffTraits?.some((t) => markChecked.has(t)));
   const orderFor = (s: BattleState): Move[] => {
@@ -682,14 +685,14 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
         // A debuff on enemies counts when it lands on a debuffable enemy and
         // some front-line NP is of a card it applies to.
         if (e.kind === 'enemyStatus') {
-          // Counts when some front-line unit holds a buff checking one of its traits.
+          // Counts when some buff of the team checks one of its traits.
           const tr = e.buffTraits ?? [];
-          if (s.front.some((u) => u?.buffs.some((b) => b.opTraits?.some((t) => tr.includes(t))))) relevant = true;
+          if (tr.some((t) => statusChecked.has(t))) relevant = true;
           continue;
         }
         if (!isEnemyDebuff(e.kind)) continue;
         const hit = e.target === 'enemyAll' ? s.field.filter((ei) => ei >= 0 && s.enemies[ei].hp > 0) : [soleTarget(s)].filter((ei) => ei >= 0);
-        if (hit.some((ei) => !s.enemies[ei].noDebuff) && s.front.some((u) => u?.svt.np && (!e.cards || e.cards.includes(u.svt.np.card)))) relevant = true;
+        if (hit.some((ei) => !s.enemies[ei].noDebuff) && s.front.some((u) => u?.svt.np && (statusChecked.has(ANY_DEBUFF) || !e.cards || e.cards.includes(u.svt.np.card)))) relevant = true;
         continue;
       }
       // A deferred effect runs at the end of turn wave + wait - 1: too late if that is the last turn or later.

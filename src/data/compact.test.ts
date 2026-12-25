@@ -595,6 +595,8 @@ describe('compactCE', () => {
       expect(one(buffFn('reduceHp', { vals: [{ id: 3026 }] }, { Rate: 500 }, 'enemy'))).toEqual({ es: [], report: [] });
       const stars = buffFn('upDamageIndividuality', { ckOpIndv: [{ id: 3026 }] });
       expect(one(stars).es[0]).toMatchObject({ kind: 'powerUp', opTraits: [3026], lv: [{ value: 200 }] });
+      // Any debuff (Arjuna Alter S1), with the JP flag for unremovable ones.
+      expect(one(buffFn('upDamageIndividualityActiveonly', { ckOpIndv: [{ id: 3005 }] }, { Turn: 3, Value: 500, IgnoreIndivUnreleaseable: 1 })).es[0]).toMatchObject({ kind: 'powerUp', opTraits: [3005], lv: [{ value: 500, turns: 3 }] });
       // Another trait (not a status we record): still dropped.
       expect(one(buffFn('upDamageIndividuality', { ckOpIndv: [{ id: 2000 }] })).report[0].drops).toEqual(['buff:upDamageIndividuality']);
     });
@@ -629,7 +631,7 @@ describe('compactMC', () => {
     expect(atk.lv[0].value).toBe(200);
     expect(mc.skills[2].effects.find((e) => e.kind === 'orderChange')!.target).toBe('orderChange');
     // Gandr: a stun, recorded as a status (immobilize trait) for the buffs that check it.
-    expect(mc.skills[1].effects).toMatchObject([{ kind: 'enemyStatus', target: 'enemy', buffTraits: [3045] }]);
+    expect(mc.skills[1].effects).toMatchObject([{ kind: 'enemyStatus', target: 'enemy', buffTraits: [3005, 3045] }]);
     expect(mc.unsupported).toEqual([]);
   });
 });

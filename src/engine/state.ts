@@ -1,3 +1,4 @@
+import { ANY_DEBUFF } from '../data/status';
 import { formOf, inForm } from '../data/forms';
 import type { CompactServant, CompactCE, CompactMC, Constants, Effect, EffectKind, LevelVal, Card, Skill } from '../data/types';
 
@@ -895,7 +896,7 @@ export function nextWave(state: BattleState, quest: Quest, constants: Constants)
 export function buffApplies(b: Buff, enemy: Enemy, card: Card): boolean {
   if (b.cards && !b.cards.includes(card)) return false;
   // The enemy's traits plus our statuses on it (Chaldea: its buff traits too).
-  const has = (t: number) => enemy.traits.includes(t) || !!enemy.status?.includes(t);
+  const has = (t: number) => enemy.traits.includes(t) || !!enemy.status?.includes(t) || (t === ANY_DEBUFF && !!enemy.debuffs?.length);
   if (b.opTraits && !(b.opAll ? b.opTraits.every(has) : b.opTraits.some(has))) return false;
   return true;
 }

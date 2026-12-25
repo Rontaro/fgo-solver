@@ -210,6 +210,9 @@ const SVAL_KEYS = new Set([
   // The buff ignores resistance and cannot be removed: on our side it lands
   // anyway (we assume every guaranteed effect lands), and we never remove it.
   'ForceAddState', 'UnSubState', 'ForceSubState',
+  // "Damage up vs debuffed" that does not count unremovable debuffs (Arjuna
+  // Alter S1 on JP): the ones we put on enemies can be removed.
+  'IgnoreIndivUnreleaseable',
   // Random pick among sets (ActSet + weight) or a player-chosen option
   // (ActSelectIndex): the effect is not guaranteed, so isChancy() turns it into
   // a failed chance (value 0) like Rate < 1000.
