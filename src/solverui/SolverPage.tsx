@@ -227,7 +227,8 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     const sup = team.find((m) => /^[sp]\d/.test(m.key));
     const json = toFgaConfig(f.solution, team, run.quest,
       sup ? { collectionNo: sup.svt.collectionNo, ceCollectionNo: sup.ce?.collectionNo, ceMlb: sup.ceMlb } : null);
-    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    // not application/json: iOS would add .json to the name
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/octet-stream' }));
     const a = document.createElement('a');
     a.href = url;
     a.download = `3T-${run.quest.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_')}-${n}.fga`;

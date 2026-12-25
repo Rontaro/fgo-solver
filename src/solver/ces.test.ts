@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CompactCE } from '../data/types';
 import type { Enemy, Quest, TeamMember } from '../engine/state';
 import { altria, castoria, constants, kaleidoscope, mcCombat, member } from '../engine/test-helpers';
-import { findCes, type CeHint, type CePool } from './ces';
+import { canHelp, findCes, type CeHint, type CePool } from './ces';
 import type { solve as Solve, SolveResult } from './solve';
 
 const foe = (hp: number): Enemy => ({ hp, className: 'saber', attribute: 'earth', traits: [], tdRate: 1000 } as Enemy);
@@ -36,7 +36,7 @@ describe('CE hints', () => {
   it('own copies only go to own servants, and the same CE is not suggested twice', () => {
     const pool = { own: [fill(ce(1, 5000))], any: [fill(ce(2, 6000), true), fill(ce(3, 7000), true)] };
     const r = run([member(altria, 'r1'), member(altria, 's0')], pool, { solveFn: fake(() => true) });
-    expect(r.map((h) => [h.key, h.ceNo, h.from])).toEqual([['r1', 1, 'own'], ['r1', 2, 'any'], ['r1', 3, 'any'], ['s0', 2, 'any'], ['s0', 3, 'any']]);
+    expect(r.map((h) => [h.key, h.ceNo, h.from])).toEqual([['r1', 1, 'own'], ['r1', 3, 'any'], ['r1', 2, 'any'], ['s0', 3, 'any'], ['s0', 2, 'any']]);
     // a plain copy is enough for all of them
     expect(r.every((h) => !h.mlb)).toBe(true);
   });
@@ -50,6 +50,53 @@ describe('CE hints', () => {
     expect(run([a], pool, { solveFn: fake(() => true), eventId: 9 }).map((h) => h.ceNo)).toEqual([2]);
     expect(castoria.np).toBeNull();
     expect(run([member(castoria, 's0')], { own: [], any: [fill(ce(3, 9000))] }, { solveFn: fake(() => true) })).toEqual([]);
+  });
+
+  it('what the team lacks decides, not the name: a CE of no list is found, the usual ones that do not work are not', () => {
+    // 30% from the append: 70% needed. Kaleidoscope gives 80%, "CE 7" exactly 70%, "CE 8" 60%.
+    const a = { ...member(bare, 'r1'), svt: { ...bare, append2: [3000] }, append2Lv: 1 };
+    const pool = { own: [], any: [], rest: [fill(ce(8, 6000), true), fill(ce(7, 7000), true)] };
+    expect(run([a], pool).map((h) => h.ceNo)).toEqual([7]);
+    // and one the user has comes before Kaleidoscope
+    expect(run([a], { own: [fill(ce(7, 7000)), fill(ce(8, 6000))], any: [fill(kaleidoscope, true)] }).map((h) => [h.ceNo, h.from]))
+      .toEqual([[7, 'own'], [kaleidoscope.collectionNo, 'any']]);
+    // nothing to charge with: no CE, Kaleidoscope included
+    expect(run([member(bare, 'r1')], { own: [], any: [fill(ce(8, 6000), true)], rest: [fill(ce(9, 9000), true)] })).toEqual([]);
+  });
+
+  it('short of damage: damage CEs first, a charge CE does not help', () => {
+    const tried: number[] = [], up = ce(5, 0);
+    up.effects = up.effectsMlb = [{ kind: 'npDmgUp', target: 'self', lv: [{ value: 800, turns: 0, count: 0 }] }] as CompactCE['effects'];
+    const solveFn = fake((t) => { const no = t[0]!.ce?.collectionNo; if (no) tried.push(no); return no === 5; }, false);
+    const best = { wave: 3, missingDamagePct: 0.2 } as Parameters<typeof findCes>[3];
+    const r = findCes([member(altria, 'r1')], new Set(['r1']), { own: [], any: [fill(kaleidoscope, true), fill(up, true)] }, best,
+      mcCombat, 10, quest, constants, { maxMs: 10_000, solveFn });
+    expect(r.map((h) => h.ceNo)).toEqual([5]);
+    expect(tried.indexOf(5)).toBeLessThan(tried.lastIndexOf(kaleidoscope.collectionNo));
+  });
+
+  it('NP charge every turn counts (Prisma Cosmos): enough for a wave 3 shooter', () => {
+    const cosmos = ce(40, 0);
+    cosmos.effects = cosmos.effectsMlb = [{ kind: 'regainNp', target: 'self', lv: [{ value: 5000, turns: -1, count: -1 }] }] as CompactCE['effects'];
+    expect(canHelp(cosmos)).toBe(true);
+    const r = run([member(altria, 'r1')], { own: [], any: [], rest: [fill(cosmos, true)] }, { solveFn: fake((t) => t[0]!.ce?.collectionNo === 40) });
+    expect(r.map((h) => h.ceNo)).toEqual([40]);
+  });
+
+  it('a weaker CE is not tried again after a certain failure, a stronger or different one is', () => {
+    const tried: number[] = [];
+    const solveFn = fake((t) => { const x = t[0]!.ce!; if (x.effects.length === 1) tried.push(x.collectionNo); return x.effects.length > 1; });
+    const dmg = ce(4, 0);
+    dmg.effects = dmg.effectsMlb = [{ kind: 'npDmgUp', target: 'self', lv: [{ value: 100, turns: 0, count: 0 }] }] as CompactCE['effects'];
+    run([member(altria, 'r1')], { own: [fill(ce(1, 5000)), fill(ce(2, 4000)), fill(ce(3, 3000)), fill(dmg)], any: [fill(ce(6, 6000), true)] }, { solveFn });
+    expect(tried).toEqual([1, 4, 6]);
+  });
+
+  it('a CE reserved to other servants, or already worn, is not proposed', () => {
+    const bond = ce(1, 5000), worn = ce(2, 5000);
+    bond.effects = bond.effectsMlb = bond.effects.map((e) => ({ ...e, holderTraits: [987654] }));
+    const a = { ...member(altria, 'r1'), ce: worn };
+    expect(run([a], { own: [], any: [fill({ ...worn, effectsMlb: ce(2, 9000).effects }, true)], rest: [fill(bond, true)] }, { solveFn: fake(() => true) })).toEqual([]);
   });
 
   it('one certain failure with every effect at once ends the search of that member', () => {

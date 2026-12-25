@@ -5,7 +5,7 @@ import questRaw from '../../test/fixtures/quest-ghost-invention.json';
 import prisonRaw from '../../test/fixtures/quest-prison-ruins.json';
 import { compactCE } from '../data/compact';
 import type { RawQuest } from '../engine/quest';
-import { ceDropBonus, eventCeFill, eventCesFor } from './eventCes';
+import { cePoolFor, ceDropBonus, eventCeFill, eventCesFor } from './eventCes';
 
 const oni = compactCE(oniRaw as any);
 const kscope = compactCE(kscopeRaw as any);
@@ -38,5 +38,16 @@ describe('eventCeFill', () => {
   });
   it('no event CE: nothing to equip', () => {
     expect(eventCeFill([], [{ collectionNo: oni.collectionNo, lv: 1, mlb: true }], [], ev)).toEqual({ roster: [], support: null });
+  });
+});
+
+describe('cePoolFor', () => {
+  it('every CE of the game that can help, once: owned copies, then the easy ones, then the rest newest first', () => {
+    const other = (no: number, unsupported: string[] = []) => ({ ...kscope, id: no, collectionNo: no, unsupported });
+    const useless = { ...other(903), effects: [], effectsMlb: [] };
+    const p = cePoolFor([kscope, oni, other(900), other(901), other(902, ['x']), useless], [oni], [{ collectionNo: 900, lv: 20, mlb: false }], []);
+    expect(p.own.map((c) => [c.ce.collectionNo, c.mlb])).toEqual([[900, false]]);
+    expect(p.any.map((c) => [c.ce.collectionNo, c.mlb])).toEqual([[900, true], [kscope.collectionNo, true], [oni.collectionNo, true]]);
+    expect(p.rest!.map((c) => c.ce.collectionNo)).toEqual([901]);
   });
 });

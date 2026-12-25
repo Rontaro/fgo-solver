@@ -2,7 +2,7 @@ import type { CompactCE, Effect } from '../data/types';
 import { fieldTraitsOf, type RawQuest } from '../engine/quest';
 import type { OwnedCE } from '../roster/types';
 import type { CeFill, CeFillChoice } from '../solver/autocomplete';
-import type { CePool } from '../solver/ces';
+import { canHelp, type CePool } from '../solver/ces';
 import { commonCes } from './picker';
 
 /** An effect conditioned on this quest (its event, or a field trait it has). */
@@ -54,10 +54,16 @@ function freeCopies(ces: readonly CompactCE[], owned: readonly OwnedCE[], usedBy
   });
 }
 
-/** The CEs to try on a team without a 3T: the user's free copies, then the usual 3T ones and the node's event CEs, MLB. */
+/** The CEs to try on a team without a 3T: the user's free copies, then the ones easy to have, then every other of the game (MLB). */
 export function cePoolFor(ces: readonly CompactCE[], eventCes: readonly CompactCE[], owned: readonly OwnedCE[], usedByRoster: readonly number[]): CePool {
+  const best = (ce: CompactCE): CeFillChoice => ({ ce, mlb: true, lv: ce.atkGrowth.length });
+  const have = new Set(owned.map((o) => o.collectionNo));
+  const easy = new Set([...ces.filter((c) => have.has(c.collectionNo)), ...commonCes(ces), ...eventCes]);
   return {
     own: freeCopies(ces, owned, usedByRoster),
-    any: [...new Set([...commonCes(ces), ...eventCes])].map((ce) => ({ ce, mlb: true, lv: ce.atkGrowth.length })),
+    any: [...easy].map(best),
+    // newest first: the likelier ones to be on a friend's support
+    rest: ces.filter((c) => !easy.has(c) && canHelp(c))
+      .sort((a, b) => b.collectionNo - a.collectionNo).map(best),
   };
 }
