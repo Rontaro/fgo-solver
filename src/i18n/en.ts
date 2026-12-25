@@ -223,6 +223,9 @@ export const en = {
   },
   solver: {
     heading: 'Search',
+    exampleIntro: 'First time here? Try a 90+ node with an example team, no roster needed. Then add your servants in the Roster tab to use your own.',
+    exampleLoad: 'Load an example',
+    exampleLoaded: 'Example loaded: press "Find 3T". It uses support stats; your own servants go in the Roster tab.',
     start: 'Find 3T',
     stop: 'Stop',
     running: 'Running…',
@@ -562,6 +565,8 @@ export const en = {
     credits: "Game data and images from Atlas Academy (atlasacademy.io), data licensed under ODC-BY 1.0. Battle mechanics cross-checked against Chaldea's Laplace simulator.",
     about: 'About & docs',
     privacy: 'Privacy and terms',
+    report: 'Report a problem',
+    source: 'Source code',
   },
   about: {
     title: 'About FGO 3T Solver',
@@ -617,6 +622,7 @@ export const en = {
     },
     faq: {
       heading: 'FAQ',
+      report: 'Report a wrong result on GitHub',
       q1: '"It says no solution, but I cleared it."',
       a1: "Check that your roster has your real levels, NP levels, skill levels, appends and fous: small differences decide a 3T. Then compare with the Laplace simulator in Chaldea. If it still looks wrong, please report it, with the node, the team and what you did in game.",
       q2: '"Why is X not simulable?"',

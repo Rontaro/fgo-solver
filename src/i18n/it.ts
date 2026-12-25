@@ -222,6 +222,9 @@ export const it: Messages = {
   },
   solver: {
     heading: 'Ricerca',
+    exampleIntro: 'Prima volta qui? Prova un nodo 90+ con una squadra di esempio, non serve il roster. Poi aggiungi i tuoi servant nella scheda Roster per usare i tuoi.',
+    exampleLoad: 'Carica un esempio',
+    exampleLoaded: 'Esempio caricato: premi "Trova 3T". Usa i valori dei support; i tuoi servant vanno nella scheda Roster.',
     start: 'Trova 3T',
     stop: 'Ferma',
     running: 'In esecuzione…',
@@ -561,6 +564,8 @@ export const it: Messages = {
     credits: 'Dati di gioco e immagini da Atlas Academy (atlasacademy.io), dati con licenza ODC-BY 1.0. Meccaniche di battaglia verificate con il simulatore Laplace di Chaldea.',
     about: 'Info e guida',
     privacy: 'Privacy e termini',
+    report: 'Segnala un problema',
+    source: 'Codice sorgente',
   },
   about: {
     title: 'Info su FGO 3T Solver',
@@ -616,6 +621,7 @@ export const it: Messages = {
     },
     faq: {
       heading: 'FAQ',
+      report: 'Segnala un risultato sbagliato su GitHub',
       q1: '"Dice che non c\'è soluzione, ma io l\'ho fatto."',
       a1: 'Controlla che il roster abbia i tuoi veri livelli, livelli NP, livelli delle skill, append e fou: piccole differenze decidono un 3T. Poi confronta con il simulatore Laplace di Chaldea. Se sembra ancora sbagliato, segnalalo, con il nodo, la squadra e cosa hai fatto in gioco.',
       q2: '"Perché X non è simulabile?"',

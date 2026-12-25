@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { REPORT_URL } from '../app/links';
 import { FGA_ENABLED } from '../fga/enabled';
 import { useT } from '../i18n';
 
@@ -93,7 +94,7 @@ export function AboutPage() {
           {qa.map(([q, ans]) => (
             <div key={q}>
               <dt className="font-semibold text-night-100">{q}</dt>
-              <dd className="mt-1">{ans}</dd>
+              <dd className="mt-1">{ans}{q === faq.q1 && <>{' '}<a href={REPORT_URL} target="_blank" rel="noreferrer" className="text-gold-400 hover:underline">{faq.report}</a></>}</dd>
             </div>
           ))}
         </dl>

@@ -1,0 +1,28 @@
+name: Wrong result
+description: A setup that fails in game, or a 3T the solver should have found
+labels: [bug]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What happened?
+      options:
+        - The solver's setup does not clear in game
+        - I cleared it, but the solver finds nothing
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Team link
+      description: In the Solver tab, press "Share" and paste the link. It includes the node, the team and the Mystic Code.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Levels, NP levels, skill levels, appends and fous of your servants, the turn where it goes wrong, and what you saw in game.
+    validations:
+      required: true

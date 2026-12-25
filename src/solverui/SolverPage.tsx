@@ -20,6 +20,7 @@ import { BonusChips, dropTotal, teamBonus } from './eventBonus';
 import { shareTeam } from '../saved/share';
 import { addResult, addTeam, type SavedQuest } from '../saved/store';
 import { dataVersionOf, toSavedMember } from '../saved/verify';
+import { EXAMPLE } from './example';
 import { emptySlot, TeamBuilder, type SlotState } from './TeamBuilder';
 import { defaultMaxS, noSolutionKind } from './picker';
 import { MarginBars, TurnSteps } from './TurnSteps';
@@ -285,6 +286,15 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     if (name === null) return;
     void addTeam(region, { name: name.trim() || tt.saved.untitled, slots: slots.map((s) => ({ ...s })), mcId }).then(() => setNote(tt.saved.teamSaved));
   };
+  const canExample = !quest && !preset && slots.every((s) => s.kind === 'empty')
+    && EXAMPLE.slots.every((s) => s.collectionNo === null || data.servants.has(s.collectionNo))
+    && data.quests.some((w) => w.quests.some((q) => q.id === EXAMPLE.quest.id));
+  const loadExample = () => {
+    setSlots(EXAMPLE.slots.map((s) => ({ ...s })));
+    setMcId(EXAMPLE.mcId);
+    setPreset({ ...EXAMPLE.quest, n: Date.now() });
+    setNote(t.exampleLoaded);
+  };
   const share = () => {
     void shareTeam({ region, mcId, quest: quest && { id: quest.id, phase: quest.phase }, slots }, quest?.label ?? tt.saved.untitled)
       .then((copied) => setNote(copied ? tt.saved.linkCopied : ''), () => setNote(tt.saved.linkFailed));
@@ -366,6 +376,12 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
 
   return (
     <div className="space-y-4">
+      {canExample && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-gold-500/40 bg-night-950/60 px-4 py-3 text-sm">
+          <p className="min-w-0 flex-1 basis-64 text-night-200">{t.exampleIntro}</p>
+          <button type="button" onClick={loadExample} className="btn-ghost min-h-10 px-4">{t.exampleLoad}</button>
+        </div>
+      )}
       <QuestPicker region={region} wars={data.quests} onChange={setQuest} preset={preset} />
       <TeamBuilder slots={slots} setSlots={setSlots} servants={data.servants} ces={data.ces} mcs={data.mcs} owned={owned}
         mcId={mcId} setMcId={setMcId} maxS={maxS} setMaxS={setMaxS} isAuto={isAuto} defaultMaxS={defaultMaxS(isAuto)} onSaveTeam={saveTeam} onShareTeam={share} ownedCes={ownedCes} eventCes={eventCes} />
