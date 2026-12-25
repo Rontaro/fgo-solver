@@ -53,7 +53,7 @@ const TEXTS: Record<'it' | 'en', { title: string; updated: string; privacy: stri
         'I risultati sono calcoli e stime: possono essere sbagliati. Controllali prima di spendere risorse nel gioco.',
       ] },
       { heading: 'Il tuo account', text: [
-        "L'iscrizione è su invito e l'invito vale per una persona. Tieni al sicuro password e codice di recupero: senza entrambi l'account non si può recuperare.",
+        "L'iscrizione è su invito e l'invito vale per una persona. Tieni al sicuro password e codice di recupero. Se li perdi entrambi puoi chiedere un link monouso per scegliere una nuova password: chi gestisce il sito non vede mai la password.",
         'Non usare il servizio per caricare contenuti che non c\'entrano con il gioco, per attaccare o sovraccaricare il sito, o per entrare negli account altrui. In questi casi l\'account può essere chiuso.',
         'Conserva una copia dei dati a cui tieni: puoi esportarli quando vuoi.',
       ] },
@@ -108,7 +108,7 @@ const TEXTS: Record<'it' | 'en', { title: string; updated: string; privacy: stri
         'The results are calculations and estimates: they can be wrong. Check them before spending resources in the game.',
       ] },
       { heading: 'Your account', text: [
-        'Sign-up is by invite, and an invite is for one person. Keep your password and recovery code safe: without either, the account cannot be recovered.',
+        'Sign-up is by invite, and an invite is for one person. Keep your password and recovery code safe. If you lose both you can ask for a one-time link to choose a new password: whoever runs the site never sees the password.',
         'Do not use the service to upload content unrelated to the game, to attack or overload the site, or to enter other people\'s accounts. In these cases the account may be closed.',
         'Keep a copy of the data you care about: you can export it at any time.',
       ] },

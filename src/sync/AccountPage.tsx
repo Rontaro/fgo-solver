@@ -10,7 +10,7 @@ import {
   changePassword, clearSession, deleteAccount, exportAccount, fetchAll, login, logoutAll, putDoc, recover, register,
   SyncAuthError, SyncRefusal, useSession, type ServerDocs, type SyncSession,
 } from './api';
-import { dropInvite, inviteFromUrl } from './invite';
+import { dropInvite, inviteFromUrl, resetFromUrl } from './invite';
 
 const inp = 'w-full rounded-lg border border-gold-500/30 bg-night-950 px-3 py-2 text-sm text-night-50 focus:border-gold-400 focus:outline-none';
 const link = 'text-sm text-gold-300 underline';
@@ -40,9 +40,9 @@ type Entered = { recoveryCode: string };
 /** Logged out: log in, sign up with an invite, or come back with the recovery code. */
 function Enter({ run, busy, status, onCode }: { run: Run; busy: boolean; status: ReactNode; onCode: (e: Entered) => void }) {
   const t = useT().sync;
-  const [mode, setMode] = useState<'login' | 'register' | 'recover'>(() => (inviteFromUrl() ? 'register' : 'login'));
-  const [user, setUser] = useState(''), [pass, setPass] = useState('');
-  const [invite, setInvite] = useState(inviteFromUrl), [code, setCode] = useState('');
+  const [mode, setMode] = useState<'login' | 'register' | 'recover'>(() => (resetFromUrl() ? 'recover' : inviteFromUrl() ? 'register' : 'login'));
+  const [user, setUser] = useState(() => resetFromUrl()?.user ?? ''), [pass, setPass] = useState('');
+  const [invite, setInvite] = useState(inviteFromUrl), [code, setCode] = useState(() => resetFromUrl()?.code ?? '');
   const [agree, setAgree] = useState(false);
   const isNew = mode !== 'login';
   const ready = user && pass && (!isNew || pass.length >= MIN_PASSWORD) && (mode !== 'register' || (invite && agree)) && (mode !== 'recover' || code);
@@ -51,7 +51,7 @@ function Enter({ run, busy, status, onCode }: { run: Run; busy: boolean; status:
     e.preventDefault();
     void run(async () => {
       if (mode === 'login') await login(user.trim(), pass);
-      else if (mode === 'recover') onCode(await recover(user.trim(), code, pass));
+      else if (mode === 'recover') { const r = await recover(user.trim(), code, pass); dropInvite(); onCode(r); }
       else { const r = await register(user.trim(), pass, invite, TERMS_VERSION); dropInvite(); onCode(r); }
     });
   };
