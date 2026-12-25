@@ -1,6 +1,6 @@
 import { get, set } from 'idb-keyval';
 import type { Region } from '../data/types';
-import { forecast, type Expected, type RawEvent, type RawGacha } from './forecast';
+import { forecast, gssrGroups, lastRateUps, type Expected, type Pool, type RawEvent, type RawGacha } from './forecast';
 
 // The Events page reads Atlas Academy live (CORS open), unlike the solver's data, which is built with the site.
 const ATLAS = 'https://api.atlasacademy.io';
@@ -8,22 +8,26 @@ const STATIC = 'https://static.atlasacademy.io';
 const DAY = 86400;
 const REFRESH_MS = 6 * 3600e3;
 const SERVANTS_MS = 7 * DAY * 1000;
-const V = 'events:v1';
+const V = 'events:v2';
 
 export interface Servant {
-  id: number; name: string; className: string; rarity: number; attribute: string; atk: number; hp: number; face: string; art: string;
+  id: number; collectionNo: number; name: string; className: string; rarity: number; attribute: string; atk: number; hp: number; face: string; art: string;
 }
 export interface Banner { id: number; name: string; start: number; end: number; img: string; servants: Servant[] }
+export type GssrPool = Pool & { servants: Servant[] };
+/** A guaranteed summon open or announced on this server. */
+export interface Gssr { id: number; name: string; start: number; end: number; img: string; pools: GssrPool[] }
 export interface EventDetail {
   banner?: string; text?: string; shop: number; missions: number; lottery: boolean; points: boolean; tower: boolean; warBoard: boolean; servants: Servant[];
 }
 export interface GameEvent { id: number; name: string; type: string; start: number; end: number; detail?: EventDetail }
-export interface Live { at: number; events: GameEvent[]; banners: Banner[]; missions: { end: number; list: string[] } | null; stale?: boolean }
-export type ExpectedItem = Expected & { servants: Servant[] };
-export interface Forecast { at: number; items: ExpectedItem[]; stale?: boolean }
+export interface Live { at: number; events: GameEvent[]; banners: Banner[]; gssr: Gssr[]; missions: { end: number; list: string[] } | null; stale?: boolean }
+export type ExpectedItem = Omit<Expected, 'pools'> & { servants: Servant[]; pools?: GssrPool[] };
+/** `all`: every servant of both servers. `last`: servant id -> its last rate-up on NA. */
+export interface Forecast { at: number; items: ExpectedItem[]; all: Servant[]; last: Map<number, number>; stale?: boolean }
 export interface NoblePhantasm { card: 'arts' | 'buster' | 'quick' | null; target: 'aoe' | 'st' | 'support'; name: string; rank: string; effect?: string }
 
-interface RawServant { id: number; name: string; overwriteName?: string; className: string; rarity: number; attribute: string; atkMax: number; hpMax: number; face: string }
+interface RawServant { id: number; collectionNo: number; name: string; overwriteName?: string; className: string; rarity: number; attribute: string; atkMax: number; hpMax: number; face: string }
 interface RawDetail {
   name: string; detail?: string; banner?: string; noticeBanner?: string; svts?: { svtId: number }[]; shop?: unknown[]; missions?: unknown[];
   lotteries?: unknown[]; pointGroups?: unknown[]; pointBuffs?: unknown[]; towers?: unknown[]; warBoards?: unknown[];
@@ -70,7 +74,7 @@ function cached<T extends object>(key: string, ttl: number, load: () => Promise<
 const loadServants = async (region: Region): Promise<Map<number, Servant>> => {
   const { list } = await cached(`${V}:servants:${region}`, SERVANTS_MS, async () => ({
     list: (await atlas<RawServant[]>(exportPath(region, 'basic_servant', true))).map((s): Servant => ({
-      id: s.id, name: s.overwriteName || s.name, className: s.className, rarity: s.rarity, attribute: s.attribute, atk: s.atkMax, hp: s.hpMax,
+      id: s.id, collectionNo: s.collectionNo, name: s.overwriteName || s.name, className: s.className, rarity: s.rarity, attribute: s.attribute, atk: s.atkMax, hp: s.hpMax,
       face: s.face, art: `${STATIC}/${region}/CharaGraph/${s.id}/${s.id}a@1.png`,
     })),
   }));
@@ -109,14 +113,22 @@ async function fetchEvents(region: Region, now: number): Promise<GameEvent[]> {
   }));
 }
 
-async function fetchBanners(region: Region, now: number): Promise<Banner[]> {
+const withServants = (map: Map<number, Servant>, pools: Pool[]): GssrPool[] => pools.map((p) => ({ ...p, name: clean(p.name), servants: pick(map, p.svtIds) }));
+
+async function fetchBanners(region: Region, now: number): Promise<Pick<Live, 'banners' | 'gssr'>> {
   const [all, map] = await Promise.all([atlas<RawGacha[]>(exportPath(region, 'nice_gacha')), loadServants(region)]);
-  return all.filter((g) => g.type === 'stone' && g.closedAt > now && g.openedAt < now + 30 * DAY && g.closedAt - now < 90 * DAY)
+  const img = (g: RawGacha) => `${STATIC}/${region}/SummonBanners/img_summon_${g.imageId}.png`;
+  const gssr = gssrGroups(all).map((l): Gssr => ({
+    id: l[0].id, name: clean(l[0].name), start: l[0].openedAt, end: Math.max(...l.map((g) => g.closedAt)), img: img(l[0]),
+    pools: withServants(map, l.map((g) => ({ id: g.id, name: g.name, svtIds: g.featuredSvtIds ?? [] }))),
+  })).filter((g) => g.end > now && g.start < now + 30 * DAY);
+  const banners = all.filter((g) => g.type === 'stone' && g.closedAt > now && g.openedAt < now + 30 * DAY && g.closedAt - now < 90 * DAY)
     .map((g) => ({
-      id: g.id, name: clean(g.name), start: g.openedAt, end: g.closedAt, img: `${STATIC}/${region}/SummonBanners/img_summon_${g.imageId}.png`,
+      id: g.id, name: clean(g.name), start: g.openedAt, end: g.closedAt, img: img(g),
       servants: pick(map, (g.featuredSvtIds ?? []).slice(0, 4)),
     }))
     .sort((a, b) => a.start - b.start || a.end - b.end);
+  return { banners, gssr };
 }
 
 async function fetchMissions(region: Region, now: number): Promise<Live['missions']> {
@@ -128,10 +140,10 @@ async function fetchMissions(region: Region, now: number): Promise<Live['mission
 /** What runs now and what is already in the game data for later. */
 export const loadLive = (region: Region): Promise<Live> => cached(`${V}:live:${region}`, REFRESH_MS, async () => {
   const now = Date.now() / 1000;
-  const [events, banners, missions] = await Promise.all([
+  const [events, summons, missions] = await Promise.all([
     fetchEvents(region, now), fetchBanners(region, now), fetchMissions(region, now).catch(() => null),
   ]);
-  return { at: now, events, banners, missions };
+  return { at: now, events, ...summons, missions };
 });
 
 /** What JP already had and NA should get in the next year. */
@@ -144,7 +156,10 @@ export const loadForecast = (): Promise<Forecast> => cached(`${V}:forecast`, 24 
   ]);
   // NA's own names where the servant is already out
   const map = new Map([...jpS, ...naS]);
-  return { at: now, items: forecast(now, jpE, naE, jpG, naG).map((x) => ({ ...x, name: clean(x.name), servants: pick(map, x.svtIds) })) };
+  const items = forecast(now, jpE, naE, jpG, naG).map(({ pools, ...x }): ExpectedItem => ({
+    ...x, name: clean(x.name), servants: pick(map, x.svtIds), pools: pools && withServants(map, pools),
+  }));
+  return { at: now, items, all: [...map.values()].filter((s) => s.collectionNo > 0), last: lastRateUps(now, naG) };
 });
 
 const CARDS: Record<string, NoblePhantasm['card']> = { 1: 'arts', 2: 'buster', 3: 'quick', arts: 'arts', buster: 'buster', quick: 'quick' };

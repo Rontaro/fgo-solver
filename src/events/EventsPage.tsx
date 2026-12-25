@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { FaceIcon } from '../app/ServantIcon';
+import { ServantSearch } from '../app/ServantSearch';
 import type { Region } from '../data/types';
 import { useT, type Messages } from '../i18n';
 import {
   isJapanese, loadDetail, loadForecast, loadLive, loadNp, nextReset, small,
-  type Banner, type EventDetail, type ExpectedItem, type Forecast, type GameEvent, type Live, type NoblePhantasm, type Servant,
+  type Banner, type EventDetail, type ExpectedItem, type Forecast, type GameEvent, type Gssr, type GssrPool, type Live, type NoblePhantasm, type Servant,
 } from './atlas';
+import { poolName } from './pools';
 
-type Sheet = { kind: 'event'; event: GameEvent } | { kind: 'banner'; banner: Banner } | { kind: 'expected'; item: ExpectedItem };
+type Sheet = { kind: 'event'; event: GameEvent } | { kind: 'banner'; banner: Banner } | { kind: 'gssr'; gssr: Gssr } | { kind: 'expected'; item: ExpectedItem };
 
 const MONTHS_STEP = 3;
 const CARD_BG = { arts: 'bg-blue-700', buster: 'bg-red-700', quick: 'bg-green-700' };
@@ -127,14 +129,14 @@ function Chips({ list, now, onOpen }: { list: GameEvent[]; now: number; onOpen: 
 
 function ExpectedRow({ item: x, now, onOpen }: { item: ExpectedItem; now: number; onOpen: () => void }) {
   const t = useT();
-  const event = x.kind === 'event';
+  const event = x.kind === 'event', gssr = x.kind === 'gssr';
   return (
     <button onClick={onOpen}
-      className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left hover:border-gold-400 ${event ? 'border-gold-500/40 bg-night-800/60' : 'border-night-700 bg-night-900'}`}>
+      className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left hover:border-gold-400 ${event || gssr ? 'border-gold-500/40 bg-night-800/60' : 'border-night-700 bg-night-900'}`}>
       <span className="w-14 shrink-0 text-center text-sm font-semibold text-gold-300">{x.at < now ? t.events.anyDay : `~ ${date(t, x.at)}`}</span>
       <span className="min-w-0 flex-1">
-        <span className={`line-clamp-2 break-words text-sm ${event ? 'font-semibold text-night-50' : 'text-night-200'}`}>{bannerName(t, x.name, x.servants)}</span>
-        <span className="text-xs text-night-400">{event ? t.events.event : t.events.banner} · {t.events.onJp(date(t, x.jpAt, true))}</span>
+        <span className={`line-clamp-2 break-words text-sm ${event || gssr ? 'font-semibold text-night-50' : 'text-night-200'}`}>{gssr ? t.events.gssr : bannerName(t, x.name, x.servants)}</span>
+        <span className="text-xs text-night-400">{event ? t.events.event : gssr ? t.events.pools(x.pools!.length) : x.rotation ? t.events.rotation : t.events.banner} · {t.events.onJp(date(t, x.jpAt, true))}</span>
       </span>
       {x.servants.length > 0 && <span className="flex shrink-0 -space-x-2">{x.servants.slice(0, 3).map((s) => <FaceIcon key={s.id} face={s.face} name={s.name} size={32} />)}</span>}
     </button>
@@ -151,7 +153,7 @@ function ForecastSection({ slot, now, onOpen }: { slot: number; now: number; onO
   const byEvent = new Map<number, ExpectedItem[]>();
   const months = new Map<string, ExpectedItem[]>();
   for (const x of data?.items ?? []) {
-    if ((eventsOnly && x.kind !== 'event') || x.end < now || (x.kind === 'banner' && x.at < now)) continue;
+    if ((eventsOnly && x.kind !== 'event') || x.rotation || x.end < now || (x.kind === 'banner' && x.at < now)) continue;
     if (x.eventId) { byEvent.set(x.eventId, [...(byEvent.get(x.eventId) ?? []), x]); continue; }
     const key = new Date(Math.max(x.at, now) * 1000).toLocaleDateString(t.locale, { month: 'long', year: 'numeric' });
     months.set(key, [...(months.get(key) ?? []), x]);
@@ -189,6 +191,90 @@ function ForecastSection({ slot, now, onOpen }: { slot: number; now: number; onO
       {months.size > shown && <button className="btn-ghost w-full" onClick={() => setShown(shown + MONTHS_STEP)}>{t.events.moreMonths}</button>}
     </section>
   );
+}
+
+const FOUND_STEP = 8;
+
+/** Is a servant on a rate-up now, announced or expected on NA? Also looks in the rotations and in the GSSR pools. */
+function ServantFinder({ live, slot, now, onOpen }: { live: Live | null; slot: number; now: number; onOpen: (s: Sheet) => void }) {
+  const t = useT();
+  const { data } = useLoad<Forecast>(loadForecast, slot);
+  const [svt, setSvt] = useState<Servant | null>(null);
+  const [shown, setShown] = useState(FOUND_STEP);
+  if (!data) return null;
+  const has = (l: Servant[]) => l.some((s) => s.id === svt?.id);
+  const poolsWith = (pools: GssrPool[]) => pools.filter((p) => has(p.servants)).map((p) => poolName(p.name)).join(', ');
+  const rows: { key: string; at: string; what: string; note: string; sheet: Sheet }[] = !svt ? [] : [
+    ...(live?.banners ?? []).filter((b) => b.end > now && has(b.servants)).map((b) => ({
+      key: `b${b.id}`, at: b.start > now ? date(t, b.start) : t.events.now, what: bannerName(t, b.name, b.servants),
+      note: b.start > now ? t.events.announced : t.events.left(timeLeft(t, b.end, now)), sheet: { kind: 'banner', banner: b } as const,
+    })),
+    ...(live?.gssr ?? []).filter((g) => g.end > now && g.pools.some((p) => has(p.servants))).map((g) => ({
+      key: `g${g.id}`, at: g.start > now ? date(t, g.start) : t.events.now, what: t.events.gssr, note: poolsWith(g.pools), sheet: { kind: 'gssr', gssr: g } as const,
+    })),
+    ...data.items.filter((x) => x.end > now && (x.pools ? x.pools.some((p) => has(p.servants)) : x.at > now && has(x.servants))).map((x) => ({
+      key: `${x.kind}${x.id}`, at: x.at < now ? t.events.anyDay : `~ ${date(t, x.at, true)}`, what: x.pools ? t.events.gssr : bannerName(t, x.name, x.servants),
+      note: `${x.pools ? poolsWith(x.pools) : x.rotation ? t.events.rotation : t.events.banner} · ± ${x.margin} ${t.events.dayShort}`, sheet: { kind: 'expected', item: x } as const,
+    })),
+  ];
+  const last = svt && data.last.get(svt.id);
+  return (
+    <section className="space-y-3" aria-label={t.events.find}>
+      <ServantSearch items={data.all} onPick={(s) => { setSvt(s); setShown(FOUND_STEP); }} placeholder={t.events.find} className="max-w-xl" />
+      {svt && (
+        <div className="space-y-2 rounded-xl border border-gold-500/40 bg-night-900 p-3">
+          <div className="flex items-center gap-3">
+            <FaceIcon face={svt.face} name={svt.name} size={40} />
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold text-night-50">{svt.name}</p>
+              <p className="text-xs text-night-400">{className(svt.className)} · {last ? t.events.lastOnNa(date(t, last, true)) : t.events.neverOnNa}</p>
+            </div>
+            <button onClick={() => setSvt(null)} className="shrink-0 rounded-md bg-night-700 px-3 py-1.5 text-sm">{t.common.close}</button>
+          </div>
+          {!rows.length && <p className="text-sm text-night-300">{t.events.notFound}</p>}
+          <ul className="space-y-2">
+            {rows.slice(0, shown).map((r) => (
+              <li key={r.key}>
+                <button onClick={() => onOpen(r.sheet)} className="flex w-full items-center gap-3 rounded-lg border border-night-700 px-3 py-2 text-left hover:border-gold-400">
+                  <span className="w-24 shrink-0 text-sm font-semibold text-gold-300">{r.at}</span>
+                  <span className="min-w-0 flex-1"><span className="line-clamp-2 break-words text-sm text-night-50">{r.what}</span><span className="text-xs text-night-400">{r.note}</span></span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {rows.length > shown && <button className="btn-ghost w-full" onClick={() => setShown(rows.length)}>{t.events.others(rows.length - shown)}</button>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function GssrCard({ gssr: g, now, onOpen }: { gssr: Gssr; now: number; onOpen: () => void }) {
+  const t = useT();
+  return (
+    <button onClick={onOpen} className="block w-full overflow-hidden rounded-xl border border-gold-500/25 bg-night-900 text-left transition hover:border-gold-400 sm:max-w-md">
+      <Picture url={g.img} width={800} className="aspect-[2.33] w-full bg-night-800 object-cover" />
+      <div className="flex items-center justify-between gap-3 p-3 text-sm">
+        <span className="font-semibold text-night-50">{t.events.pools(g.pools.length)}</span>
+        <span className="font-semibold text-gold-300">{g.start > now ? t.events.from(dateTime(t, g.start)) : t.events.left(timeLeft(t, g.end, now))}</span>
+      </div>
+    </button>
+  );
+}
+
+function Pools({ pools }: { pools: GssrPool[] }) {
+  const t = useT();
+  return <>
+    <p className="text-xs text-night-400">{t.events.gssrNote}</p>
+    <ul className="space-y-2">{pools.map((p) => (
+      <li key={p.id} className="rounded-lg bg-night-800/60 p-2">
+        <p className="text-sm font-semibold text-gold-300">{poolName(p.name)}</p>
+        <ul className="mt-1.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">{p.servants.map((s) => (
+          <li key={s.id} className="flex items-center gap-2 text-sm"><FaceIcon face={s.face} name={s.name} size={32} /><span className="min-w-0">{s.name}</span></li>
+        ))}</ul>
+      </li>
+    ))}</ul>
+  </>;
 }
 
 function Failed({ error, retry }: { error: string; retry: () => void }) {
@@ -282,7 +368,8 @@ function SheetDialog({ sheet, region, now, onClose }: { sheet: Sheet; region: Re
     </p>
   );
   const title = sheet.kind === 'event' ? sheet.event.name
-    : sheet.kind === 'banner' ? bannerName(t, sheet.banner.name, sheet.banner.servants) : bannerName(t, sheet.item.name, sheet.item.servants);
+    : sheet.kind === 'banner' ? bannerName(t, sheet.banner.name, sheet.banner.servants)
+    : sheet.kind === 'gssr' || sheet.item.kind === 'gssr' ? t.events.gssr : bannerName(t, sheet.item.name, sheet.item.servants);
   return (
     <dialog ref={ref} onClose={onClose} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }} aria-label={title}
       className="m-auto max-h-[92dvh] w-[calc(100%-1rem)] max-w-2xl overflow-y-auto overscroll-contain rounded-xl border border-gold-500/40 bg-night-900 p-0 text-night-100 backdrop:bg-black/70">
@@ -301,13 +388,18 @@ function SheetDialog({ sheet, region, now, onClose }: { sheet: Sheet; region: Re
           {when(sheet.banner.start, sheet.banner.end)}
           {sheet.banner.servants.map((s) => <ServantCard key={s.id} servant={s} region={region} />)}
         </>}
+        {sheet.kind === 'gssr' && <>
+          <Picture url={sheet.gssr.img} width={1000} className="w-full rounded-lg" />
+          {when(sheet.gssr.start, sheet.gssr.end)}
+          <Pools pools={sheet.gssr.pools} />
+        </>}
         {sheet.kind === 'expected' && <>
           <p className="text-sm text-night-400">
             <b className="text-gold-300">{t.events.around(date(t, sheet.item.at, true), sheet.item.margin)}</b><br />
             {t.events.onJp(`${date(t, sheet.item.jpAt, true)} → ${date(t, sheet.item.jpAt + sheet.item.end - sheet.item.at, true)}`)}
           </p>
-          <p className="text-xs text-night-400">{sheet.item.kind === 'event' ? t.events.eventCaveat : t.events.bannerCaveat}</p>
-          {sheet.item.kind === 'event' ? <JpDetail id={sheet.item.id} /> : sheet.item.servants.map((s) => <ServantCard key={s.id} servant={s} region="JP" />)}
+          <p className="text-xs text-night-400">{sheet.item.kind === 'event' ? t.events.eventCaveat : sheet.item.kind === 'gssr' ? t.events.gssrCaveat : t.events.bannerCaveat}</p>
+          {sheet.item.kind === 'event' ? <JpDetail id={sheet.item.id} /> : sheet.item.pools ? <Pools pools={sheet.item.pools} /> : sheet.item.servants.map((s) => <ServantCard key={s.id} servant={s} region="JP" />)}
         </>}
       </div>
     </dialog>
@@ -326,6 +418,7 @@ function LiveSections({ data, now, onOpen }: { data: Live; now: number; onOpen: 
   const soon = events.filter((e) => e.start > now).sort((a, b) => a.start - b.start);
   const banners = data.banners.filter((b) => b.end > now);
   const bannersNow = banners.filter((b) => b.start <= now), bannersSoon = banners.filter((b) => b.start > now);
+  const gssr = data.gssr.filter((g) => g.end > now);
   const missions = data.missions && data.missions.end > now ? data.missions : null;
   const grid = (list: Banner[]) => (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -344,6 +437,7 @@ function LiveSections({ data, now, onOpen }: { data: Live; now: number; onOpen: 
       {bannersNow.length ? grid(bannersNow) : <p className="text-night-400">{t.events.noBanners}</p>}
     </section>
     {bannersSoon.length > 0 && <section className="space-y-3"><Heading>{t.events.summonsSoon}</Heading>{grid(bannersSoon)}</section>}
+    {gssr.length > 0 && <section className="space-y-3"><Heading>{t.events.gssr}</Heading>{gssr.map((g) => <GssrCard key={g.id} gssr={g} now={now} onOpen={() => onOpen({ kind: 'gssr', gssr: g })} />)}</section>}
     {soon.length > 0 && <section className="space-y-3"><Heading>{t.events.soon}</Heading><Chips list={soon} now={now} onOpen={open} /></section>}
     {campaigns.length > 0 && <section className="space-y-3"><Heading>{t.events.campaigns}</Heading><Chips list={campaigns} now={now} onOpen={open} /></section>}
     {missions && (
@@ -368,6 +462,7 @@ export function EventsPage({ region }: { region: Region }) {
         <h1 className="font-display text-3xl font-bold tracking-wide text-gold-400">{t.events.title(region)}</h1>
         <p className="text-sm text-night-400">{t.events.reset} <b className="text-gold-300">{timeLeft(t, nextReset(region, now * 1000), now)}</b></p>
       </header>
+      {region === 'NA' && <ServantFinder live={data} slot={slot} now={now} onOpen={setSheet} />}
       {error && <Failed error={error} retry={retry} />}
       {!data && !error && <p className="text-night-400">{t.events.loading}</p>}
       {data && <LiveSections data={data} now={now} onOpen={setSheet} />}

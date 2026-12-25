@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { delayFor, forecast, pairs, type RawEvent, type RawGacha } from './forecast';
+import { delayFor, forecast, lastRateUps, pairs, type RawEvent, type RawGacha } from './forecast';
 
 const DAY = 86400;
 const at = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 1000;
@@ -63,8 +63,25 @@ describe('forecast', () => {
   it('keeps a late event for two weeks', () => {
     expect(run([ev(10, '2024-11-12'), ev(11, '2024-10-30')])).toEqual([10]);
   });
-  it('drops rotations and banners without a featured servant', () => {
+  it('marks rotations and drops banners without a featured servant', () => {
     const together = Array.from({ length: 6 }, (_, i) => ga(30 + i, '2024-12-20'));
-    expect(run([], [...together, ga(20, '2024-12-15'), ga(21, '2024-12-16', { featuredSvtIds: [] }), ga(22, '2024-12-17', { name: '【週替り】X' })])).toEqual([20]);
+    const list = forecast(now, jpOld, na, [...together, ga(20, '2024-12-15'), ga(21, '2024-12-16', { featuredSvtIds: [] }), ga(22, '2024-12-17', { name: '【週替り】X' })], []);
+    expect(list.filter((x) => !x.rotation).map((x) => x.id)).toEqual([20]);
+    expect(list.filter((x) => x.rotation)).toHaveLength(7);
+  });
+  it('puts the pools of a GSSR together, a year after the last one on NA', () => {
+    const paid = { type: 'chargeStone' };
+    const jp = [ga(40, '2023-12-31', paid), ga(50, '2024-12-31', paid), ga(51, '2024-12-31', { ...paid, featuredSvtIds: [200] }), ga(60, '2024-12-31', { ...paid, closedAt: at('2030-01-01') })];
+    const [x, ...rest] = forecast(now, jpOld, na, jp, [ga(40, '2026-01-01', paid)]);
+    expect(rest).toEqual([]);
+    expect(x).toMatchObject({ kind: 'gssr', at: at('2027-01-01'), pools: [{ id: 50, svtIds: [100] }, { id: 51, svtIds: [200] }] });
+    // NA announces it with the same ids
+    expect(forecast(now, jpOld, na, jp, [ga(40, '2026-01-01', paid), ga(50, '2027-01-01', paid)])).toEqual([]);
+  });
+});
+
+describe('lastRateUps', () => {
+  it('keeps the latest one already started', () => {
+    expect(lastRateUps(at('2026-11-20'), [ga(1, '2026-01-01'), ga(2, '2026-05-01'), ga(3, '2026-12-01')]).get(100)).toBe(at('2026-05-01'));
   });
 });

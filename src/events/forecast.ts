@@ -53,8 +53,11 @@ export interface RawEvent { id: number; type: string; name: string; startedAt: n
 export interface RawGacha { id: number; type: string; name: string; imageId: number; openedAt: number; closedAt: number; featuredSvtIds?: number[] }
 
 /** Something JP already had and NA does not have yet. `at` / `end` are estimates, `jpAt` is JP's real date. */
-export interface Expected { kind: 'event' | 'banner'; id: number; name: string; at: number; end: number; margin: number; jpAt: number; svtIds: number[];
-  /** The event a banner opened during on JP: both get the event's delay. */ eventId?: number }
+export interface Expected { kind: 'event' | 'banner' | 'gssr'; id: number; name: string; at: number; end: number; margin: number; jpAt: number; svtIds: number[];
+  /** The event a banner opened during on JP: both get the event's delay. */ eventId?: number;
+  /** One of many banners open together: too many to list, but found when searching a servant. */ rotation?: boolean;
+  /** A guaranteed summon's pools: one is chosen. */ pools?: Pool[] }
+export interface Pool { id: number; name: string; svtIds: number[] }
 
 const QUESTS = new Set(['eventQuest', 'warBoard', 'raid']);
 const isShort = (e: RawEvent) => e.endedAt - e.startedAt < 60 * DAY;
@@ -67,6 +70,42 @@ const isMain = (e: RawEvent) => QUESTS.has(e.type) && isShort(e) && !/Recollecti
 const MAX_TOGETHER = 5;
 // NA can run an event later than estimated: it stays listed this long.
 const LATE = 14 * DAY;
+
+// NA opened its New Year GSSR on 1 January every year since 2019 and the anniversary one between 3 and 7 July.
+const GSSR_MARGIN = 4;
+
+/** Guaranteed summons (paid quartz) by opening time: dozens of pools open together and count as one. */
+export function gssrGroups<T extends RawGacha>(gachas: T[]): T[][] {
+  const byStart = new Map<number, T[]>();
+  // the beginners' ones stay open for years
+  for (const g of gachas) if (g.type === 'chargeStone' && g.closedAt - g.openedAt < 60 * DAY) byStart.set(g.openedAt, [...(byStart.get(g.openedAt) ?? []), g]);
+  return [...byStart.values()].sort((a, b) => a[0].openedAt - b[0].openedAt);
+}
+
+const nextYear = (s: number) => { const d = new Date(s * 1000); d.setUTCFullYear(d.getUTCFullYear() + 1); return d.getTime() / 1000; };
+
+/** They follow the calendar, not a delay: NA's date for the one JP had a year earlier, plus a year. The ids are the same on both servers. */
+function forecastGssr(jpGachas: RawGacha[], naGachas: RawGacha[], known: Pair[]): Expected[] {
+  const naStart = new Map(naGachas.map((g) => [g.id, g.openedAt]));
+  const groups = gssrGroups(jpGachas);
+  return groups.filter((l) => !l.some((g) => naStart.has(g.id))).map((l): Expected => {
+    const [{ id, name, openedAt }] = l;
+    const before = groups.find((o) => Math.abs(openedAt - YEAR - o[0].openedAt) <= WINDOW && o.some((g) => naStart.has(g.id)));
+    const { at, margin } = before
+      ? { at: nextYear(naStart.get(before.find((g) => naStart.has(g.id))!.id)!), margin: GSSR_MARGIN } : estimate(openedAt, known);
+    return {
+      kind: 'gssr', id, name, at, end: at + Math.max(...l.map((g) => g.closedAt)) - openedAt, margin, jpAt: openedAt, svtIds: [],
+      pools: l.map((g) => ({ id: g.id, name: g.name, svtIds: g.featuredSvtIds ?? [] })),
+    };
+  });
+}
+
+/** When each servant last had a rate-up of its own or in a rotation: servant id -> start. */
+export function lastRateUps(now: number, gachas: RawGacha[]): Map<number, number> {
+  const last = new Map<number, number>();
+  for (const g of gachas) if (g.type === 'stone' && g.openedAt <= now) for (const id of g.featuredSvtIds ?? []) last.set(id, Math.max(last.get(id) ?? 0, g.openedAt));
+  return last;
+}
 
 export function forecast(now: number, jpEvents: RawEvent[], naEvents: RawEvent[], jpGachas: RawGacha[], naGachas: RawGacha[], days = 365): Expected[] {
   const known = pairs(jpEvents.filter((e) => QUESTS.has(e.type) && isShort(e)), naEvents);
@@ -82,12 +121,13 @@ export function forecast(now: number, jpEvents: RawEvent[], naEvents: RawEvent[]
   const stones = jpGachas.filter((g) => g.type === 'stone');
   const together = new Map<string, number>();
   for (const g of stones) together.set(windowOf(g), (together.get(windowOf(g)) ?? 0) + 1);
-  const banners = stones.filter((g) => !naBanners.has(g.id) && g.featuredSvtIds?.length && !/【[日週]替り】/.test(g.name)
-    && g.closedAt - g.openedAt < 60 * DAY && together.get(windowOf(g))! <= MAX_TOGETHER,
-  ).map((g): Expected => {
+  const banners = stones.filter((g) => !naBanners.has(g.id) && g.featuredSvtIds?.length
+    && g.closedAt - g.openedAt < 60 * DAY).map((g): Expected => {
     const host = events.find((e) => g.openedAt >= e.jpAt && g.openedAt < e.jpAt + e.end - e.at);
     const { at, margin } = host ? { at: g.openedAt + host.at - host.jpAt, margin: host.margin } : estimate(g.openedAt, known);
-    return { kind: 'banner', eventId: host?.id, id: g.id, name: g.name, at, end: at + g.closedAt - g.openedAt, margin, jpAt: g.openedAt, svtIds: g.featuredSvtIds!.slice(0, 4) };
+    const rotation = /【[日週]替り】/.test(g.name) || together.get(windowOf(g))! > MAX_TOGETHER;
+    return { kind: 'banner', rotation, eventId: host?.id, id: g.id, name: g.name, at, end: at + g.closedAt - g.openedAt, margin, jpAt: g.openedAt, svtIds: g.featuredSvtIds! };
   }).filter((g) => g.at > now && g.at < until);
-  return [...events, ...banners].sort((a, b) => a.at - b.at || a.kind.localeCompare(b.kind) * -1);
+  const gssr = forecastGssr(jpGachas, naGachas, known).filter((g) => g.at > now - LATE && g.at < until);
+  return [...events, ...banners, ...gssr].sort((a, b) => a.at - b.at || a.kind.localeCompare(b.kind) * -1);
 }
