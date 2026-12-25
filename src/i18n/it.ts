@@ -301,6 +301,7 @@ export const it: Messages = {
     risk: { strip: 'togliere i tuoi buff', stun: 'bloccare un servant o la sua NP', drain: 'scaricare la barra NP', weaken: 'abbassare i tuoi danni', death: 'eliminare un servant sul colpo' },
     cards: (n) => `Carte normali: bastano in ${n} mani su 100`,
     cardsAny: 'Carte normali: basta qualsiasi mano',
+    pos: 'Numero = posizione in campo da sinistra (B = riserva).',
   },
   saved: {
     teamsHeading: 'Team salvati',

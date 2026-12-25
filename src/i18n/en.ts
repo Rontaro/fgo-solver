@@ -302,6 +302,7 @@ export const en = {
     risk: { strip: 'remove your buffs', stun: 'stun a servant or seal its NP', drain: 'drain the NP gauge', weaken: 'lower your damage', death: 'kill a servant outright' },
     cards: (n: number) => `Face cards: enough in ${n} hands out of 100`,
     cardsAny: 'Face cards: any hand is enough',
+    pos: 'Number = place on the field from the left (B = back line).',
   },
   saved: {
     teamsHeading: 'Saved teams',

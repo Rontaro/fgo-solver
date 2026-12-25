@@ -77,7 +77,7 @@ function ResultCard({ r, onLoad, onRename, onDelete }: {
             : t.broken(verdict.reason)}
         </p>
       )}
-      {open && team && <TurnSteps turns={describeTurns(r.turns, r.front, r.back, mc)} unit={unit} hold={r.hold} />}
+      {open && team && <TurnSteps turns={describeTurns(r.turns, r.front, r.back, mc, (k) => unit(k)?.svt.collectionNo)} unit={unit} hold={r.hold} />}
       {open && !team && <p className="text-xs text-red-300">{t.missingData}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setOpen(!open)}>{open ? t.hideSteps : t.showSteps}</button>

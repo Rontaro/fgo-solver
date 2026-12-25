@@ -11,12 +11,14 @@ type EnemyAt = (turn: number, slot: number) => string | undefined;
 
 const badge = 'absolute -bottom-1 -right-1 rounded bg-night-950/90 px-1 text-[10px] font-bold leading-4 ring-1';
 
-function Unit({ m, size = 40, label, tone = 'text-gold-300 ring-gold-700' }: { m: TeamMember | undefined; size?: number; label?: string; tone?: string }) {
+/** pos: where the servant stands, shown when the party has two of the same. */
+function Unit({ m, size = 40, label, pos, tone = 'text-gold-300 ring-gold-700' }: { m: TeamMember | undefined; size?: number; label?: string; pos?: string; tone?: string }) {
   const name = m?.svt.name ?? '?';
   return (
     <span className="relative inline-block shrink-0">
       <FaceIcon face={m?.svt.face} name={name} size={size} />
       {label && <span className={`${badge} ${tone}`}>{label}</span>}
+      {pos && <span className="absolute -left-1 -top-1 min-w-4 rounded-full bg-gold-300 px-1 text-center text-[11px] font-bold leading-4 text-night-950">{pos}</span>}
     </span>
   );
 }
@@ -32,6 +34,8 @@ const Arrow = ({ children = '→' }: { children?: string }) => <span aria-hidden
 
 function Item({ it, unit, enemy }: { it: TurnItem; unit: Lookup; enemy: (slot: number) => string | undefined }) {
   const t = useT().turns;
+  const at = (k: string | undefined) => (k ? it.pos?.[k] : undefined);
+  const who = (k: string | undefined) => (unit(k)?.svt.name ?? '?') + (at(k) ? ` (${at(k)})` : '');
   if (it.kind === 'target') {
     const name = enemy(it.slot);
     const text = name ? t.targetNamed(it.slot + 1, name) : t.targetPos(it.slot + 1);
@@ -44,33 +48,33 @@ function Item({ it, unit, enemy }: { it: TurnItem; unit: Lookup; enemy: (slot: n
   }
   if (it.kind === 'skill') {
     const target = unit(it.target);
-    const label = t.skill(unit(it.unit)?.svt.name ?? '?', it.num) + (it.opt ? t.starOpt : '') + (it.target ? t.on(target?.svt.name ?? '?') : '');
+    const label = t.skill(who(it.unit), it.num) + (it.opt ? t.starOpt : '') + (it.target ? t.on(who(it.target)) : '');
     return (
       <span className="flex items-center gap-1" title={label}>
-        <Unit m={unit(it.unit)} label={`S${it.num}${it.opt ? t.starOptShort : ''}`} />
-        {it.target && <><Arrow /><Unit m={target} size={28} /></>}
+        <Unit m={unit(it.unit)} pos={at(it.unit)} label={`S${it.num}${it.opt ? t.starOptShort : ''}`} />
+        {it.target && <><Arrow /><Unit m={target} pos={at(it.target)} size={28} /></>}
       </span>
     );
   }
   if (it.kind === 'mc') {
     const target = unit(it.target);
     return (
-      <span className="flex items-center gap-1" title={t.mc(it.name ?? 'Mystic Code', it.num) + (it.target ? t.on(target?.svt.name ?? '?') : '')}>
+      <span className="flex items-center gap-1" title={t.mc(it.name ?? 'Mystic Code', it.num) + (it.target ? t.on(who(it.target)) : '')}>
         <span className="inline-flex h-10 items-center rounded-md bg-violet-900/60 px-2 text-xs font-bold text-violet-200 ring-1 ring-violet-700">MC {it.num}</span>
-        {it.target && <><Arrow /><Unit m={target} size={28} /></>}
+        {it.target && <><Arrow /><Unit m={target} pos={at(it.target)} size={28} /></>}
       </span>
     );
   }
   if (it.kind === 'swap') {
     return (
-      <span className="flex items-center gap-1" title={`${t.orderChange}: ${unit(it.out)?.svt.name ?? '?'} ⇄ ${unit(it.inn)?.svt.name ?? '?'}`}>
-        <Unit m={unit(it.out)} /><Arrow>⇄</Arrow><Unit m={unit(it.inn)} />
+      <span className="flex items-center gap-1" title={`${t.orderChange}: ${who(it.out)} ⇄ ${who(it.inn)}`}>
+        <Unit m={unit(it.out)} pos={at(it.out)} /><Arrow>⇄</Arrow><Unit m={unit(it.inn)} pos={at(it.inn)} />
       </span>
     );
   }
   return (
-    <span className={`flex items-center gap-1 rounded-lg p-0.5 ring-1 ${NP_GLOW[unit(it.unit)?.svt.np?.card ?? 'buster']}`} title={`NP ${unit(it.unit)?.svt.name ?? '?'}`}>
-      <Unit m={unit(it.unit)} label="NP" tone="text-gold-200 ring-gold-600" />
+    <span className={`flex items-center gap-1 rounded-lg p-0.5 ring-1 ${NP_GLOW[unit(it.unit)?.svt.np?.card ?? 'buster']}`} title={`NP ${who(it.unit)}`}>
+      <Unit m={unit(it.unit)} pos={at(it.unit)} label="NP" tone="text-gold-200 ring-gold-600" />
     </span>
   );
 }
@@ -90,7 +94,9 @@ function Held({ hold }: { hold: HoldView }) {
 /** One row of icon steps per turn. */
 export function TurnSteps({ turns, unit, enemyAt, hold }: { turns: TurnItem[][]; unit: Lookup; enemyAt?: EnemyAt; hold?: HoldView }) {
   const text = useT().turns;
-  return (
+  const twins = turns.some((items) => items.some((it) => it.pos));
+  return (<>
+    {twins && <p className="text-xs text-night-300">{text.pos}</p>}
     <ol className="space-y-2">
       {turns.map((items, t) => (
         <Fragment key={t}>
@@ -112,7 +118,7 @@ export function TurnSteps({ turns, unit, enemyAt, hold }: { turns: TurnItem[][];
         </Fragment>
       ))}
     </ol>
-  );
+  </>);
 }
 
 /**

@@ -18,6 +18,15 @@ describe('describeTurns', () => {
       [{ kind: 'swap', out: 'a', inn: 'd' }, { kind: 'target', slot: 1 }, { kind: 'np', unit: 'd' }],
     ]);
   });
+  it('says where each of two equal servants stands, also after an order change', () => {
+    const who = (k: string) => ({ a: 7, b: 7, c: 1, d: 7 })[k];
+    const t = describeTurns([...turns, [{ kind: 'np', unit: 'a' }]], ['a', 'b', 'c'], ['d'], mc, who);
+    expect(t[0][0]).toMatchObject({ unit: 'a', target: 'b', pos: { a: '1', b: '2', d: 'B1' } });
+    expect(t[1].map((x) => x.pos)).toEqual([{ a: '1', b: '2', d: 'B1' }, { a: 'B1', b: '2', d: '1' }, { a: 'B1', b: '2', d: '1' }]);
+    expect(t[2][0].pos).toEqual({ b: '2', d: '1' });
+    expect(formatTurns(turns, ['a', 'b', 'c'], ['d'], (k) => (k ?? '?').toUpperCase(), mc, en.turns, who)[0]).toBe('T1: A (1) S1 → B (2) · MC 2 · NP A (1)');
+    expect(describeTurns(turns, ['a', 'b', 'c'], ['d'], mc, (k) => k.charCodeAt(0))[0][0]).not.toHaveProperty('pos');
+  });
   it('formatTurns keeps the text form', () => {
     expect(formatTurns(turns, ['a', 'b', 'c'], ['d'], (k) => (k ?? '?').toUpperCase(), mc, en.turns)).toEqual([
       'T1: A S1 → B · MC 2 · NP A',

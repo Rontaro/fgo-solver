@@ -333,11 +333,11 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
             {f.team.map((k) => <FaceIcon key={k} face={unit(k)?.svt.face} name={name(k)} size={28} />)}
           </div>
         )}
-        <TurnSteps turns={describeTurns(f.solution.turns, front, back, run.mc)} unit={unit}
+        <TurnSteps turns={describeTurns(f.solution.turns, front, back, run.mc, (k) => unit(k)?.svt.collectionNo)} unit={unit}
           enemyAt={(t, slot) => holdNames(run.slotNames, hold, t, slot)} hold={hold} />
         {showText && (
           <div className="border-t border-night-700 pt-1 text-xs text-night-300">
-            {formatTurns(f.solution.turns, front, back, name, run.mc, tt.turns).map((l, j) => <p key={j}>{l}</p>)}
+            {formatTurns(f.solution.turns, front, back, name, run.mc, tt.turns, (k) => unit(k)?.svt.collectionNo).map((l, j) => <p key={j}>{l}</p>)}
           </div>
         )}
         {FGA_ENABLED && (
@@ -497,7 +497,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
             <p className="font-semibold text-amber-200">{t.closestTitle((closest.missingPct * 100).toFixed(1))}</p>
             <p className="text-xs text-night-300">{t.closestNote}</p>
             {saveBtn('closest', () => saveResult('closest', [...run.front, ...run.back], run.front, run.back, { kind: 'closest', c: closest }))}
-            <TurnSteps turns={describeTurns(closest.turns, run.front, run.back, run.mc)} unit={unit}
+            <TurnSteps turns={describeTurns(closest.turns, run.front, run.back, run.mc, (k) => unit(k)?.svt.collectionNo)} unit={unit}
               enemyAt={(tn, slot) => run.slotNames[tn]?.[slot]} />
           </div>
         )}

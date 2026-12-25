@@ -40,23 +40,37 @@ export function defaultMc(mcs: CompactMC[]): CompactMC | undefined {
 }
 
 /** One rendered step of a turn; unit keys refer to TeamMember.key. */
-export type TurnItem =
+export type TurnItem = {
+  /** Only for servants the party has more than once: where each of them stands when the step comes, "1" to "3" from the left or "B1" to "B3". */
+  pos?: Record<string, string>;
+} & (
   | { kind: 'skill'; unit: string | undefined; num: number; target?: string; opt?: true }
   | { kind: 'mc'; num: number; name?: string; target?: string }
   | { kind: 'swap'; out: string | undefined; inn: string | undefined }
   | { kind: 'np'; unit: string | undefined }
   /** The turn's enemy target: a field slot (0-based, FGA t1..t3), once per turn, before the NPs. */
-  | { kind: 'target'; slot: number };
+  | { kind: 'target'; slot: number }
+);
 
-/** Steps per turn, resolving order changes to the units swapped. front/back are the starting unit keys. */
-export function describeTurns(turns: Step[][], front: (string | null)[], back: (string | null)[], mc: CompactMC | undefined): TurnItem[][] {
+/** Steps per turn, resolving order changes to the units swapped. front/back are the starting unit keys, `who` tells which servant a key is. */
+export function describeTurns(turns: Step[][], front: (string | null)[], back: (string | null)[], mc: CompactMC | undefined,
+  who: (key: string) => number | undefined = () => undefined): TurnItem[][] {
   const f = front.slice(), b = back.slice();
-  return turns.map((steps) => steps.flatMap((s): TurnItem[] => {
+  const party = [...front, ...back].flatMap((k) => (k ? [{ k, no: who(k) }] : []));
+  const twins = party.filter((x) => x.no !== undefined && party.some((y) => y !== x && y.no === x.no)).map((x) => x.k);
+  const place = (k: string) => { const i = f.indexOf(k); return i >= 0 ? `${i + 1}` : `B${b.indexOf(k) + 1}`; };
+  return turns.map((steps) => steps.flatMap((s) => {
+    // One of the back line that acts has taken the place of a servant who left the field: which one is not known here.
+    const entered = (k: string) => (k === s.unit || k === s.target) && b.includes(k);
+    const pos = twins.length ? { pos: Object.fromEntries(twins.filter((k) => !entered(k)).map((k) => [k, place(k)])) } : {};
+    return items(s).map((it) => ({ ...it, ...pos }));
+  }));
+  function items(s: Step): TurnItem[] {
     // The engine records the turn's single enemy target on the turn's first NP step.
     if (s.kind === 'np') return s.targetIndex !== undefined
       ? [{ kind: 'target', slot: s.targetIndex }, { kind: 'np', unit: s.unit }] : [{ kind: 'np', unit: s.unit }];
     return [one(s)];
-  }));
+  }
   function one(s: Step): TurnItem {
     if (s.kind === 'skill') return { kind: 'skill', unit: s.unit, num: s.num ?? 1, ...(s.target && { target: s.target }), ...(s.opt && { opt: true as const }) };
     if (s.swap) {
@@ -86,8 +100,9 @@ export function slotEnemyNames(raw: RawQuest): (string | undefined)[][] {
 
 /** One line per turn, e.g. "T1: A S1 → B · MC 2 · NP A". front/back are the starting unit keys. */
 export function formatTurns(turns: Step[][], front: (string | null)[], back: (string | null)[],
-  name: (key: string | undefined) => string, mc: CompactMC | undefined, msg: Messages['turns']): string[] {
-  return describeTurns(turns, front, back, mc).map((items, t) => `T${t + 1}: ` + items.map((s) => {
+  nameOf: (key: string | undefined) => string, mc: CompactMC | undefined, msg: Messages['turns'], who?: (key: string) => number | undefined): string[] {
+  return describeTurns(turns, front, back, mc, who).map((items, t) => `T${t + 1}: ` + items.map((s) => {
+    const name = (k: string | undefined) => nameOf(k) + (k && s.pos?.[k] ? ` (${s.pos[k]})` : '');
     const to = 'target' in s && s.target ? ` → ${name(s.target)}` : '';
     if (s.kind === 'np') return `NP ${name(s.unit)}`;
     if (s.kind === 'target') return msg.target(s.slot + 1);
