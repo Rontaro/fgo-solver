@@ -5,7 +5,7 @@ import { altria, castoria as castoriaFull, kaleidoscope, mcCombat, constants, me
 import type { RawQuest } from '../engine/quest';
 import { solve, type Solution } from './solve';
 import { autocomplete, candidateScore, equippedMember, type AutocompleteRequest, type CeFill, type Slot } from './autocomplete';
-import { handleMessage, type OutMsg, type SolvePayload, type AutocompletePayload } from './worker-handler';
+import { handleMessage, type OutMsg, type SolvePayload, type AutocompletePayload, type HoldPayload } from './worker-handler';
 // These tests predate support NPs: Castoria (and what is built from her) without
 // her party ATK up NP (CompactServant.supportNp), as they were written.
 const castoria = { ...castoriaFull, supportNp: undefined };
@@ -149,7 +149,7 @@ describe('autocomplete event CEs (ceFill)', () => {
 
 describe('worker handleMessage', () => {
   const common = { mc: mcCombat, mcLv: 10, constants };
-  const run = async (payload: SolvePayload | AutocompletePayload) => {
+  const run = async (payload: SolvePayload | AutocompletePayload | HoldPayload) => {
     const out: OutMsg[] = [];
     await handleMessage({ type: 'solve', id: 7, payload }, (m) => out.push(m), { yieldNow });
     return out;
@@ -180,6 +180,13 @@ describe('worker handleMessage', () => {
     expect(done.type === 'done' && 'triedTeams' in done.result && done.result.triedTeams).toBe(1);
   });
 
+  it('hold: the 4-turn search says why a wave cannot be left alive', async () => {
+    const enemy = { deck: 'enemy', deckId: 1, name: 'Boss', hp: 1000, svt: { className: 'saber', attribute: 'earth' }, traits: [], serverMod: { tdRate: 1000 },
+      skills: { skill1: { functions: [{ funcType: 'addState', funcTargetType: 'self', funcTargetTeam: 'enemy', buffs: [{ type: 'guts' }], svals: [{ Value: 1 }] }] } } };
+    const rawQuest = { stages: [{ wave: 1, enemies: [enemy] }] } as unknown as RawQuest;
+    const out = await run({ kind: 'hold', teams: [[alt]], rawQuest, maxMs: 100, ...common });
+    expect(out).toMatchObject([{ type: 'holdDone', result: { exhausted: true, blocked: [{ wave: 0, why: { name: 'Boss', what: 'revive' } }] } }]);
+  });
   it('unsupported quest: error with reasons', async () => {
     const rawQuest = { stages: [{ wave: 1, call: [{}], enemies: [] }] } as unknown as RawQuest;
     const out = await run({ kind: 'team', team: [alt], rawQuest, maxMs: 100, ...common });

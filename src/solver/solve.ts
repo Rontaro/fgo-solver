@@ -186,6 +186,8 @@ function blocker(s: BattleState, st: Step): string | null {
   if (!canNp(u)) return `${st.unit} NP sealed`;
   return allDead(s) ? 'NP fired at a dead wave' : null;
 }
+/** The battle after a step, or why the step cannot run. */
+export const stepBattle = (s: BattleState, st: Step, mc: CompactMC, mcLv: number): BattleState | string => blocker(s, st) ?? applyStep(s, st, mc, mcLv);
 /** applyStep, or null when the step cannot run. */
 function tryStep(s: BattleState, st: Step, mc: CompactMC, mcLv: number): BattleState | null {
   if (blocker(s, st)) return null;
@@ -781,6 +783,8 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
     if (boundFails(s)) return;
     turnStarts.push(s);
     turnClears.push(new Map());
+    // A wave with nobody in it (solver/hold.ts: a turn left to the face cards) passes by itself.
+    if (!s.enemies.length) { waveCleared(s); turnStarts.pop(); turnClears.pop(); return; }
     moveNode(s, 0);
     if (!s.swapped && s.back.length > 0 && swapMcs.some((i) => s.mcCd[i] === 0)) {
       for (let fi = 0; fi < s.front.length && !stop; fi++) {

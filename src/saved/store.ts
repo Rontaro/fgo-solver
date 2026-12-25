@@ -7,6 +7,7 @@
 import { get, set } from 'idb-keyval';
 import type { Region } from '../data/types';
 import type { Step } from '../solver/solve';
+import type { HoldView } from '../solverui/hold';
 import type { SlotState } from '../solverui/TeamBuilder';
 
 export interface SavedTeam {
@@ -37,6 +38,8 @@ export interface SavedResult {
   kind: 'solution' | 'closest';
   turns: Step[][];
   margins?: number[]; missingPct?: number;
+  /** A 4T: the wave that takes two turns. */
+  hold?: HoldView;
   actions: number; usesSwap: boolean;
   /** Game data the result was found with (DataVersion hash + build). */
   dataVersion: string;

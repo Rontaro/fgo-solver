@@ -41,7 +41,7 @@ function ResultCard({ r, onLoad, onRename, onDelete }: {
     <li className={`space-y-3 rounded-lg border bg-night-950/60 p-4 ${r.kind === 'solution' ? 'border-gold-500/30' : 'border-amber-500/40'}`}>
       <div className="flex flex-wrap items-baseline gap-2">
         <span className={`rounded px-1.5 text-xs font-bold ${r.kind === 'solution' ? 'bg-gold-500 text-night-950' : 'bg-amber-800/70 text-amber-100'}`}>
-          {r.kind === 'solution' ? '3T' : t.closestBadge((r.missingPct! * 100).toFixed(1))}
+          {r.kind === 'solution' ? (r.hold ? '4T' : '3T') : t.closestBadge((r.missingPct! * 100).toFixed(1))}
         </span>
         <h3 className="font-semibold text-night-50">{r.name}</h3>
         <span className="text-xs text-night-400">{r.quest.label} · {new Date(r.createdAt).toLocaleDateString()}</span>
@@ -77,7 +77,7 @@ function ResultCard({ r, onLoad, onRename, onDelete }: {
             : t.broken(verdict.reason)}
         </p>
       )}
-      {open && team && <TurnSteps turns={describeTurns(r.turns, r.front, r.back, mc)} unit={unit} />}
+      {open && team && <TurnSteps turns={describeTurns(r.turns, r.front, r.back, mc)} unit={unit} hold={r.hold} />}
       {open && !team && <p className="text-xs text-red-300">{t.missingData}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setOpen(!open)}>{open ? t.hideSteps : t.showSteps}</button>

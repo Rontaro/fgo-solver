@@ -23,6 +23,18 @@ export interface DamageInput {
   dmgPlus?: number;   // flat additive damage (addDamage) minus the enemy's damage cut
 }
 
+/** Position bonus of the 2nd and 3rd card, and the +50% a buster in 1st place gives the turn (Atlas NiceCard: adjustAtk 1000/1200/1400, addAtk 500). */
+const PLACE = [1, 1.2, 1.4], FIRST_BUSTER = 0.5;
+
+/** A face card in place 0..2: no crit, no chain bonus but the first buster's. npDmgMod, mult and seMult do not count. */
+export function cardDamage(i: Omit<DamageInput, 'mult' | 'npDmgMod' | 'seMult'>, place: number, busterFirst: boolean): number {
+  const k = (v: number) => v / 1000;
+  const v = i.atk * 0.23 * (CARD_VALUE[i.card] * PLACE[place]! * (1 + clamp(k(i.cardMod), -1, 4)) + (busterFirst ? FIRST_BUSTER : 0))
+    * k(i.classAtk) * k(i.triangle) * k(i.attribute) * RANDOM_MIN
+    * Math.max(0, 1 + clamp(k(i.atkMod), -1, 4) - clamp(k(i.defMod), -1, 1)) * Math.max(0.001, 1 + clamp(k(i.powerMod), -1, 10));
+  return Math.max(0, Math.floor(v) + (i.dmgPlus ?? 0));
+}
+
 export function npDamage(i: DamageInput): number {
   const k = (v: number) => v / 1000;
   const v = i.atk * k(i.mult) * CARD_VALUE[i.card] * (1 + clamp(k(i.cardMod), -1, 4))

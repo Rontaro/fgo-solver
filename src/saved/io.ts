@@ -30,10 +30,13 @@ const okMember = (m: unknown) => isObj(m) && typeof m.key === 'string' && isInt(
   && (m.append3Lv === undefined || isInt(m.append3Lv)) && (m.append5Lv === undefined || isInt(m.append5Lv))
   && (m.ceNo === null || isInt(m.ceNo)) && isInt(m.ceLv) && typeof m.ceMlb === 'boolean' && typeof m.support === 'boolean';
 
+const okHold = (h: unknown) => isObj(h) && isInt(h.wave) && typeof h.odds === 'number' && Array.isArray(h.risks)
+  && Array.isArray(h.foes) && h.foes.every((f) => isObj(f) && typeof f.name === 'string' && typeof f.left === 'number' && typeof f.max === 'number');
+
 export function parseResults(text: string): SavedResult[] {
   return list(text).filter((x): x is SavedResult => isObj(x) && typeof x.name === 'string' && typeof x.createdAt === 'string'
     && isObj(x.quest) && isInt(x.quest.id) && isInt(x.quest.phase) && typeof x.quest.label === 'string'
     && Array.isArray(x.members) && x.members.every(okMember) && Array.isArray(x.front) && Array.isArray(x.back)
     && isInt(x.mcId) && (x.kind === 'solution' || x.kind === 'closest') && Array.isArray(x.turns) && x.turns.every(Array.isArray)
-    && isInt(x.actions) && typeof x.usesSwap === 'boolean' && typeof x.dataVersion === 'string');
+    && (x.hold === undefined || okHold(x.hold)) && isInt(x.actions) && typeof x.usesSwap === 'boolean' && typeof x.dataVersion === 'string');
 }

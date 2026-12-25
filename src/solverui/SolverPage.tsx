@@ -1,13 +1,16 @@
 import { getSettings } from '../app/settings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRegionData } from '../app/RegionData';
-import type { CompactMC } from '../data/types';
+import type { CompactMC, Constants } from '../data/types';
 import type { TeamMember } from '../engine/state';
 import { IdbRosterStore } from '../roster/store';
 import type { OwnedCE, OwnedServant } from '../roster/types';
 import { compareSolutions, type NearMiss, type Partial, type Solution, type SolveStats } from '../solver/solve';
 import { equippedMember, type CeFill, type Slot } from '../solver/autocomplete';
 import type { InMsg, OutMsg, Progress } from '../solver/worker-handler';
+import { waveHolds } from '../engine/enemy-turn';
+import { compareHolds, type HoldResult, type HoldSolution } from '../solver/hold';
+import { holdNames, holdView } from './hold';
 import type { UpgradeHints } from '../solver/upgrades';
 import type { CeHint } from '../solver/ces';
 import { defaultMc, describeTurns, formatTurns, ownedToMember, slotEnemyNames, supportMember, SUPPORT_POOL_CAP, type CeChoice } from './members';
@@ -31,9 +34,11 @@ const store = new IdbRosterStore();
 const MC_LV = 10;
 /** Team solves kept between autocomplete runs (see solveCache). */
 const SOLVE_CACHE_CAP = 20_000;
-const MAX_SHOWN = 50;
+const MAX_SHOWN = 50, MAX_HOLDS = 10;
+/** The 4-turn search has more to try than a 3T one: at least this long. */
+const HOLD_MIN_S = 60;
 
-interface Found { solution: Solution; team?: string[] }
+interface Found { solution: Solution & { hold?: HoldSolution['hold'] }; team?: string[] }
 interface Run { kind: 'team' | 'autocomplete'; front: string[]; back: string[]; mc: CompactMC; quest: string; q: SavedQuest; slotNames: (string | undefined)[][] }
 
 /** A team and / or node to load into the solver (from the Teams / Results tabs); n changes on every request. */
@@ -63,6 +68,10 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const [stoppedByUser, setStoppedByUser] = useState(false);
   const [error, setError] = useState<{ message: string; reasons?: readonly string[] } | null>(null);
   const [run, setRun] = useState<Run | null>(null);
+  // The 4-turn search, on request after a run without a 3T: null = not asked yet.
+  const [holds, setHolds] = useState<{ found: { solution: HoldSolution; team: string[] }[]; done?: Omit<HoldResult, 'solutions'> } | null>(null);
+  /** What the last run was about: the quest and the teams (keys) that came closest. */
+  const lastRun = useRef<{ common: { mc: CompactMC; mcLv: number; constants: Constants; rawQuest: PickedQuest['raw'] }; teams: string[][] } | null>(null);
   const [showText, setShowText] = useState(false);
   const [byBonus, setByBonus] = useState(false);
   const worker = useRef<Worker | null>(null);
@@ -184,12 +193,13 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
       msg = { type: 'solve', id, payload: { ...common, kind: 'team', team, eventId: quest.eventId, cePool: cePoolFor(data.ces, eventCes, ownedCes, rosterCes), ownKeys: team.filter((m) => m.key.startsWith('r')).map((m) => m.key) } };
     }
     members.current = map;
+    lastRun.current = { common: { mc, mcLv: MC_LV, constants: data.constants, rawQuest: quest.raw }, teams: isAuto ? [] : [team.map((m) => m.key)] };
     ceFillRef.current = ceFill;
     const k = team.map((m) => m.key);
     setRun({ kind: isAuto ? 'autocomplete' : 'team', front: k.slice(0, 3), back: k.slice(3), mc, quest: quest.label,
       q: { id: quest.id, phase: quest.phase, label: quest.label, eventId: quest.eventId }, slotNames: slotEnemyNames(quest.raw) });
     setSavedKeys(new Set());
-    setFound([]); setStats(null); setBest(undefined); setClosest(null); setCeHints([]); setHinting(false); setUpgrades(null); setExhausted(null); setStoppedByUser(false); setError(null); setRunning(true);
+    setFound([]); setHolds(null); setStats(null); setBest(undefined); setClosest(null); setCeHints([]); setHinting(false); setUpgrades(null); setExhausted(null); setStoppedByUser(false); setError(null); setRunning(true);
 
     w.onmessage = (e: MessageEvent<OutMsg>) => {
       const m = e.data;
@@ -201,6 +211,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
       else if (m.type === 'done') {
         if ('best' in m.result) { setBest(m.result.best); setClosest(m.result.closest ?? null); setUpgrades(m.result.upgrades ?? null); setStats(m.result.stats); }
         else setStats((s) => ({ triedTeams: (m.result as { triedTeams: number }).triedTeams, solutions: s && 'solutions' in s ? s.solutions : 0, ms: s?.ms ?? 0 }));
+        if (m.near && lastRun.current) lastRun.current.teams = m.near;
         if (m.cache) {
           const entries = solveCache.current.entries;
           for (const [k, v] of m.cache) entries.set(k, v);
@@ -212,6 +223,27 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     };
     w.onerror = (e) => { setError({ message: e.message || t.workerError }); setRunning(false); };
     w.postMessage(msg);
+  };
+
+  /** One turn more, for the team (or the teams) that found no 3T. */
+  const startHold = () => {
+    const l = lastRun.current;
+    if (!l) return;
+    const teams = l.teams.map((ks) => ks.flatMap((k) => { const m = memberAt(k); return m ? [m] : []; })).filter((x) => x.length);
+    if (!teams.length) return;
+    worker.current?.terminate();
+    const w = new Worker(new URL('../solver/worker.ts', import.meta.url), { type: 'module' }), id = ++jobId.current;
+    worker.current = w;
+    setHolds({ found: [] }); setRunning(true); setHinting(false);
+    w.onmessage = (e: MessageEvent<OutMsg>) => {
+      const m = e.data;
+      if (m.id !== jobId.current) return;
+      if (m.type === 'hold') setHolds((h) => ({ ...h, found: [...(h?.found ?? []), { solution: m.solution, team: m.team }] }));
+      else if (m.type === 'holdDone') { setHolds((h) => ({ found: h?.found ?? [], done: m.result })); setRunning(false); w.terminate(); }
+      else if (m.type === 'error') { setError({ message: m.message, reasons: m.reasons }); setRunning(false); w.terminate(); }
+    };
+    w.onerror = (e) => { setError({ message: e.message || t.workerError }); setRunning(false); };
+    w.postMessage({ type: 'solve', id, payload: { ...l.common, kind: 'hold', teams, maxMs: Math.max(HOLD_MIN_S, maxS) * 1000 } } satisfies InMsg);
   };
 
   const ceOn = (h: CeHint, key: string | undefined) => [h, ...(h.and ? [h.and] : [])].find((x) => x.key === key);
@@ -242,7 +274,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     const sup = team.find((m) => /^[sp]\d/.test(m.key));
     const json = toFgaConfig(f.solution, team, run.quest,
       sup ? { collectionNo: sup.svt.collectionNo, ceCollectionNo: sup.ce?.collectionNo, ceMlb: sup.ceMlb } : null);
-    void saveFga(json, `3T-${run.quest.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_')}-${n}.fga`);
+    void saveFga(json, `${f.solution.hold ? '4T' : '3T'}-${run.quest.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_')}-${n}.fga`);
   };
   const copyFga = (f: Found, keys: string[]) => {
     void navigator.clipboard?.writeText(toFgaCommand(f.solution, fgaTeam(keys)));
@@ -257,15 +289,16 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     void shareTeam({ region, mcId, quest: quest && { id: quest.id, phase: quest.phase }, slots }, quest?.label ?? tt.saved.untitled)
       .then((copied) => setNote(copied ? tt.saved.linkCopied : ''), () => setNote(tt.saved.linkFailed));
   };
+  const viewOf = (s: Found['solution']) => (s.hold && lastRun.current ? holdView(s.hold, lastRun.current.common.rawQuest, waveHolds(lastRun.current.common.rawQuest)) : undefined);
   /** Saves a found solution or the closest line (Results tab). */
-  const saveResult = (id: string, keys: string[], front: string[], back: string[], x: { kind: 'solution'; s: Solution } | { kind: 'closest'; c: NearMiss }) => {
+  const saveResult = (id: string, keys: string[], front: string[], back: string[], x: { kind: 'solution'; s: Found['solution'] } | { kind: 'closest'; c: NearMiss }) => {
     if (!run) return;
     const ms = keys.flatMap((k) => { const m = memberAt(k); return m ? [toSavedMember(m, !k.startsWith('r'))] : []; });
     const base = {
       name: run.quest, quest: run.q, members: ms, front, back, mcId: run.mc.id, dataVersion: dataVersionOf(data),
     };
     const rec = x.kind === 'solution'
-      ? { ...base, kind: 'solution' as const, turns: x.s.turns, margins: x.s.margins, actions: x.s.actions, usesSwap: x.s.usesSwap }
+      ? { ...base, kind: 'solution' as const, turns: x.s.turns, margins: x.s.margins, actions: x.s.actions, usesSwap: x.s.usesSwap, ...(viewOf(x.s) && { hold: viewOf(x.s) }) }
       : { ...base, kind: 'closest' as const, turns: x.c.turns, missingPct: x.c.missingPct,
         actions: x.c.turns.flat().filter((st) => st.kind !== 'np').length, usesSwap: x.c.turns.flat().some((st) => !!st.swap) };
     void addResult(region, rec).then(() => { setSavedKeys((p) => new Set(p).add(id)); setNote(tt.saved.resultSaved); });
@@ -277,14 +310,57 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     </button>
   );
 
+  const solutionCard = (f: Found, i: number, bonus: ReturnType<typeof teamBonus>) => {
+    if (!run) return null;
+    const hold = viewOf(f.solution), id = hold ? `h${JSON.stringify(f.solution.turns)}` : `s${i}`;
+    const tk = f.team ?? [...run.front, ...run.back];
+    const front = f.team ? tk.slice(0, 3) : run.front, back = f.team ? tk.slice(3) : run.back;
+    return (
+      <div key={id} className="space-y-3 rounded-lg border border-gold-500/25 bg-night-950/60 p-4 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-night-400">
+          <span className="flex flex-wrap items-center gap-2">
+            <span>{t.actions(f.solution.actions)}{f.solution.usesSwap ? t.orderChange : ''}</span>
+            <BonusChips lines={bonus} items={data.items} />
+          </span>
+          <span className="flex items-center gap-3">
+            <MarginBars margins={f.solution.margins} />
+            {saveBtn(id, () => saveResult(id, tk, [...front], [...back], { kind: 'solution', s: f.solution }))}
+          </span>
+        </div>
+        {f.team && (
+          <div className="flex flex-wrap items-center gap-1.5 text-gold-300">
+            <span className="text-xs uppercase tracking-wider">{t.team}</span>
+            {f.team.map((k) => <FaceIcon key={k} face={unit(k)?.svt.face} name={name(k)} size={28} />)}
+          </div>
+        )}
+        <TurnSteps turns={describeTurns(f.solution.turns, front, back, run.mc)} unit={unit}
+          enemyAt={(t, slot) => holdNames(run.slotNames, hold, t, slot)} hold={hold} />
+        {showText && (
+          <div className="border-t border-night-700 pt-1 text-xs text-night-300">
+            {formatTurns(f.solution.turns, front, back, name, run.mc, tt.turns).map((l, j) => <p key={j}>{l}</p>)}
+          </div>
+        )}
+        {FGA_ENABLED && (
+          <div className="pt-1">
+            <div className="flex flex-wrap gap-2">
+              <button onClick={() => downloadFga(f, tk, i + 1)} className="rounded-md border border-gold-500/40 px-2.5 py-1 text-xs text-gold-300 hover:border-gold-400">{t.downloadFga}</button>
+              <button onClick={() => copyFga(f, tk)} className="rounded-md border border-gold-500/40 px-2.5 py-1 text-xs text-gold-300 hover:border-gold-400">{t.copyCommand}</button>
+            </div>
+            <p className="mt-1 text-xs text-night-500">{t.fgaWarning}</p>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const stop = () => {
     const w = worker.current;
     if (!w) return;
-    setStoppedByUser(true);
+    if (!holds) setStoppedByUser(true);
     w.postMessage({ type: 'cancel', id: jobId.current } satisfies InMsg);
     const id = jobId.current;
     setTimeout(() => {
-      if (worker.current === w && jobId.current === id) { w.terminate(); setRunning((r) => { if (r) setExhausted(false); return false; }); }
+      if (worker.current === w && jobId.current === id) { w.terminate(); setRunning((r) => { if (r && !holds) setExhausted(false); return false; }); }
     }, 1000);
   };
 
@@ -300,7 +376,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
           <button onClick={start} disabled={running || !!problem} className="btn-primary min-h-11 px-8 font-display text-base font-bold tracking-widest">{t.start}</button>
           <button onClick={stop} disabled={!running} className="btn-ghost min-h-11 disabled:opacity-40">{t.stop}</button>
           {problem && <span className="text-sm text-night-400">{problem}</span>}
-          {running && <span className="text-sm text-gold-400">{hinting ? t.runningHints : t.running}</span>}
+          {running && <span className="text-sm text-gold-400">{holds ? t.holdRunning : hinting ? t.runningHints : t.running}</span>}
         </div>
         {stats && (
           <p className="text-xs text-night-400">
@@ -328,6 +404,29 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
               ? t.missingDamage(best.wave, (best.missingDamagePct * 100).toFixed(1))
               : t.npNotCharged(best.wave)) : ''}
           </p>
+        )}
+        {!running && run && found.length === 0 && !error && !(holds?.found.length || holds?.done?.exhausted) && (
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={startHold} className="btn-ghost min-h-11">{t.holdTry}</button>
+            <span className="min-w-0 flex-1 basis-56 text-xs text-night-400">{t.holdAbout}</span>
+          </div>
+        )}
+        {run && holds && (holds.found.length > 0 || !running) && (
+          <div className="space-y-3">
+            {holds.found.length > 0 ? (
+              <>
+                <h3 className="font-display text-base font-bold text-gold-200">{t.holdTitle}</h3>
+                <p className="text-xs text-amber-200">{t.holdWarn}</p>
+                {[...holds.found].sort((a, b) => compareHolds(a.solution, b.solution)).slice(0, MAX_HOLDS)
+                  .map((f, i) => solutionCard({ solution: f.solution, ...(run.kind === 'autocomplete' && { team: f.team }) }, i, []))}
+              </>
+            ) : (
+              <div className="space-y-1 text-sm text-amber-300">
+                <p>{holds.done?.exhausted ? t.holdNone : t.holdNoneTime}</p>
+                {holds.done?.blocked.map((b) => <p key={b.wave} className="text-xs text-night-300">{t.holdBlocked(b.wave + 1, b.why.name, t.holdWhat[b.why.what])}</p>)}
+              </div>
+            )}
+          </div>
         )}
         {run && ceHints.length > 0 && (
           <div className="space-y-3 rounded-lg border border-gold-500/60 bg-night-950/60 p-4 text-sm">
@@ -414,46 +513,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
             )}
           </div>
         )}
-        {run && shown.map(({ f, i, bonus }) => {
-          const tk = f.team ?? [...run.front, ...run.back];
-          const front = f.team ? tk.slice(0, 3) : run.front, back = f.team ? tk.slice(3) : run.back;
-          return (
-            <div key={i} className="space-y-3 rounded-lg border border-gold-500/25 bg-night-950/60 p-4 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-night-400">
-                <span className="flex flex-wrap items-center gap-2">
-                  <span>{t.actions(f.solution.actions)}{f.solution.usesSwap ? t.orderChange : ''}</span>
-                  <BonusChips lines={bonus} items={data.items} />
-                </span>
-                <span className="flex items-center gap-3">
-                  <MarginBars margins={f.solution.margins} />
-                  {saveBtn(`s${i}`, () => saveResult(`s${i}`, tk, [...front], [...back], { kind: 'solution', s: f.solution }))}
-                </span>
-              </div>
-              {f.team && (
-                <div className="flex flex-wrap items-center gap-1.5 text-gold-300">
-                  <span className="text-xs uppercase tracking-wider">{t.team}</span>
-                  {f.team.map((k) => <FaceIcon key={k} face={unit(k)?.svt.face} name={name(k)} size={28} />)}
-                </div>
-              )}
-              <TurnSteps turns={describeTurns(f.solution.turns, front, back, run.mc)} unit={unit}
-                enemyAt={(t, slot) => run.slotNames[t]?.[slot]} />
-              {showText && (
-                <div className="border-t border-night-700 pt-1 text-xs text-night-300">
-                  {formatTurns(f.solution.turns, front, back, name, run.mc, tt.turns).map((l, j) => <p key={j}>{l}</p>)}
-                </div>
-              )}
-              {FGA_ENABLED && (
-                <div className="pt-1">
-                  <div className="flex flex-wrap gap-2">
-                    <button onClick={() => downloadFga(f, tk, i + 1)} className="rounded-md border border-gold-500/40 px-2.5 py-1 text-xs text-gold-300 hover:border-gold-400">{t.downloadFga}</button>
-                    <button onClick={() => copyFga(f, tk)} className="rounded-md border border-gold-500/40 px-2.5 py-1 text-xs text-gold-300 hover:border-gold-400">{t.copyCommand}</button>
-                  </div>
-                  <p className="mt-1 text-xs text-night-500">{t.fgaWarning}</p>
-                </div>
-              )}
-            </div>
-          );
-        })}
+        {run && shown.map(({ f, i, bonus }) => solutionCard(f, i, bonus))}
       </section>
     </div>
   );

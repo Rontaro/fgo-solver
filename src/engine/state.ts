@@ -63,6 +63,8 @@ export interface Unit {
 }
 export interface Enemy {
   readonly hp: number; readonly className: string; readonly attribute: string;
+  /** Its real HP, when hp is only the part to take off this turn (solver/hold.ts): overkill counts on this. */
+  readonly full?: number;
   readonly traits: readonly number[]; readonly tdRate: number;
   /** Rarity of the enemy's servant (damageNpRare), when the quest data has it. */
   readonly rarity?: number;

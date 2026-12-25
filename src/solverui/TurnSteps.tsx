@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
 import { FaceIcon } from '../app/ServantIcon';
 import type { TeamMember } from '../engine/state';
+import type { HoldView } from './hold';
 import type { TurnItem } from './members';
 import { useT } from '../i18n';
 
@@ -74,12 +75,27 @@ function Item({ it, unit, enemy }: { it: TurnItem; unit: Lookup; enemy: (slot: n
   );
 }
 
+/** Between the two turns of a held wave: who is still standing, and what it means. */
+function Held({ hold }: { hold: HoldView }) {
+  const tt = useT(), t = tt.turns, n = (x: number) => x.toLocaleString(tt.locale);
+  return (
+    <li className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-950/20 px-3 py-2.5 text-xs text-amber-100">
+      <p className="font-semibold">{t.heldTitle(hold.wave + 1)}</p>
+      <ul>{hold.foes.map((f, i) => <li key={i}>{t.heldFoe(f.name, n(f.left), Math.max(1, Math.round(f.left / f.max * 100)))}</li>)}</ul>
+      <p className="text-amber-200/80">{t.heldNote}{hold.risks.length > 0 && ` ${t.heldRisks(hold.risks.map((r) => t.risk[r]).join(', '))}`}</p>
+    </li>
+  );
+}
+
 /** One row of icon steps per turn. */
-export function TurnSteps({ turns, unit, enemyAt }: { turns: TurnItem[][]; unit: Lookup; enemyAt?: EnemyAt }) {
+export function TurnSteps({ turns, unit, enemyAt, hold }: { turns: TurnItem[][]; unit: Lookup; enemyAt?: EnemyAt; hold?: HoldView }) {
+  const text = useT().turns;
   return (
     <ol className="space-y-2">
       {turns.map((items, t) => (
-        <li key={t} className="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border border-gold-500/15 bg-night-900/70 px-3 py-2.5">
+        <Fragment key={t}>
+        {hold && t === hold.wave + 1 && <Held hold={hold} />}
+        <li className="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border border-gold-500/15 bg-night-900/70 px-3 py-2.5">
           <span className="w-8 font-display text-base font-bold text-gold-300">T{t + 1}</span>
           {items.map((it, j) => (
             <Fragment key={j}>
@@ -87,7 +103,13 @@ export function TurnSteps({ turns, unit, enemyAt }: { turns: TurnItem[][]; unit:
               <Item it={it} unit={unit} enemy={(slot) => enemyAt?.(t, slot)} />
             </Fragment>
           ))}
+          {hold && t === hold.wave + 1 && (hold.odds < 1 || !items.some((it) => it.kind === 'np')) && (
+            <span className="inline-flex min-h-8 items-center rounded-md bg-night-800 px-2 text-xs text-night-100 ring-1 ring-night-600">
+              {hold.odds < 1 ? text.cards(Math.floor(hold.odds * 100)) : text.cardsAny}
+            </span>
+          )}
         </li>
+        </Fragment>
       ))}
     </ol>
   );

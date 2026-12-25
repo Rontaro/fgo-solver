@@ -1574,6 +1574,7 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
   }
   // A support NP (no damage, not a form change): fired for its effects. Not on servants with forms.
   const supportNp = !np && !forms ? supportNpOf(svt, { ...base, svtId: svt.id }, report) : undefined;
+  const deck: Card[] = (Array.isArray(svt.cards) ? svt.cards : []).flatMap((c: unknown) => CARD_BY_ID[String(c)] ?? []);
   const losesHp = [...skills.flatMap((k) => k.effects), ...(np?.extra ?? []), ...(supportNp?.extra ?? [])].some((e) => e.kind === 'lossHp');
   return {
     id: svt.id, collectionNo: svt.collectionNo, name: svt.name,
@@ -1587,6 +1588,7 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     append2: append2 ? append2.functions[0].svals.map((v: any) => v.Value) : [],
     ...(append5 && { append5 }),
     ...(a3ok && { append3 }),
+    ...(deck.length === 5 && { cards: deck }),
     np,
     ...(supportNp && { supportNp }),
     unsupported: uniq(unsupported),

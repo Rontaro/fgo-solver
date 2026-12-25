@@ -8,6 +8,8 @@ import type { RegionData } from '../data/load';
 import type { Region } from '../data/types';
 import { questFromAtlas } from '../engine/quest';
 import type { TeamMember } from '../engine/state';
+import { waveHolds } from '../engine/enemy-turn';
+import { simulateHold } from '../solver/hold';
 import { shortfall, simulate } from '../solver/solve';
 import { ownedToMember } from '../solverui/members';
 import { fetchQuest } from '../solverui/QuestPicker';
@@ -53,15 +55,16 @@ export async function verifyResult(r: SavedResult, data: RegionData, region: Reg
   const mc = data.mcs.find((m) => m.id === r.mcId);
   if (!mc) return { ok: false, reason: 'missing Mystic Code' };
   const ordered = [...r.front, ...r.back].map((k) => team.find((m) => m.key === k)).filter((m): m is TeamMember => !!m);
-  let quest;
+  let quest, holds;
   try {
     const raw = await fetchQuest(region, r.quest.id, r.quest.phase);
+    holds = waveHolds(raw);
     quest = questFromAtlas(r.quest.eventId ? { ...raw, eventId: r.quest.eventId } : raw);
   } catch (e) {
     return { ok: false, reason: e instanceof Error ? e.message : String(e) };
   }
   if (r.kind === 'solution') {
-    const sim = simulate(ordered, mc, 10, quest, data.constants, r.turns);
+    const sim = r.hold ? simulateHold(ordered, mc, 10, quest, data.constants, r.turns, r.hold.wave, holds) : simulate(ordered, mc, 10, quest, data.constants, r.turns);
     return sim.ok ? { ok: true, margins: sim.margins } : { ok: false, reason: sim.reason };
   }
   const m = shortfall(ordered, mc, 10, quest, data.constants, r.turns);

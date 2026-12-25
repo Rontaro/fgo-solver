@@ -7,7 +7,8 @@ import type { Solution } from '../solver/solve';
  * servant skills a-i (front slot x skill), optional ally target 1-3; MC skills
  * j/k/l with optional target; order change x<starting 1-3><sub 1-3> (FGA always
  * presses MC skill 3 for it); NP 4/5/6; enemy target t1-t3; no-op 0. Turns are
- * split by ",", waves by ",#,"; our 3T has one turn per wave.
+ * split by ",", waves by ",#,"; our 3T has one turn per wave, a 4T one wave
+ * with two (Solution.hold).
  *
  * FGA keeps only the last NP group of a turn (AutoSkill.execute), so the NPs
  * are written together at the end, after at most one enemy target: the one of
@@ -19,7 +20,7 @@ import type { Solution } from '../solver/solve';
  * the skill letter; with an ally target too, both go in a multi-target group
  * "([Ch2X]<ally>)" (FGA SkillMakerChoice2Target: choice first, then the ally).
  */
-export function toFgaCommand(solution: Solution, team: readonly (Pick<TeamMember, 'key'> & { svt?: CompactServant })[]): string {
+export function toFgaCommand(solution: Solution & { hold?: { wave: number } }, team: readonly (Pick<TeamMember, 'key'> & { svt?: CompactServant })[]): string {
   const front: (string | undefined)[] = team.slice(0, 3).map((m) => m.key);
   const back: (string | undefined)[] = team.slice(3).map((m) => m.key);
   const pos = (key: string | undefined) => (key === undefined ? -1 : front.indexOf(key));
@@ -27,7 +28,7 @@ export function toFgaCommand(solution: Solution, team: readonly (Pick<TeamMember
     const p = pos(key);
     return p >= 0 ? String(p + 1) : '';
   };
-  return solution.turns.map((steps) => {
+  return solution.turns.map((steps, turn) => {
     let out = '', nps = '', enemy = '';
     for (const s of steps) {
       if (s.kind === 'skill') {
@@ -53,6 +54,6 @@ export function toFgaCommand(solution: Solution, team: readonly (Pick<TeamMember
         if (!enemy && s.targetIndex !== undefined) enemy = `t${s.targetIndex + 1}`;
       }
     }
-    return out + enemy + nps || '0';
-  }).join(',#,');
+    return (turn === 0 ? '' : turn - 1 === solution.hold?.wave ? ',' : ',#,') + (out + enemy + nps || '0');
+  }).join('');
 }

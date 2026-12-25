@@ -131,11 +131,11 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
       seMult: se, dmgPlus: m.dmgPlus - (t.dmgCut ?? 0),
     });
     minMargin = Math.min(minMargin, damage / t.hp);
-    const { hits, hpLeft } = hitsOnEnemy(t.hp, splitHits(damage, np.hits));
+    const split = splitHits(damage, np.hits), { hits, hpLeft } = hitsOnEnemy(t.full ?? t.hp, split);
     if (!t.invincible) refund += npRefund({
       npRate: np.npRate[npLv - 1], card: np.card, cardMod: m.cardMod, tdRate: t.tdRate, npGainMod: m.npGainMod,
     }, hits);
-    enemies[ti] = { ...consumeDebuffs(t, np.card), hp: hpLeft };
+    enemies[ti] = t.full === undefined ? { ...consumeDebuffs(t, np.card), hp: hpLeft } : { ...consumeDebuffs(t, np.card), hp: t.hp - (t.full - hpLeft), full: hpLeft };
   }
 
   // Count-limited buffs are consumed by the attack if they applied to it (any

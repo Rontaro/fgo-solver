@@ -3,6 +3,8 @@ import type { Quest, TeamMember } from '../engine/state';
 import { questFromAtlas, UnsupportedQuestError, type RawQuest } from '../engine/quest';
 import { findClosest, further, solve, type Partial, type Solution, type SolveResult, type SolveStats } from './solve';
 import { findCePairs, findCes, type CeHint, type CePool } from './ces';
+import { waveHolds } from '../engine/enemy-turn';
+import { solveHold, type HoldResult, type HoldSolution } from './hold';
 import { findUpgrades } from './upgrades';
 import { checkInvests, investNode, type Invest, type InvestNode, type InvestResult } from './invest';
 import { autocomplete, type AutocompleteDeps, type AutocompleteResult, type CeFill, type Slot } from './autocomplete';
@@ -38,8 +40,11 @@ export type AutocompletePayload = Common & QuestInput & {
 /** The upgrade planner, one node at a time: what gives a 3T there, or which of `check` do on the teams already tried. */
 export type InvestPayload = Omit<InvestNode, 'quest'> & QuestInput & { kind: 'invest'; maxMs: number; check?: { tried: TeamMember[][]; invests: Invest[] } };
 
+/** One turn more (solver/hold.ts), on request, for teams without a 3T: the first one that has something is enough. */
+export type HoldPayload = Common & { kind: 'hold'; rawQuest: RawQuest; teams: TeamMember[][]; maxMs: number };
+
 export type InMsg =
-  | { type: 'solve'; id: number; payload: SolvePayload | AutocompletePayload | InvestPayload }
+  | { type: 'solve'; id: number; payload: SolvePayload | AutocompletePayload | InvestPayload | HoldPayload }
   | { type: 'cancel'; id: number };
 
 export interface Progress { triedTeams: number; solutions: number; ms: number }
@@ -51,8 +56,10 @@ export type OutMsg =
   | { type: 'hints'; id: number }
   | { type: 'invest'; id: number; result?: InvestResult; /** same order as check.invests: who carries it, or null */ checked?: (number | null)[] }
   | { type: 'progress'; id: number; stats: Progress | SolveStats }
-  /** cache: the complete solves this run added (autocomplete only). */
-  | { type: 'done'; id: number; result: SolveResult | AutocompleteResult; cache?: [string, Solution[]][] }
+  /** Autocomplete only: cache = the complete solves this run added; near = the teams without a 3T that came closest (keys). */
+  | { type: 'done'; id: number; result: SolveResult | AutocompleteResult; cache?: [string, Solution[]][]; near?: string[][] }
+  | { type: 'hold'; id: number; solution: HoldSolution; team: string[] }
+  | { type: 'holdDone'; id: number; result: Omit<HoldResult, 'solutions'> }
   | { type: 'error'; id: number; message: string; reasons?: readonly string[] };
 
 export const PROGRESS_EVERY_MS = 250;
@@ -90,6 +97,21 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
     if (p.kind === 'invest') {
       const node: InvestNode = { ...p, quest }, opts = { maxMs: p.maxMs, cancel };
       post({ type: 'invest', id, ...(p.check ? { checked: checkInvests(node, p.check.tried, p.check.invests, opts) } : { result: investNode(node, opts) }) });
+      return;
+    }
+    if (p.kind === 'hold') {
+      const holds = waveHolds(p.rawQuest), t0 = performance.now();
+      let last: HoldResult | undefined, exhausted = true;
+      for (const [i, team] of p.teams.entries()) {
+        if (cancel.cancelled) break;
+        const keys = team.map((m) => m.key);
+        last = solveHold(team, p.mc, p.mcLv, quest, p.constants, holds, {
+          maxMs: (p.maxMs - (performance.now() - t0)) / (p.teams.length - i), cancel, onSolution: (solution) => post({ type: 'hold', id, solution, team: keys }),
+        });
+        exhausted &&= last.exhausted;
+        if (last.solutions.length) break;
+      }
+      post({ type: 'holdDone', id, result: { exhausted, blocked: last?.blocked ?? [], ms: performance.now() - t0 } });
       return;
     }
     if (p.kind === 'team') {
@@ -175,7 +197,7 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
           { maxMs: PAIR_MAX_MS, eventId: p.eventId, cancel, onHint: (hint) => post({ type: 'ce', id, hint, team: keys }) });
       }
     }
-    post({ type: 'done', id, result, cache: added });
+    post({ type: 'done', id, result, cache: added, near: near.map((n) => n.team.map((m) => m.key)) });
   } catch (e) {
     post({
       type: 'error', id, message: e instanceof Error ? e.message : String(e),

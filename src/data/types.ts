@@ -298,6 +298,8 @@ export interface CompactServant {
    * by 1 right after the use. Omitted when the servant has none we read.
    */
   append5?: number[];
+  /** The five face cards (only the 4-turn search uses them, engine/cards.ts). Omitted when not five known ones. */
+  cards?: Card[];
   np: NoblePhantasm | null;
   /**
    * The NP when it deals no damage (Castoria, Oberon, Merlin...), noDamage:

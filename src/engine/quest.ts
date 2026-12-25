@@ -13,8 +13,9 @@ export interface RawEnemy {
   svt: { className: string; attribute: string; rarity?: number };
   traits: readonly { id: number }[];
   serverMod: { tdRate: number };
-  /** Active skills: never used (enemies never act), not checked. */
+  /** Active skills: never used in a 3T (enemies never act), read by enemy-turn.ts only. */
   skills?: { skill1?: RawSkill | null; skill2?: RawSkill | null; skill3?: RawSkill | null };
+  noblePhantasm?: { noblePhantasm?: RawSkill | null } | null;
   classPassive?: { classPassive?: readonly RawSkill[]; addPassive?: readonly RawSkill[] };
 }
 export interface RawStage {
@@ -227,6 +228,7 @@ export function questFromAtlas(raw: RawQuest): Quest {
     if (st.call?.length) reasons.push(`${w}: call deck`);
     for (const e of st.enemies) if (e.deck !== 'enemy') reasons.push(`${w}: ${e.deck} deck (${e.name})`);
     const enemies = st.enemies.filter((e) => e.deck === 'enemy').sort((a, b) => a.deckId - b.deckId);
+    if (!enemies.length && !st.call?.length) reasons.push(`${w}: Atlas Academy has no enemy data`);
     const lay = layout(st, si === 0, immediate, enemies, w, reasons);
     if (lay?.reserve.length && !immediate) {
       reasons.push(`${w}: reinforcements enter next turn (${enemies.length} enemies, ${st.enemyFieldPosCount ?? 3} on field)`);
