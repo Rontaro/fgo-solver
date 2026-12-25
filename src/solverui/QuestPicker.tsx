@@ -1,4 +1,6 @@
 import { useEffect, useId, useMemo, useState } from 'react';
+import { DropList } from '../events/DropsShop';
+import { readDrops } from '../events/drops';
 import type { QuestWar, Region } from '../data/types';
 import { questFromAtlas, UnsupportedQuestError, type RawQuest } from '../engine/quest';
 import { loadFavs, loadRecent, pushRecent, saveFavs, saveRecent, type RecentNode } from './questPrefs';
@@ -222,6 +224,12 @@ export function QuestPicker({ region, wars, onChange, preset }: {
             </div>
           ))}
         </div>
+      )}
+      {picked && (
+        <details className="text-sm">
+          <summary className="cursor-pointer text-night-300">{t.drops}</summary>
+          <div className="mt-2 space-y-1.5"><DropList drops={readDrops(picked.raw)} region={region} /><p className="text-xs text-night-400">{tt.events.dropNote}</p></div>
+        </details>
       )}
     </section>
   );

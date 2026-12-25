@@ -10,10 +10,12 @@ import { IdbRosterStore } from '../roster/store';
 import { lastPhase } from '../solverui/questSearch';
 import type { SolverLoad } from '../solverui/SolverPage';
 import {
-  loadDetail, loadForecast, loadLive, loadNp, nextReset, small,
+  loadDetail, loadDrops, loadForecast, loadLive, loadNp, nextReset, small,
   type Banner, type EventDetail, type ExpectedItem, type Forecast, type GameEvent, type Gssr, type GssrPool, type Live, type NoblePhantasm, type Servant,
 } from './atlas';
 import { downloadIcs, type CalendarEntry } from './calendar';
+import { DropList, Shop } from './DropsShop';
+import type { Drops } from './drops';
 import { pinOf, samePin, togglePin, useFollow, type Pin } from './follow';
 import { FollowSection, ServantStar, StarButton } from './FollowSection';
 import { bannerName, className, date, dateTime, itemName, rateUpsOf, timeLeft, type Sheet } from './format';
@@ -283,21 +285,45 @@ function Pools({ pools }: { pools: GssrPool[] }) {
   </>;
 }
 
-/** The event's farming nodes in the site's data: one tap opens the node in the solver. */
-function EventNodes({ eventId, onSolver }: { eventId: number; onSolver: OpenSolver }) {
+/** The event's farming nodes in the site's data, with what they drop (one tap opens a node in the solver), and its shop. */
+function EventFarm({ event, region, onSolver }: { event: GameEvent; region: Region; onSolver: OpenSolver }) {
   const t = useT();
-  const nodes = (useRegionData().data?.quests ?? []).filter((w) => w.eventId === eventId).flatMap((w) => w.quests);
-  if (!nodes.length) return null;
-  return (
-    <details className="rounded-lg border border-gold-500/40 p-3">
-      <summary className="cursor-pointer text-sm font-semibold text-gold-300">{t.events.nodes(nodes.length)}</summary>
-      <ul className="mt-2 space-y-1.5">{nodes.map((q) => (
-        <li key={q.id}><button onClick={() => { onSolver({ quest: { id: q.id, phase: lastPhase(q) ?? 1 } }); navigate(PATHS.app); }}
-          className="flex w-full items-center gap-3 rounded border border-night-700 px-3 py-2 text-left text-sm hover:border-gold-400">
-          <span className="min-w-0 flex-1">{q.name}</span><LevelBadge lv={q.lv} /></button></li>
-      ))}</ul>
-    </details>
-  );
+  const nodes = (useRegionData().data?.quests ?? []).filter((w) => w.eventId === event.id).flatMap((w) => w.quests);
+  const shop = event.detail?.shop ?? [];
+  const [drops, setDrops] = useState<Map<number, Drops | null>>(new Map());
+  const [wanted, setWanted] = useState(false);
+  const ids = nodes.map((q) => `${q.id}:${lastPhase(q) ?? 1}`).join();
+  useEffect(() => {
+    if (!wanted || !ids) return;
+    let alive = true;
+    for (const [id, phase] of ids.split(',').map((x) => x.split(':').map(Number))) {
+      loadDrops(region, id!, phase!).catch(() => null).then((d) => { if (alive) setDrops((m) => new Map(m).set(id!, d)); });
+    }
+    return () => { alive = false; };
+  }, [wanted, ids, region]);
+  const known = new Map([...drops].flatMap(([id, d]) => (d ? [[id, d] as const] : [])));
+  const nameOf = (id: number) => { const q = nodes.find((x) => x.id === id); return q ? (q.lv ? `Lv ${q.lv}` : q.name) : ''; };
+  return <>
+    {nodes.length > 0 && (
+      <details className="rounded-lg border border-gold-500/40 p-3" onToggle={(e) => { if (e.currentTarget.open) setWanted(true); }}>
+        <summary className="cursor-pointer text-sm font-semibold text-gold-300">{t.events.nodes(nodes.length)}</summary>
+        <p className="mt-2 text-xs text-night-400">{t.events.nodesHint}</p>
+        <ul className="mt-2 space-y-1.5">{nodes.map((q) => {
+          const d = drops.get(q.id);
+          return (
+            <li key={q.id} className="space-y-2 rounded border border-night-700 p-2">
+              <button onClick={() => { onSolver({ quest: { id: q.id, phase: lastPhase(q) ?? 1 } }); navigate(PATHS.app); }}
+                className="flex w-full items-center gap-3 rounded px-1 py-1 text-left text-sm hover:text-gold-300">
+                <span className="min-w-0 flex-1">{q.name}</span>{!!d?.ap && <span className="shrink-0 text-xs text-night-400">{d.ap} AP</span>}<LevelBadge lv={q.lv} /></button>
+              {d ? <DropList drops={d} region={region} shop={shop} /> : <p className="px-1 text-xs text-night-400">{d === null ? t.events.dropsFailed : t.events.loading}</p>}
+            </li>
+          );
+        })}</ul>
+        <p className="mt-2 text-xs text-night-400">{t.events.dropNote}</p>
+      </details>
+    )}
+    <Shop shop={shop} region={region} nodes={known} nodeName={nameOf} onOpen={() => setWanted(true)} />
+  </>;
 }
 
 /** Where to read more: Atlas Academy has the event's own page, the wiki and the web are searched by name (they also know the Japanese one). */
@@ -378,7 +404,7 @@ function ServantCard({ servant: s, region }: { servant: Servant; region: Region 
 
 function DetailBody({ detail: d, region }: { detail: EventDetail; region: Region }) {
   const t = useT();
-  const facts = [d.shop && t.events.shop(d.shop), d.missions && t.events.missionCount(d.missions), d.lottery && t.events.lottery,
+  const facts = [d.missions && t.events.missionCount(d.missions), d.lottery && t.events.lottery,
     d.points && t.events.points, d.tower && t.events.tower, d.warBoard && t.events.warBoard].filter((x): x is string => !!x);
   return <>
     {facts.length > 0 && <ul className="flex flex-wrap gap-1.5 text-xs">{facts.map((f) => <li key={f} className="rounded bg-night-700 px-2 py-1">{f}</li>)}</ul>}
@@ -400,6 +426,7 @@ function JpDetail({ id }: { id: number }) {
   if (!data) return <p className="text-sm text-night-400">{t.events.loading}</p>;
   return <>
     {data.banner && <Picture url={data.banner} width={1000} className="w-full rounded-lg" />}
+    <Shop shop={data.shop} region="JP" />
     <DetailBody detail={data} region="JP" />
   </>;
 }
@@ -437,7 +464,7 @@ function SheetDialog({ sheet, region, now, onSolver, onClose }: { sheet: Sheet; 
           {sheet.event.detail?.banner && <Picture url={sheet.event.detail.banner} width={1000} className="w-full rounded-lg" />}
           {when(sheet.event.start, sheet.event.end)}
           <Actions entry={real(`event-${sheet.event.id}`, sheet.event.start, sheet.event.end)} />
-          <EventNodes eventId={sheet.event.id} onSolver={onSolver} />
+          <EventFarm event={sheet.event} region={region} onSolver={onSolver} />
           {sheet.event.detail ? <DetailBody detail={sheet.event.detail} region={region} /> : <p className="text-sm text-night-300">{t.events.campaignNote(region)}</p>}
           <MoreInfo id={sheet.event.id} name={sheet.event.name} region={region} />
         </>}

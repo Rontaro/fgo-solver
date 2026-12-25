@@ -1,5 +1,6 @@
 import { get, set, update } from 'idb-keyval';
 import type { Region } from '../data/types';
+import { readDrops, readShop, type Drops, type ShopGroup } from './drops';
 import { rewards, type RawRewards } from './mats';
 import { forecast, gssrGroups, lastRateUps, type Expected, type Pool, type RawEvent, type RawGacha } from './forecast';
 
@@ -9,7 +10,7 @@ const STATIC = 'https://static.atlasacademy.io';
 const DAY = 86400;
 const REFRESH_MS = 6 * 3600e3;
 const SERVANTS_MS = 7 * DAY * 1000;
-const V = 'events:v3';
+const V = 'events:v4';
 
 export interface Servant {
   id: number; collectionNo: number; name: string; className: string; rarity: number; attribute: string; atk: number; hp: number; face: string; art: string;
@@ -19,7 +20,7 @@ export type GssrPool = Pool & { servants: Servant[] };
 /** A guaranteed summon open or announced on this server. */
 export interface Gssr { id: number; name: string; start: number; end: number; img: string; pools: GssrPool[] }
 export interface EventDetail {
-  banner?: string; text?: string; shop: number; missions: number; lottery: boolean; points: boolean; tower: boolean; warBoard: boolean; servants: Servant[]; mats: ReturnType<typeof rewards>;
+  banner?: string; text?: string; shop: ShopGroup[]; missions: number; lottery: boolean; points: boolean; tower: boolean; warBoard: boolean; servants: Servant[]; mats: ReturnType<typeof rewards>;
 }
 export interface GameEvent { id: number; name: string; type: string; start: number; end: number; detail?: EventDetail }
 export interface Live { at: number; events: GameEvent[]; banners: Banner[]; gssr: Gssr[]; missions: { end: number; list: string[] } | null; stale?: boolean }
@@ -95,10 +96,18 @@ export const loadDetail = (region: Region, id: number): Promise<EventDetail> => 
   const servants = pick(map, (d.svts ?? []).map((s) => s.svtId)).filter((s, i, l) => l.findIndex((x) => x.name === s.name) === i);
   return {
     banner: d.banner || d.noticeBanner, text: text && text !== clean(d.name) && !isJapanese(text) ? text : undefined, servants,
-    shop: d.shop?.length ?? 0, missions: d.missions?.length ?? 0, lottery: some(d.lotteries), points: some(d.pointGroups) || some(d.pointBuffs),
+    shop: readShop(d.shop as Parameters<typeof readShop>[0], clean), missions: d.missions?.length ?? 0, lottery: some(d.lotteries), points: some(d.pointGroups) || some(d.pointBuffs),
     tower: some(d.towers), warBoard: some(d.warBoards), mats: rewards(d),
   };
 });
+
+/** What a node drops, from the runs players share: the numbers settle in the first days of an event. */
+export const loadDrops = (region: Region, quest: number, phase: number): Promise<Drops> =>
+  cached(`${V}:drops:${region}:${quest}:${phase}`, REFRESH_MS, async () => readDrops(await atlas<unknown>(`/nice/${region}/quest/${quest}/${phase}`)));
+
+/** Name and picture of one item. */
+export const loadItem = (region: Region, id: number): Promise<{ name: string; icon: string }> =>
+  cached(`${V}:item:${region}:${id}`, 30 * 86400_000, async () => { const { name, icon } = await atlas<{ name: string; icon: string }>(`/nice/${region}/item/${id}`); return { name, icon }; });
 
 const EVENT_TYPES = new Set(['eventQuest', 'combineCampaign', 'svtequipCombineCampaign', 'questCampaign', 'warBoard', 'raid', 'mcCampaign', 'bulletinBoard', 'loginCampaign']);
 const WITH_DETAIL = new Set(['eventQuest', 'warBoard', 'raid']);

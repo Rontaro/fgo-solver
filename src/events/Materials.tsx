@@ -88,6 +88,7 @@ function Body({ live, data, now }: { live: Live | null; data: Forecast; now: num
         </label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={roster} onChange={(x) => choices.save({ roster: x.target.checked })} className="accent-gold-500" />{e.matsRoster}</label>
       </div>
+      {raised.length > 0 && <p className="rounded-lg bg-night-950/60 px-3 py-2 text-night-200">{e.matsLegend(raised.length, target)}</p>}
       {!raised.length ? <p className="text-night-400">{e.matsNobody}</p> : <>
         <details>
           <summary className="cursor-pointer text-night-200">{e.matsFor(raised.length)}</summary>
