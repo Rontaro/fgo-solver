@@ -67,6 +67,8 @@
  * CEs: `craftEssences` keyed by collectionNo, CraftStatus = { status: 0 not met
  *   | 1 met | 2 owned, lv: int, limitCount: 0..4 }. MLB = limitCount 4.
  *
+ * Items: `items` keyed by Atlas item id, value = amount in the bag.
+ *
  * Region: per account (`users[i].region`), see above.
  *
  * Personal data / secrets: userdata holds no tokens or passwords; those live
@@ -86,6 +88,8 @@ export interface ChaldeaImport {
   accounts: ChaldeaAccount[];
   servants: OwnedServant[];
   ces: OwnedCE[];
+  /** Ascension and skill materials in the bag; absent when the backup has none. */
+  items?: Record<number, number>;
   warnings: string[];
 }
 
@@ -234,5 +238,11 @@ export function parseChaldeaBackup(input: unknown, region: Region, opts: Chaldea
 
   servants.sort((a, b) => a.collectionNo - b.collectionNo);
   ces.sort((a, b) => a.collectionNo - b.collectionNo);
-  return { accounts, servants, ces, warnings };
+  // `items`: Atlas item id -> amount. Four-digit ids are the materials, the rest (QP, event items...) is not used.
+  const items: Record<number, number> = {};
+  for (const [key, n] of Object.entries(isRecord(user.items) ? user.items : {})) {
+    const id = Number(key), amount = num(n, 0);
+    if (Number.isInteger(id) && id > 1000 && id < 10000 && amount > 0) items[id] = amount;
+  }
+  return { accounts, servants, ces, ...(Object.keys(items).length > 0 && { items }), warnings };
 }

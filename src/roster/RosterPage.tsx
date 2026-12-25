@@ -138,8 +138,8 @@ export function RosterPage() {
     const r = parseChaldeaBackup(raw, region, { ...chaldeaOpts(), accountIndex });
     setChaldeaPick(null);
     setImportWarnings(r.warnings);
-    // servants and CEs are replaced; friends and mystic codes are kept
-    setPendingImport({ ...doc, servants: r.servants, ces: r.ces });
+    // servants, CEs and materials (when the backup has them) are replaced; friends and mystic codes are kept
+    setPendingImport({ ...doc, servants: r.servants, ces: r.ces, ...(r.items && { items: r.items }) });
   };
 
   const onChaldeaFile = async (file: File | undefined) => {

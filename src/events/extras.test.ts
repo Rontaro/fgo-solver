@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ExpectedItem, Forecast, Live, Servant } from './atlas';
 import { ics } from './calendar';
 import { joinServer, refreshPin, watchDoc, type Follow, type Pin, type WatchDoc } from './follow';
-import { need, rewards, type Amount } from './mats';
+import { missing, need, rewards, type Amount } from './mats';
 import { inOrder, plan } from './plan';
 import { chance, quartzAt, summons, usualRate } from './quartz';
 
@@ -77,6 +77,10 @@ describe('quartz plan', () => {
 });
 
 describe('materials', () => {
+  it('takes off what is in the bag', () => {
+    expect([...missing(new Map([[1, 15], [2, 10], [3, 8]]), { 1: 5, 2: 10, 3: 99, 4: 1 })]).toEqual([[1, 10]]);
+    expect([...missing(new Map([[1, 15]]))]).toEqual([[1, 15]]);
+  });
   const m = { a: [[[1, 5]], [[1, 10]], [[2, 5]], [[2, 10]]] as Amount[][], s: Array.from({ length: 9 }, (_, i): Amount[] => [[3, i + 1]]) };
   it('counts the ascensions from the level and the skills up to the target', () => {
     expect([...need(m, 5, { lv: 1, skillLv: [9, 9, 9] }, 9)]).toEqual([[1, 15], [2, 15]]);

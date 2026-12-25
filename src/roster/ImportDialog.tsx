@@ -42,6 +42,7 @@ export function ImportDialog({ current, next, onConfirm, onCancel, warnings }: P
           <li><span className="text-emerald-400">{d.added}</span> {t.importDialog.added}</li>
           <li><span className="text-amber-400">{d.changed}</span> {t.importDialog.changed}</li>
           <li><span className="text-red-400">{d.removed}</span> {t.importDialog.removed}</li>
+          {next.items && next.items !== current.items && <li>{t.importDialog.items(Object.keys(next.items).length)}</li>}
         </ul>
         {warnings && warnings.length > 0 && <Warnings items={warnings} />}
         <div className="flex justify-end gap-2">

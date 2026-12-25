@@ -76,6 +76,12 @@ describe('exportJson / importJson', () => {
     expect(importJson(exportJson(doc), 'NA')).toEqual(doc);
   });
 
+  it('keeps the materials', () => {
+    const doc = { ...sampleDoc(), items: { 6503: 12, 6512: 0 } };
+    expect(importJson(exportJson(doc), 'NA')).toEqual(doc);
+    expect(() => importJson(exportJson({ ...doc, items: { 6503: -1 } }), 'NA')).toThrow(/items\.6503/);
+  });
+
   it('reports exact paths of bad fields', () => {
     expect(pathOf(mutate((d) => (d.servants[1].skillLv[1] = 11)))).toBe('servants[1].skillLv[1]');
     expect(pathOf(mutate((d) => (d.servants[0].lv = 121)))).toBe('servants[0].lv');

@@ -15,6 +15,10 @@ export function need(m: { a: Amount[][]; s: Amount[][] }, rarity: number, o: Lev
   return to;
 }
 
+/** What is still missing of `total` with `have` in the bag; the items one has enough of are left out. */
+export const missing = (total: ReadonlyMap<number, number>, have: Record<number, number> = {}) =>
+  new Map([...total].flatMap(([id, n]): Amount[] => (n > (have[id] ?? 0) ? [[id, n - (have[id] ?? 0)]] : [])));
+
 interface Gift { type: string; objectId: number; num: number }
 type Gifts = { gifts?: Gift[] }[];
 export interface RawRewards {

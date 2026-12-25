@@ -62,6 +62,12 @@ describe('parseChaldeaBackup', () => {
     expect(r.warnings).toEqual([]);
   });
 
+  it('reads the materials in the bag, and nothing when the backup has none', () => {
+    const user = (items: unknown) => ({ ...backup, users: [{ ...backup.users[1], items }] });
+    expect(parseChaldeaBackup(user({ 6503: 12, 6999: 0, 7001: 'x', 1: 5000000, 94000101: 40 }), 'NA').items).toEqual({ 6503: 12 });
+    expect('items' in parseChaldeaBackup(user({}), 'NA')).toBe(false);
+  });
+
   it('throws naming the missing field on a file that is not a backup', () => {
     expect(() => parseChaldeaBackup('not json', 'NA')).toThrow(/JSON/);
     expect(() => parseChaldeaBackup({ users: [] }, 'NA')).toThrow(/"version"/);

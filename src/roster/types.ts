@@ -32,6 +32,8 @@ export interface RosterDoc {
   ces: OwnedCE[];
   mcs: { id: number; lv: number }[];
   friends: Friend[];
+  /** Materials in the bag, by item id; absent = never told. */
+  items?: Record<number, number>;
   updatedAt: string;
 }
 

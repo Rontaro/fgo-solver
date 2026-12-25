@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
+import { NumberInput } from '../app/NumberInput';
 import { FaceIcon } from '../app/ServantIcon';
 import { useT } from '../i18n';
 import { IdbRosterStore } from '../roster/store';
-import type { OwnedServant } from '../roster/types';
+import type { RosterDoc } from '../roster/types';
 import { loadDetail, type EventDetail, type Forecast, type Live } from './atlas';
 import { useFollow } from './follow';
 import { date } from './format';
-import { add, loadMats, need, type Amount, type MatsData } from './mats';
+import { add, loadMats, missing, need, type Amount, type MatsData } from './mats';
 import { stored } from './stored';
 
 const HORIZON = 180 * 86400;
@@ -31,7 +32,7 @@ function Body({ live, data, now }: { live: Live | null; data: Forecast; now: num
   const t = useT(), e = t.events;
   const follow = useFollow(), { target, roster } = choices.use();
   const [mats, setMats] = useState<MatsData | null>(null);
-  const [owned, setOwned] = useState<OwnedServant[]>([]);
+  const [doc, setDoc] = useState<RosterDoc | null>(null);
   const [details, setDetails] = useState<Map<number, EventDetail | null>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const coming = data.items.filter((x) => x.kind === 'event' && x.end > now && x.at < now + HORIZON);
@@ -40,7 +41,7 @@ function Body({ live, data, now }: { live: Live | null; data: Forecast; now: num
   useEffect(() => {
     let alive = true;
     loadMats().then((m) => { if (alive) setMats(m); }, (x: unknown) => { if (alive) setError(String(x)); });
-    rosters.load('NA').then((d) => { if (alive) setOwned(d.servants); }, () => { /* no roster: only the followed ones */ });
+    rosters.load('NA').then((d) => { if (alive) setDoc(d); }, () => { /* no roster: only the followed ones */ });
     return () => { alive = false; };
   }, []);
   useEffect(() => {
@@ -55,20 +56,27 @@ function Body({ live, data, now }: { live: Live | null; data: Forecast; now: num
 
   const wanted = new Set(follow.servants.map((s) => s.id));
   const raised = data.all.flatMap((s) => {
-    const o = owned.find((x) => x.collectionNo === s.collectionNo), m = mats.servants[s.collectionNo];
+    const o = doc?.servants.find((x) => x.collectionNo === s.collectionNo), m = mats.servants[s.collectionNo];
     if (!m || !(wanted.has(s.id) || (roster && o && o.lv >= 80))) return [];
     const list = need(m, s.rarity, o ?? { lv: 1, skillLv: [1, 1, 1] }, target);
     return list.size ? [{ s, list }] : [];
   });
-  const total = new Map<number, number>();
+  const total = new Map<number, number>(), have = doc?.items ?? {};
   for (const r of raised) add(total, [...r.list]);
+  const lacking = missing(total, have);
+  const setHave = (id: number, n: number) => {
+    if (!doc) return;
+    const next = { ...doc, items: { ...have, [id]: n } };
+    setDoc(next);
+    void rosters.save(next);
+  };
   const rows: Row[] = [
     ...(live?.events ?? []).filter((x) => x.end > now && x.detail).map((x) => ({ id: x.id, name: x.name, when: x.start > now ? e.from(date(t, x.start)) : e.now, mats: x.detail!.mats })),
     ...coming.map((x) => ({ id: x.id, name: x.name, when: `~ ${date(t, Math.max(x.at, now), true)}`, mats: details.get(x.id)?.mats })),
   ];
-  const useful = (l: Amount[] | undefined) => (l ?? []).filter(([id]) => total.has(id) && mats.items[id]).sort((a, b) => a[0] - b[0]);
+  const useful = (l: Amount[] | undefined) => (l ?? []).filter(([id]) => lacking.has(id) && mats.items[id]).sort((a, b) => a[0] - b[0]);
   const given = new Map<number, number>();
-  for (const r of rows) add(given, useful(r.mats?.fixed));
+  for (const r of rows) add(given, r.mats?.fixed ?? []);
   const shown = rows.map((r) => ({ ...r, fixed: useful(r.mats?.fixed), lottery: useful(r.mats?.lottery) })).filter((r) => r.fixed.length || r.lottery.length);
   const loading = coming.some((x) => !details.has(x.id)), failed = coming.filter((x) => details.get(x.id) === null).length;
   const items = (l: Amount[], note: (id: number, n: number) => string) => (
@@ -97,15 +105,29 @@ function Body({ live, data, now }: { live: Live | null; data: Forecast; now: num
         {shown.map((r) => (
           <section key={r.id} className="space-y-2">
             <h3 className="font-semibold text-night-50">{r.name} <span className="font-normal text-gold-300">{r.when}</span></h3>
-            {items(r.fixed, (id, n) => `${n} / ${total.get(id)}`)}
+            {items(r.fixed, (id, n) => `${n} / ${lacking.get(id)}`)}
             {r.lottery.length > 0 && <><p className="text-xs text-night-400">{e.matsLottery}</p>{items(r.lottery, (_, n) => `${n}`)}</>}
           </section>
         ))}
-        {loading ? <p role="status" className="text-night-400">{e.loading}</p> : !shown.length && !failed && <p className="text-night-400">{e.matsNothing}</p>}
+        {loading ? <p role="status" className="text-night-400">{e.loading}</p> : !shown.length && !failed && <p className="text-night-400">{lacking.size ? e.matsNothing : e.matsEnough}</p>}
         {failed > 0 && <p className="text-red-300">{e.matsFailed(failed)}</p>}
         <details>
           <summary className="cursor-pointer text-night-200">{e.matsAll}</summary>
-          <div className="mt-2">{items([...total].filter(([id]) => mats.items[id]).sort((a, b) => a[0] - b[0]), (id, n) => `${given.get(id) ?? 0} / ${n}`)}</div>
+          <p className="mt-2 text-xs text-night-400">{e.matsAllNote}</p>
+          <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">{[...total].filter(([id]) => mats.items[id]).sort((a, b) => a[0] - b[0]).map(([id, n]) => {
+            const { name, icon } = mats.items[id], left = lacking.get(id) ?? 0;
+            return (
+              <li key={id} className="flex items-center gap-2 rounded-md bg-night-800 pr-2">
+                <FaceIcon face={icon} name={name} size={40} />
+                <div className="min-w-0 flex-1 text-xs text-night-400">
+                  <p className="truncate text-sm text-night-100">{name}</p>
+                  {e.matsRow(n, given.get(id) ?? 0)} · <span className={left ? 'text-gold-300' : 'text-emerald-400'}>{e.matsMissing(left)}</span>
+                </div>
+                <NumberInput value={have[id] ?? 0} min={0} max={99999} empty={0} onChange={(v) => setHave(id, v)} label={`${e.matsHave}: ${name}`}
+                  className="w-16 shrink-0 rounded border border-night-700 bg-night-950 px-2 py-1 text-right text-base text-night-50" />
+              </li>
+            );
+          })}</ul>
         </details>
       </>}
       <p className="text-xs text-night-400">{e.matsNote}</p>

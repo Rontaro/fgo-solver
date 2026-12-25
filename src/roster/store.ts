@@ -99,6 +99,10 @@ function parseFriend(v: unknown, path: string): Friend {
   return f;
 }
 
+function parseItems(v: unknown): Record<number, number> {
+  return Object.fromEntries(Object.entries(obj(v, 'items')).map(([id, n]) => [int(Number(id), 'items', 1, ID_MAX), int(n, `items.${id}`, 0, ID_MAX)]));
+}
+
 /** Parses and validates a roster JSON export for `region`; unknown fields are dropped. */
 export function importJson(text: string, region: Region): RosterDoc {
   let raw: unknown;
@@ -121,6 +125,7 @@ export function importJson(text: string, region: Region): RosterDoc {
       return { id: int(mo.id, `mcs[${i}].id`, 1, ID_MAX), lv: int(mo.lv, `mcs[${i}].lv`, 1, 10) };
     }),
     friends: arr(o.friends, 'friends').map((f, i) => parseFriend(f, `friends[${i}]`)),
+    ...(o.items !== undefined && { items: parseItems(o.items) }),
     updatedAt: str(o.updatedAt, 'updatedAt'),
   };
 }
