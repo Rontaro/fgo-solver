@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CompactCE } from '../data/types';
 import type { Enemy, Quest, TeamMember } from '../engine/state';
 import { altria, castoria, constants, kaleidoscope, mcCombat, member } from '../engine/test-helpers';
-import { canHelp, findCes, type CeHint, type CePool } from './ces';
+import { canHelp, findCePairs, findCes, type CeHint, type CePool } from './ces';
 import type { solve as Solve, SolveResult } from './solve';
 
 const foe = (hp: number): Enemy => ({ hp, className: 'saber', attribute: 'earth', traits: [], tdRate: 1000 } as Enemy);
@@ -103,5 +103,36 @@ describe('CE hints', () => {
     let n = 0;
     run([member(altria, 'r1')], { own: [], any: [fill(ce(1, 1000)), fill(ce(2, 2000))] }, { solveFn: fake(() => { n++; return false; }) });
     expect(n).toBe(1);
+  });
+});
+
+describe('CE pairs', () => {
+  const two = [member(bare, 'r1'), member(altria, 'r2')];
+  const nos = (t: readonly TeamMember[]) => t.map((m) => (m.ce && m.ce.effects.length === 1 ? m.ce.collectionNo : 0));
+  const pairs = (team: TeamMember[], own: string[], pool: CePool, solveFn: typeof Solve, extra: object = {}) =>
+    findCePairs(team, new Set(own), pool, mcCombat, 10, quest, constants, { maxMs: 10_000, solveFn, ...extra });
+
+  it('two CEs on two servants, each with its own source', () => {
+    const pool = { own: [fill(ce(1, 5000))], any: [fill(ce(2, 6000), true)] };
+    const solveFn = fake((t) => { const [a, b] = nos(t); return t.some((m) => m.ce && m.ce.effects.length > 1) || (a === 2 && b === 1); });
+    const r = pairs(two, ['r1', 'r2'], pool, solveFn);
+    expect(r).toHaveLength(1);
+    expect([r[0]!, r[0]!.and!].map((h) => [h.key, h.ceNo, h.from]).sort()).toEqual([['r1', 2, 'any'], ['r2', 1, 'own']]);
+  });
+  it('one copy cannot be worn twice, two copies can', () => {
+    const only = fake(() => true), x = ce(1, 5000);
+    expect(pairs(two, ['r1', 'r2'], { own: [fill(x)], any: [] }, only)).toEqual([]);
+    expect(pairs(two, ['r1', 'r2'], { own: [fill(x), fill(x)], any: [] }, only)).toHaveLength(1);
+  });
+  it('nothing when every effect together is certainly not enough, and at most three pairs', () => {
+    let n = 0;
+    const no = ((t: readonly TeamMember[]) => { n++; return fake(() => false)(t, mcCombat, 10, quest, constants, { maxMs: 1 }); }) as typeof Solve;
+    const many = { own: [], any: Array.from({ length: 10 }, (_, i) => fill(ce(i + 1, 1000 * (i + 1)), true)) };
+    expect(pairs(two, [], many, no)).toEqual([]);
+    expect(n).toBe(1);
+    expect(pairs(two, [], many, fake(() => true)).length).toBe(3);
+  });
+  it('a cancelled search stops', () => {
+    expect(pairs(two, [], { own: [], any: [fill(ce(1, 5000), true), fill(ce(2, 6000), true)] }, fake(() => true), { cancel: { cancelled: true } })).toEqual([]);
   });
 });

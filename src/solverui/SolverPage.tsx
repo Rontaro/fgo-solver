@@ -56,7 +56,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const [stats, setStats] = useState<Progress | SolveStats | null>(null);
   const [best, setBest] = useState<Partial | null | undefined>(undefined);
   const [closest, setClosest] = useState<NearMiss | null>(null);
-  const [ceHints, setCeHints] = useState<CeHint[]>([]);
+  const [ceHints, setCeHints] = useState<(CeHint & { team?: string[] })[]>([]);
   const [hinting, setHinting] = useState(false);
   const [upgrades, setUpgrades] = useState<UpgradeHints | null>(null);
   const [exhausted, setExhausted] = useState<boolean | null>(null);
@@ -178,6 +178,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
       if (solveCache.current.scope !== scope) solveCache.current = { scope, entries: new Map() };
       msg = { type: 'solve', id, payload: { ...common, kind: 'autocomplete', slots: acSlots, roster, supportPool, ceFill,
         cache: [...solveCache.current.entries],
+        ownKeys: [...map.keys()].filter((k) => k.startsWith('r')), eventId: quest.eventId, cePool: cePoolFor(data.ces, eventCes, ownedCes, rosterCes),
         maxPerTeam: Math.max(1000, Math.min(5000, common.maxMs / 10)) } };
     } else {
       msg = { type: 'solve', id, payload: { ...common, kind: 'team', team, eventId: quest.eventId, cePool: cePoolFor(data.ces, eventCes, ownedCes, rosterCes), ownKeys: team.filter((m) => m.key.startsWith('r')).map((m) => m.key) } };
@@ -196,7 +197,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
       if (m.type === 'solution') setFound((f) => [...f, { solution: m.solution, team: m.team }]);
       else if (m.type === 'progress') setStats(m.stats);
       else if (m.type === 'hints') setHinting(true);
-      else if (m.type === 'ce') setCeHints((h) => [...h, m.hint]);
+      else if (m.type === 'ce') setCeHints((h) => [...h, { ...m.hint, team: m.team }]);
       else if (m.type === 'done') {
         if ('best' in m.result) { setBest(m.result.best); setClosest(m.result.closest ?? null); setUpgrades(m.result.upgrades ?? null); setStats(m.result.stats); }
         else setStats((s) => ({ triedTeams: (m.result as { triedTeams: number }).triedTeams, solutions: s && 'solutions' in s ? s.solutions : 0, ms: s?.ms ?? 0 }));
@@ -213,11 +214,24 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     w.postMessage(msg);
   };
 
-  /** Puts a suggested CE on its servant, when the slot still holds it. */
-  const wearCe = (h: CeHint) => {
-    setSlots(slots.map((s, i) => (locked[i]?.key === h.key ? { ...s, ceNo: h.ceNo, ceLv: h.lv, ceMlb: h.mlb } : s)));
+  const ceOn = (h: CeHint, key: string | undefined) => [h, ...(h.and ? [h.and] : [])].find((x) => x.key === key);
+  /** Puts the suggested CEs on their servants; a team found by autocomplete takes the slots it was tried in. */
+  const wearCe = (h: CeHint & { team?: string[] }) => {
+    const put = (s: SlotState, key: string | undefined): SlotState => {
+      const c = ceOn(h, key);
+      return c ? { ...s, ceNo: c.ceNo, ceLv: c.lv, ceMlb: c.mlb } : s;
+    };
+    if (!h.team) { setSlots(slots.map((s, i) => put(s, locked[i]?.key))); return; }
+    const keys = [...h.team];
+    setSlots(slots.map((s, i) => {
+      if (s.kind === 'empty') return s;
+      const key = keys.shift(), m = key !== undefined ? memberAt(key) : undefined;
+      if (key === undefined || !m) return emptySlot();
+      if (locked[i]?.key === key) return put(s, key);
+      return put({ kind: key.startsWith('r') ? 'roster' : 'support', collectionNo: m.svt.collectionNo, ceNo: m.ce?.collectionNo ?? null, ceLv: m.ceLv, ceMlb: m.ceMlb, ...(s.form && { form: s.form }) }, key);
+    }));
   };
-  const ceFrom = (h: CeHint) => (h.from === 'own' ? t.ceOwn : h.key.startsWith('s') ? t.ceFriend
+  const ceFrom = (h: CeHint) => (h.from === 'own' ? t.ceOwn : !h.key.startsWith('r') ? t.ceFriend
     : ownedCes.some((o) => o.collectionNo === h.ceNo) ? t.ceUpgrade : t.ceMissing);
 
   const fgaTeam = (keys: string[]) => keys.flatMap((k) => { const m = memberAt(k); return m ? [m] : []; });
@@ -317,20 +331,36 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
         )}
         {run && ceHints.length > 0 && (
           <div className="space-y-3 rounded-lg border border-gold-500/60 bg-night-950/60 p-4 text-sm">
-            <p className="font-semibold text-gold-200">{t.cesTitle}</p>
+            <p className="font-semibold text-gold-200">{ceHints.every((h) => h.and) ? t.cesPairTitle : t.cesTitle}</p>
             <ul className="space-y-3">
-              {ceHints.map((h) => {
-                const ce = data.ces.find((c) => c.collectionNo === h.ceNo), at = locked.find((m) => m?.key === h.key);
-                const on = at?.ce?.collectionNo === h.ceNo && at.ceMlb === h.mlb;
-                return ce && (
-                  <li key={`${h.key}-${h.ceNo}`} className="flex items-center gap-2">
-                    <FaceIcon face={unit(h.key)?.svt.face} name={name(h.key)} size={36} />
-                    <FaceIcon face={ce.face} name={ce.name} size={36} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block">{ce.name}{h.mlb ? ' MLB' : ''} <span className="text-night-400">{t.ceOn(name(h.key))}</span></span>
-                      <span className={`block text-xs ${h.from === 'own' ? 'text-emerald-300' : 'text-night-400'}`}>{ceFrom(h)}</span>
+              {ceHints.map((h, n) => {
+                const list = [h, ...(h.and ? [h.and] : [])].flatMap((x) => { const ce = data.ces.find((c) => c.collectionNo === x.ceNo); return ce ? [{ x, ce }] : []; });
+                const at = (x: CeHint) => locked.find((m) => m?.key === x.key);
+                const on = list.every(({ x }) => at(x)?.ce?.collectionNo === x.ceNo && at(x)!.ceMlb === x.mlb);
+                return (
+                  <li key={n} className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 space-y-1.5">
+                      {h.team && (
+                        <span className="flex flex-wrap items-center gap-1">
+                          {h.team.map((k) => <FaceIcon key={k} face={unit(k)?.svt.face} name={name(k)} size={24} />)}
+                        </span>
+                      )}
+                      {list.map(({ x, ce }, i) => (
+                        <span key={x.key} className="flex items-center gap-2">
+                          <FaceIcon face={unit(x.key)?.svt.face} name={name(x.key)} size={36} />
+                          <FaceIcon face={ce.face} name={ce.name} size={36} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block">{i > 0 && <b className="text-gold-300">+ </b>}{ce.name}{x.mlb ? ' MLB' : ''} <span className="text-night-400">{t.ceOn(name(x.key))}</span></span>
+                            <span className={`block text-xs ${x.from === 'own' ? 'text-emerald-300' : 'text-night-400'}`}>{ceFrom(x)}</span>
+                          </span>
+                        </span>
+                      ))}
                     </span>
-                    {at && <button type="button" disabled={running || on} onClick={() => wearCe(h)} className="btn-ghost shrink-0 px-3 py-1.5 text-xs disabled:opacity-40">{on ? t.ceWorn : t.ceWear}</button>}
+                    {(h.team || list.every(({ x }) => at(x))) && (
+                      <button type="button" disabled={running || (!h.team && on)} onClick={() => wearCe(h)} className="btn-ghost shrink-0 px-3 py-1.5 text-xs disabled:opacity-40">
+                        {h.team ? t.ceUseTeam : on ? t.ceWorn : t.ceWear}
+                      </button>
+                    )}
                   </li>
                 );
               })}

@@ -18,7 +18,8 @@ export interface CePool {
   /** Every other CE of the game, MLB. */
   rest?: readonly CeFillChoice[];
 }
-export interface CeHint { key: string; ceNo: number; lv: number; mlb: boolean; from: 'own' | 'any' }
+export interface CeHint { key: string; ceNo: number; lv: number; mlb: boolean; from: 'own' | 'any';
+  /** The other CE of a pair (findCePairs): neither is enough alone. */ and?: CeHint }
 
 const PER_SOURCE = { own: 3, any: 3, rest: 2 };
 const MAX_TRIES = { own: 20, any: 20, rest: 15 };
@@ -75,25 +76,18 @@ function strength(c: CeFillChoice): { by: Map<string, number>; atk: number } | n
   }
   return { by, atk: c.ce.atkGrowth[Math.min(c.lv, c.ce.atkGrowth.length) - 1] ?? 0 };
 }
+type Strength = NonNullable<ReturnType<typeof strength>>;
 /** a gives nothing more than b: where b certainly fails, a does too. */
-const weaker = (a: ReturnType<typeof strength>, b: NonNullable<ReturnType<typeof strength>>) =>
+const weaker = (a: ReturnType<typeof strength>, b: Strength) =>
   !!a && a.atk <= b.atk && [...a.by].every(([k, v]) => v <= (b.by.get(k) ?? 0)) && [...b.by.values()].every((v) => v >= 0);
 
 const shortOf = (best: Partial | null) => (!best ? null : best.missingDamagePct !== undefined ? 'damage' as const : 'gauge' as const);
 
-/** own: keys of the user's servants. maxMs bounds the whole search, perTryMs each solve. */
-export function findCes(team: readonly TeamMember[], own: ReadonlySet<string>, pool: CePool, best: Partial | null,
-  mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
-  opts: { maxMs: number; eventId?: number; perTryMs?: number; cancel?: { cancelled: boolean }; onHint?: (h: CeHint) => void; solveFn?: typeof solve }): CeHint[] {
-  const t0 = performance.now(), run = opts.solveFn ?? solve, short = shortOf(best), eventId = opts.eventId ?? 0;
-  const left = () => opts.maxMs - (performance.now() - t0);
-  const over = () => left() <= 0 || !!opts.cancel?.cancelled;
-  const attempt = (t: readonly TeamMember[], ms: number) => {
-    const r = run(t, mc, mcLv, quest, constants, { maxMs: Math.min(ms, left()), maxSolutions: 1, cancel: opts.cancel });
-    return { ok: r.solutions.length > 0, certain: r.exhausted };
-  };
+interface Plan { m: TeamMember; list: { c: CeFillChoice; from: 'own' | 'any' | 'rest'; effects: Effect[]; value: number }[] }
 
-  const plans = team.flatMap((m) => {
+/** What to try on each member, likeliest member first; the CEs of each source by what the team lacks. */
+function plansFor(team: readonly TeamMember[], own: ReadonlySet<string>, pool: CePool, short: Parameters<typeof relevance>[1], eventId: number): Plan[] {
+  return team.flatMap((m) => {
     const seen = new Set<string>();
     if (m.ce) seen.add(JSON.stringify(ceEffects(m.ce, m.ceMlb)));   // the worn CE at MLB is an upgrade (upgrades.ts)
     const list = (['own', 'any', 'rest'] as const).flatMap((from) => {
@@ -112,31 +106,117 @@ export function findCes(team: readonly TeamMember[], own: ReadonlySet<string>, p
     return list.length ? [{ m, list, top: Math.max(...list.map((x) => x.value)) }] : [];
   }).sort((a, b) => Number(b.m.svt.np !== null) - Number(a.m.svt.np !== null)
     || Number(own.has(b.m.key)) - Number(own.has(a.m.key)) || b.top - a.top);
+}
 
+/** The member with every useful effect at once: when even that is certainly not enough, no CE of the list is. */
+function dreamOf({ m, list }: Plan): TeamMember {
+  const top = list.reduce((a, b) => (b.c.ce.atkGrowth.length > a.c.ce.atkGrowth.length ? b : a)).c.ce;
+  const effects = list.flatMap((x) => x.effects);
+  return { ...m, ce: { ...top, atkGrowth: [Math.max(...list.flatMap((x) => x.c.ce.atkGrowth))], effects, effectsMlb: effects }, ceLv: 1, ceMlb: true };
+}
+
+const wear = (team: readonly TeamMember[], ...xs: TeamMember[]) => team.map((y) => xs.find((x) => x.key === y.key) ?? y);
+const hintOf = (m: TeamMember, c: CeFillChoice, from: Plan['list'][number]['from']): CeHint =>
+  ({ key: m.key, ceNo: c.ce.collectionNo, lv: Math.min(c.lv, c.ce.atkGrowth.length), mlb: c.mlb, from: from === 'own' ? 'own' : 'any' });
+
+export interface CeSearchOptions {
+  maxMs: number; eventId?: number; perTryMs?: number; cancel?: { cancelled: boolean }; onHint?: (h: CeHint) => void; solveFn?: typeof solve;
+}
+
+function clock(mc: CompactMC, mcLv: number, quest: Quest, constants: Constants, opts: CeSearchOptions) {
+  const t0 = performance.now(), run = opts.solveFn ?? solve;
+  const left = () => opts.maxMs - (performance.now() - t0);
+  return {
+    left, over: () => left() <= 0 || !!opts.cancel?.cancelled,
+    attempt: (t: readonly TeamMember[], ms: number) => {
+      const r = run(t, mc, mcLv, quest, constants, { maxMs: Math.min(ms, left()), maxSolutions: 1, cancel: opts.cancel });
+      return { ok: r.solutions.length > 0, certain: r.exhausted };
+    },
+  };
+}
+
+/** own: keys of the user's servants. maxMs bounds the whole search, perTryMs each solve. */
+export function findCes(team: readonly TeamMember[], own: ReadonlySet<string>, pool: CePool, best: Partial | null,
+  mc: CompactMC, mcLv: number, quest: Quest, constants: Constants, opts: CeSearchOptions): CeHint[] {
+  const { left, over, attempt } = clock(mc, mcLv, quest, constants, opts);
+  const plans = plansFor(team, own, pool, shortOf(best), opts.eventId ?? 0);
   const hints: CeHint[] = [];
-  plans.forEach(({ m, list }, i) => {
+  plans.forEach((plan, i) => {
     if (over()) return;
+    const { m, list } = plan;
     // Half of what is left to each member, all of it to the last: the likeliest come first.
     const share = left() / (i === plans.length - 1 ? 1 : 2), until = performance.now() + share;
     const per = opts.perTryMs ?? Math.max(500, Math.min(3000, share / 6));
-    const swap = (x: TeamMember) => team.map((y) => (y.key === m.key ? x : y));
-    // Every useful effect at once: when even that is certainly not enough, no single CE is.
-    const top = list.reduce((a, b) => (b.c.ce.atkGrowth.length > a.c.ce.atkGrowth.length ? b : a)).c.ce;
-    const effects = list.flatMap((x) => x.effects);
-    const dream = attempt(swap({ ...m, ce: { ...top, atkGrowth: [Math.max(...list.flatMap((x) => x.c.ce.atkGrowth))], effects, effectsMlb: effects }, ceLv: 1, ceMlb: true }), per);
+    const dream = attempt(wear(team, dreamOf(plan)), per);
     if (!dream.ok && dream.certain) return;
-    const got = { own: 0, any: 0, rest: 0 }, done = new Set<number>(), failed: NonNullable<ReturnType<typeof strength>>[] = [];
+    const got = { own: 0, any: 0, rest: 0 }, done = new Set<number>(), failed: Strength[] = [];
     for (const { c, from } of list) {
       if (over() || performance.now() >= until) return;
       if (got[from] >= PER_SOURCE[from] || done.has(c.ce.collectionNo)) continue;
       const s = strength(c);
       if (failed.some((f) => weaker(s, f))) continue;
-      const r = attempt(swap(withCe(m, c)), per);
+      const r = attempt(wear(team, withCe(m, c)), per);
       if (!r.ok) { if (r.certain && s) failed.push(s); continue; }
       // Tried at its best first (a failure there rules out both): a plain copy may do as well.
-      const use = from !== 'own' && c.mlb && !over() && attempt(swap(withCe(m, plain(c))), per).ok ? plain(c) : c;
-      const h: CeHint = { key: m.key, ceNo: c.ce.collectionNo, lv: Math.min(use.lv, c.ce.atkGrowth.length), mlb: use.mlb, from: from === 'own' ? 'own' : 'any' };
+      const use = from !== 'own' && c.mlb && !over() && attempt(wear(team, withCe(m, plain(c))), per).ok ? plain(c) : c;
+      const h = hintOf(m, use, from);
       got[from]++; done.add(h.ceNo); hints.push(h); opts.onHint?.(h);
+    }
+  });
+  return hints;
+}
+
+const PAIRS = 3, HEAD = { own: 4, any: 3, rest: 2 };
+
+/**
+ * Two CEs on two members, for when no single one is enough. Only the likeliest of each member are paired: the best at
+ * charging and the best at damage, since the two holes to fill are often different.
+ */
+export function findCePairs(team: readonly TeamMember[], own: ReadonlySet<string>, pool: CePool,
+  mc: CompactMC, mcLv: number, quest: Quest, constants: Constants, opts: CeSearchOptions): CeHint[] {
+  const { left, over, attempt } = clock(mc, mcLv, quest, constants, opts), eventId = opts.eventId ?? 0;
+  const by = (['gauge', 'damage'] as const).map((short) => plansFor(team, own, pool, short, eventId));
+  const heads = by[0].map((plan) => {
+    const pick = new Map<CeFillChoice, Plan['list'][number] & { rank: number }>();
+    for (const list of by.map((ps) => ps.find((p) => p.m.key === plan.m.key)!.list)) {
+      const max = Math.max(...list.map((x) => x.value), 1);
+      for (const from of ['own', 'any', 'rest'] as const) {
+        for (const x of list.filter((y) => y.from === from).slice(0, HEAD[from])) {
+          const rank = x.value / max + (from === 'own' ? 0.5 : 0);
+          if (rank > (pick.get(x.c)?.rank ?? -1)) pick.set(x.c, { ...x, rank });
+        }
+      }
+    }
+    return { plan, list: [...pick.values()] };
+  });
+  const copies = (c: CeFillChoice) => pool.own.filter((x) => x.ce.collectionNo === c.ce.collectionNo && x.mlb === c.mlb).length;
+
+  const hints: CeHint[] = [];
+  const couples = heads.flatMap((a, i) => heads.slice(i + 1).map((b) => [a, b] as const));
+  couples.forEach(([a, b], n) => {
+    if (over() || hints.length >= PAIRS) return;
+    const share = left() / (n === couples.length - 1 ? 1 : 2), until = performance.now() + share;
+    const per = opts.perTryMs ?? Math.max(500, Math.min(2000, share / 10));
+    const dream = attempt(wear(team, dreamOf(a.plan), dreamOf(b.plan)), per);
+    if (!dream.ok && dream.certain) return;
+    const pairs = a.list.flatMap((x) => b.list.map((y) => ({ x, y, rank: x.rank + y.rank })))
+      .filter(({ x, y }) => !(x.from === 'own' && y.from === 'own' && x.c.ce === y.c.ce && x.c.mlb === y.c.mlb && copies(x.c) < 2))
+      .sort((p, q) => q.rank - p.rank);
+    const failed: [Strength, Strength][] = [], used = new Map<string, number>();
+    for (const { x, y } of pairs) {
+      if (over() || performance.now() >= until || hints.length >= PAIRS) return;
+      const ids = [`a${x.c.ce.collectionNo}`, `b${y.c.ce.collectionNo}`];
+      if (ids.some((k) => (used.get(k) ?? 0) >= 2)) continue;   // variety
+      const sx = strength(x.c), sy = strength(y.c);
+      if (failed.some(([f, g]) => weaker(sx, f) && weaker(sy, g))) continue;
+      const r = attempt(wear(team, withCe(a.plan.m, x.c), withCe(b.plan.m, y.c)), per);
+      if (!r.ok) { if (r.certain && sx && sy) failed.push([sx, sy]); continue; }
+      let cx = x.c, cy = y.c;
+      if (x.from !== 'own' && cx.mlb && !over() && attempt(wear(team, withCe(a.plan.m, plain(cx)), withCe(b.plan.m, cy)), per).ok) cx = plain(cx);
+      if (y.from !== 'own' && cy.mlb && !over() && attempt(wear(team, withCe(a.plan.m, cx), withCe(b.plan.m, plain(cy))), per).ok) cy = plain(cy);
+      const h: CeHint = { ...hintOf(a.plan.m, cx, x.from), and: hintOf(b.plan.m, cy, y.from) };
+      for (const k of ids) used.set(k, (used.get(k) ?? 0) + 1);
+      hints.push(h); opts.onHint?.(h);
     }
   });
   return hints;

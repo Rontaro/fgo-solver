@@ -1,8 +1,8 @@
 import type { CompactMC, Constants } from '../data/types';
 import type { Quest, TeamMember } from '../engine/state';
 import { questFromAtlas, UnsupportedQuestError, type RawQuest } from '../engine/quest';
-import { findClosest, solve, type Solution, type SolveResult, type SolveStats } from './solve';
-import { findCes, type CeHint, type CePool } from './ces';
+import { findClosest, further, solve, type Partial, type Solution, type SolveResult, type SolveStats } from './solve';
+import { findCePairs, findCes, type CeHint, type CePool } from './ces';
 import { findUpgrades } from './upgrades';
 import { autocomplete, type AutocompleteDeps, type AutocompleteResult, type CeFill, type Slot } from './autocomplete';
 
@@ -30,6 +30,8 @@ export type AutocompletePayload = Common & QuestInput & {
   maxMs: number; maxPerTeam: number; maxCandidates?: number; ceFill?: CeFill;
   /** Complete solves of earlier runs on the same quest and MC (see AutocompleteRequest.cache). */
   cache?: [string, Solution[]][];
+  /** CE hints on the teams that came closest, when no team has a 3T (see SolvePayload). */
+  ownKeys?: string[]; cePool?: CePool; eventId?: number;
 };
 
 export type InMsg =
@@ -40,7 +42,7 @@ export interface Progress { triedTeams: number; solutions: number; ms: number }
 export type OutMsg =
   | { type: 'solution'; id: number; solution: Solution; team?: string[] }
   /** No 3T with the team as it is, but this CE gives one (sent as soon as it is found). */
-  | { type: 'ce'; id: number; hint: CeHint }
+  | { type: 'ce'; id: number; hint: CeHint; /** autocomplete: the team it is for */ team?: string[] }
   /** The team's own search is over without a 3T: from here on it is about hints. */
   | { type: 'hints'; id: number }
   | { type: 'progress'; id: number; stats: Progress | SolveStats }
@@ -50,8 +52,24 @@ export type OutMsg =
 
 export const PROGRESS_EVERY_MS = 250;
 const UPGRADE_MAX_MS = 30_000;
-const CE_MAX_MS = 20_000;
+const CE_MAX_MS = 20_000, PAIR_MAX_MS = 15_000;
+/** Teams kept by autocomplete for the CE hints, and the hints that are enough. */
+const NEAR_TEAMS = 3, NEAR_HINTS = 6;
 const jobs = new Map<number, { cancelled: boolean }>();
+
+/** An autocomplete member wearing one of the user's event CEs has the key "<base>@<n>". */
+const baseKey = (k: string) => k.split('@')[0]!;
+
+/** The pool without the copies autocomplete has put on this team. */
+function freePool(pool: CePool, team: readonly TeamMember[]): CePool {
+  const own = [...pool.own];
+  for (const m of team) {
+    if (!/@\d+$/.test(m.key)) continue;
+    const i = own.findIndex((c) => c.ce.collectionNo === m.ce?.collectionNo && c.mlb === m.ceMlb);
+    if (i >= 0) own.splice(i, 1);
+  }
+  return { ...pool, own };
+}
 
 export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps: AutocompleteDeps = {}): Promise<void> {
   if (msg.type === 'cancel') {
@@ -76,6 +94,11 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
         // The cheapest fix first: another CE.
         const ces = p.cePool ? findCes(p.team, own, p.cePool, result.best, p.mc, p.mcLv, quest, p.constants,
           { maxMs: CE_MAX_MS, eventId: p.eventId, cancel, onHint: (hint) => post({ type: 'ce', id, hint }) }) : [];
+        // No single one is enough: two together.
+        if (p.cePool && !ces.length && !cancel.cancelled) {
+          ces.push(...findCePairs(p.team, own, p.cePool, p.mc, p.mcLv, quest, p.constants,
+            { maxMs: PAIR_MAX_MS, eventId: p.eventId, cancel, onHint: (hint) => post({ type: 'ce', id, hint }) }));
+        }
         result.closest = findClosest(p.team, p.mc, p.mcLv, quest, p.constants, { maxMs: p.maxMs, cancel, maxLines: 5 });
         // Then which single upgrade would give a 3T (bounded by the same time, at most 30 s).
         if (!cancel.cancelled) {
@@ -93,6 +116,13 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
     let last = t0, triedTeams = 0, solutions = 0;
     const cache = new Map<string, readonly Solution[]>(p.cache ?? []);
     const known = new Set(cache.keys());
+    // The teams without a 3T that came closest.
+    let near: { team: readonly TeamMember[]; best: Partial | null }[] = [];
+    const came = (team: readonly TeamMember[], best: Partial | null) => {
+      const i = near.findIndex((n) => best && further(best, n.best));
+      near.splice(i < 0 ? near.length : i, 0, { team, best });
+      near = near.slice(0, NEAR_TEAMS);
+    };
     const result = await autocomplete({
       slots: p.slots, roster: p.roster, supportPool: p.supportPool,
       mc: p.mc, mcLv: p.mcLv, quest, constants: p.constants, maxCandidates: p.maxCandidates, ceFill: p.ceFill, cache,
@@ -105,12 +135,36 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
       solve: (...args) => {
         const r = (deps.solve ?? solve)(...args);
         triedTeams++;
+        if (!r.solutions.length) came(args[0], r.best);
         const t = now();
         if (t - last >= PROGRESS_EVERY_MS) { last = t; post({ type: 'progress', id, stats: { triedTeams, solutions, ms: t - t0 } }); }
         return r;
       },
     });
     const added = [...cache].filter(([k]) => !known.has(k)).map(([k, v]): [string, Solution[]] => [k, [...v]]);
+    if (p.cePool && !solutions && !cancel.cancelled && result.results.length) {
+      post({ type: 'hints', id });
+      // Every team came from the cache: look at the likeliest one again.
+      if (!near.length) {
+        const { team } = result.results[0]!;
+        came(team, (deps.solve ?? solve)(team, p.mc, p.mcLv, quest, p.constants, { maxMs: p.maxPerTeam, cancel }).best);
+      }
+      const ownKeys = new Set(p.ownKeys ?? []), until = now() + CE_MAX_MS;
+      let hints = 0;
+      for (const [i, { team, best }] of near.entries()) {
+        await (deps.yieldNow ?? (() => new Promise<void>((r) => setTimeout(r, 0))))();
+        const maxMs = (until - now()) / (near.length - i);
+        if (cancel.cancelled || maxMs <= 0 || hints >= NEAR_HINTS) break;
+        const own = new Set(team.flatMap((m) => (ownKeys.has(baseKey(m.key)) ? [m.key] : []))), keys = team.map((m) => m.key);
+        const opts = { eventId: p.eventId, cancel, onHint: (hint: CeHint) => { hints++; post({ type: 'ce', id, hint, team: keys }); } };
+        findCes(team, own, freePool(p.cePool, team), best, p.mc, p.mcLv, quest, p.constants, { ...opts, maxMs });
+      }
+      if (!hints && !cancel.cancelled && near[0]) {
+        const { team } = near[0], keys = team.map((m) => m.key);
+        findCePairs(team, new Set(team.flatMap((m) => (ownKeys.has(baseKey(m.key)) ? [m.key] : []))), freePool(p.cePool, team), p.mc, p.mcLv, quest, p.constants,
+          { maxMs: PAIR_MAX_MS, eventId: p.eventId, cancel, onHint: (hint) => post({ type: 'ce', id, hint, team: keys }) });
+      }
+    }
     post({ type: 'done', id, result, cache: added });
   } catch (e) {
     post({

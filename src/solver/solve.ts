@@ -288,7 +288,7 @@ export function compareSolutions(a: Solution, b: Solution): number {
 }
 
 /** True when p got further than q: later wave, then damage short over gauge short, then the smaller shortfall. */
-function further(p: Partial, q: Partial | null): boolean {
+export function further(p: Partial, q: Partial | null): boolean {
   if (!q) return true;
   if (p.wave !== q.wave) return p.wave > q.wave;
   const pd = p.missingDamagePct !== undefined, qd = q.missingDamagePct !== undefined;
