@@ -26,4 +26,7 @@ describe('toFgaConfig', () => {
     const cfg = JSON.parse(toFgaConfig(sol, team, 'Q', { collectionNo: 2, ceMlb: false }));
     expect(Object.keys(cfg).sort()).toEqual(['autoskill_cmd', 'autoskill_name', 'autoskill_notes', 'autoskill_party']);
   });
+  it('a 4-turn solution is named 4T', () => {
+    expect(JSON.parse(toFgaConfig({ ...sol, turns: [[], [], [], []] }, team, 'Q', null)).autoskill_name).toBe('4T Q');
+  });
 });

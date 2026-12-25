@@ -25,7 +25,7 @@ export function toFgaConfig(solution: Solution, team: readonly TeamMember[], que
     'Generato da fgo-solver.',
   ].filter(Boolean).join('\n');
   const cfg: Record<string, string | number | boolean | string[]> = {
-    autoskill_name: `3T ${questName.trim()}`.trim(),
+    autoskill_name: `${Math.max(3, solution.turns.length)}T ${questName.trim()}`.trim(),
     autoskill_cmd: toFgaCommand(solution, team),
     autoskill_notes: notes,
     autoskill_party: '-1',
