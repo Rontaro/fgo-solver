@@ -29,7 +29,7 @@ export type SolvePayload = Common & QuestInput & { kind: 'team'; team: TeamMembe
   /** CEs to try on the team when it has no 3T (none: no CE hints), and the event of the quest. */
   cePool?: CePool; eventId?: number };
 export type AutocompletePayload = Common & QuestInput & {
-  kind: 'autocomplete'; slots: Slot[]; roster: TeamMember[]; supportPool: TeamMember[];
+  kind: 'autocomplete'; slots: Slot[]; roster: TeamMember[]; supportPool: TeamMember[]; supportKeys?: string[];
   maxMs: number; maxPerTeam: number; maxCandidates?: number; ceFill?: CeFill;
   /** Complete solves of earlier runs on the same quest and MC (see AutocompleteRequest.cache). */
   cache?: [string, Solution[]][];
@@ -156,7 +156,7 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
       near = near.slice(0, NEAR_TEAMS);
     };
     const result = await autocomplete({
-      slots: p.slots, roster: p.roster, supportPool: p.supportPool,
+      slots: p.slots, roster: p.roster, supportPool: p.supportPool, supportKeys: p.supportKeys,
       mc: p.mc, mcLv: p.mcLv, quest, constants: p.constants, maxCandidates: p.maxCandidates, ceFill: p.ceFill, cache,
       opts: {
         maxMs: p.maxMs, maxPerTeam: p.maxPerTeam, cancel,

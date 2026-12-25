@@ -13,6 +13,7 @@ import { constants, kaleidoscope, mcCombat } from '../engine/test-helpers';
 import { solve } from '../solver/solve';
 import { EXAMPLE } from './example';
 import { supportMember } from './members';
+import { takesSupport } from './picker';
 
 it('the first-visit example gives a 3T with support stats', () => {
   const triggers = new Map<number, any>([skill966533, skill960408, skill966456, skill966458].map((k: any) => [k.id, k]));
@@ -20,6 +21,7 @@ it('the first-visit example gives a 3T with support stats', () => {
   const team = EXAMPLE.slots.flatMap((s, i) => (s.collectionNo === null ? []
     : [supportMember(kits.get(s.collectionNo)!, `s${i}`, { ce: s.ceNo === kaleidoscope.collectionNo ? kaleidoscope : null, lv: s.ceLv, mlb: s.ceMlb })]));
   expect(team).toHaveLength(4);
+  expect(EXAMPLE.slots.filter(takesSupport)).toHaveLength(1);
   expect(team[0].ce).toBe(kaleidoscope);
   expect([questRaw.id, questRaw.phase, mcCombat.id]).toEqual([EXAMPLE.quest.id, EXAMPLE.quest.phase, EXAMPLE.mcId]);
   const r = solve(team, mcCombat, 10, questFromAtlas(questRaw as unknown as RawQuest), constants, { maxMs: 10_000, maxSolutions: 1 });

@@ -1,6 +1,6 @@
 import { emptySlot, type SlotState } from './TeamBuilder';
 
-const support = (collectionNo: number, ce: Partial<SlotState> = {}): SlotState => ({ ...emptySlot(), kind: 'support', collectionNo, ...ce });
+const own = (collectionNo: number, ce: Partial<SlotState> = {}): SlotState => ({ ...emptySlot(), kind: 'roster', collectionNo, ...ce });
 
 /**
  * A hard node and a team that gives a 3T within a second without a roster, for a first visit: Morgan with an MLB
@@ -10,5 +10,5 @@ const support = (collectionNo: number, ce: Partial<SlotState> = {}): SlotState =
 export const EXAMPLE = {
   quest: { id: 94100104, phase: 1 },
   mcId: 20,
-  slots: [support(309, { ceNo: 34, ceLv: 100, ceMlb: true }), support(314), support(314), support(316), emptySlot(), emptySlot()],
+  slots: [own(309, { ceNo: 34, ceLv: 100, ceMlb: true }), own(314), { ...own(314), kind: 'support' as const }, own(316), emptySlot(), emptySlot()],
 };

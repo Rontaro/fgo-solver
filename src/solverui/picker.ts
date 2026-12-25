@@ -2,6 +2,7 @@
 // common CEs, time budget and the "no solution" wording.
 import { ALIASES, matchesAll, normalize, queryWords } from '../data/search';
 import type { CompactCE, CompactServant } from '../data/types';
+import type { SlotState } from './TeamBuilder';
 
 /** A servant is usable by the solver when no effect is unsupported at servant level. */
 export const isUsable = (s: Pick<CompactServant, 'unsupported'>): boolean => s.unsupported.length === 0;
@@ -26,6 +27,23 @@ export function partialParts(s: Pick<CompactServant, 'skills' | 'np'>): PartialP
   const np = s.np ? mark((s.np as { unsupported?: unknown }).unsupported) : null;
   if (np) out.push({ part: 'np', effects: np });
   return out;
+}
+
+// One support per party, as in the game. Every other servant is the player's: one missing from the roster can still be
+// tried (a 'roster' slot without an owned servant), with the support stats of the Settings page.
+type SupportSlot = Pick<SlotState, 'kind' | 'collectionNo' | 'list'>;
+/** The slot always takes the party's support place (a mixed list only does for some of its servants). */
+export const takesSupport = (s: SupportSlot): boolean => s.kind === 'support' || s.kind === 'supportAuto'
+  || (s.kind === 'list' && !!s.list?.length && s.list.every((x) => x.tab === 'support'));
+
+/** Keeps one support and turns the others into the player's own: best a servant used twice, else one not owned, else the first. */
+export function oneSupport<T extends SupportSlot>(slots: readonly T[], owned: ReadonlySet<number>): T[] {
+  const sup = slots.flatMap((s, i) => (s.kind === 'support' || s.kind === 'supportAuto' ? [i] : []));
+  if (sup.length < 2) return slots.slice();
+  const no = (i: number) => slots[i].collectionNo;
+  const twice = sup.filter((i) => no(i) !== null && slots.some((s, j) => j !== i && s.collectionNo === no(i)));
+  const keep = twice.at(-1) ?? sup.find((i) => no(i) !== null && !owned.has(no(i)!)) ?? sup[0];
+  return slots.map((s, i) => (i === keep || !sup.includes(i) ? s : { ...s, kind: s.kind === 'support' ? 'roster' : 'free' }));
 }
 
 // Recently picked servants, per viewer; every storage access is guarded.

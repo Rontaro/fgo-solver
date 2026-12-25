@@ -1,6 +1,6 @@
 # FGO 3T Solver
 
-Finds 3-turn farming setups for Fate/Grand Order nodes, with your own servants or with supports: **https://fgo.rontaro.com**
+Finds 3-turn farming setups for Fate/Grand Order nodes, with your own servants and a friend support: **https://fgo.rontaro.com**
 
 Pick a quest and a team, or leave slots on "Any" and let the solver choose. It gives the order of skills, targets, Mystic Code and Noble Phantasms, turn by turn, with the damage margin on each wave. Everything runs in the browser; no account is needed.
 

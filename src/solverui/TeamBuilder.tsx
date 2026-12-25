@@ -8,7 +8,7 @@ import { isDefaultOwned } from '../roster/defaults';
 import { FaceIcon } from '../app/ServantIcon';
 import { useT } from '../i18n';
 import { CePicker, type CeValue } from './CePicker';
-import { addRecent, availablePresets, loadRecent, partialParts, PRESET_SLOTS, saveRecent } from './picker';
+import { addRecent, availablePresets, loadRecent, oneSupport, partialParts, PRESET_SLOTS, saveRecent, takesSupport } from './picker';
 import { ServantPicker, type PickerTab } from './ServantPicker';
 
 export type SlotKind = 'empty' | 'roster' | 'support' | 'free' | 'supportAuto' | 'list';
@@ -69,7 +69,7 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
       const no = fill[k];
       next[si] = no === null ? emptySlot() : { ...emptySlot(), kind: 'support', collectionNo: no };
     });
-    setSlots(next);
+    setSlots(oneSupport(next, new Set(ownedBy.keys())));
   };
 
   const pickServant = (i: number, tab: PickerTab, no: number) => {
@@ -81,14 +81,17 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
   const usedRoster = (i: number) => new Set(slots.flatMap((s, j) =>
     (j !== i && s.kind === 'roster' && s.collectionNo !== null ? [s.collectionNo] : [])));
 
+  const supportTaken = (i: number) => slots.some((s, j) => j !== i && takesSupport(s));
+
   const card = (s: SlotState, i: number) => {
     const v = s.collectionNo !== null ? servants.get(s.collectionNo) : undefined;
     const o = s.kind === 'roster' && v ? ownedBy.get(v.collectionNo) : undefined;
     const locked = (s.kind === 'roster' || s.kind === 'support') && v;
+    const guest = s.kind === 'roster' && !!v && !o;
     const auto = s.kind === 'free' || s.kind === 'supportAuto';
     const ce = s.ceNo !== null ? ceBy.get(s.ceNo) : undefined;
     const parts = v ? partialParts(v) : [];
-    const stats = o ? `lv ${o.lv} · NP${o.npLv} · ${o.skillLv.join('/')}` : s.kind === 'support' ? t.supportStats(sup.lv, sup.npLv, sup.skillLv.join('/')) : '';
+    const stats = o ? `lv ${o.lv} · NP${o.npLv} · ${o.skillLv.join('/')}` : s.kind === 'support' || guest ? t.supportStats(sup.lv, sup.npLv, sup.skillLv.join('/')) : '';
     return (
       <div key={i} className={`relative flex flex-col gap-2 rounded-lg border p-2 ${i < 3
         ? 'border-gold-500/40 bg-night-950/60 shadow-[inset_3px_0_0_#d9b86c]'
@@ -96,7 +99,7 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="text-night-400">{label(i)}</span>
           <span className="flex items-center gap-1">
-            {s.kind !== 'empty' && <span className={KIND_CLS[s.kind]}>{t.kinds[s.kind]}</span>}
+            {s.kind !== 'empty' && <span className={guest ? 'text-night-300' : KIND_CLS[s.kind]} title={guest ? t.notOwnedTitle : undefined}>{guest ? t.notOwned : t.kinds[s.kind]}</span>}
             <button type="button" onClick={() => setMenu(menu === i ? null : i)} aria-haspopup="menu" aria-expanded={menu === i}
               aria-label={t.slotMenu(label(i))} className="rounded px-1.5 leading-5 text-night-400 hover:bg-night-700 hover:text-night-100">⋯</button>
           </span>
@@ -106,12 +109,13 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
             <div className="fixed inset-0 z-10" onClick={() => setMenu(null)} />
             <div role="menu" className="absolute right-2 top-8 z-20 w-52 overflow-hidden rounded border border-night-700 bg-night-900 text-sm shadow-lg">
               {([['empty', t.clear], ['free', t.makeFree], ['supportAuto', t.makeSupportAuto], ['list', t.makeList]] as [SlotKind, string][]).map(([k, text]) => (
-                <button key={k} type="button" role="menuitem" onClick={() => {
+                <button key={k} type="button" role="menuitem" disabled={k === 'supportAuto' && supportTaken(i)}
+                  title={k === 'supportAuto' && supportTaken(i) ? tt.picker.supportTaken : undefined} onClick={() => {
                   setSlots(slots.map((x, j) => (j === i ? { ...emptySlot(), kind: k, ...(k === 'list' && { list: [] }) } : x)));
                   setMenu(null);
                   if (k === 'list') setPicking({ slot: i, what: 'list' });
                 }}
-                  className="block w-full px-3 py-2 text-left text-night-200 hover:bg-night-800">{text}</button>
+                  className="block w-full px-3 py-2 text-left text-night-200 hover:bg-night-800 disabled:opacity-40">{text}</button>
               ))}
             </div>
           </>
@@ -219,12 +223,14 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
       </div>
       {p && ps && p.what === 'servant' && (
         <ServantPicker title={t.pickServant(label(p.slot))} servants={servants} owned={owned} usedRoster={usedRoster(p.slot)}
-          initialTab={ps.kind === 'support' || ps.kind === 'supportAuto' || owned.length === 0 ? 'support' : 'roster'}
+          supportTaken={supportTaken(p.slot)}
+          initialTab={ps.kind === 'support' || ps.kind === 'supportAuto' ? 'support' : owned.length ? 'roster' : supportTaken(p.slot) ? 'guest' : 'support'}
           onPick={(tab, no) => pickServant(p.slot, tab, no)} onClose={() => setPicking(null)} />
       )}
       {p && ps && p.what === 'list' && (
         <ServantPicker title={t.editList(label(p.slot))} servants={servants} owned={owned} usedRoster={usedRoster(p.slot)}
-          initialTab={owned.length === 0 ? 'support' : 'roster'} selected={ps.list ?? []}
+          supportTaken={supportTaken(p.slot)}
+          initialTab={owned.length ? 'roster' : supportTaken(p.slot) ? 'guest' : 'support'} selected={ps.list ?? []}
           onPick={(tab, no) => {
             const cur = ps.list ?? [];
             const has = cur.some((x) => x.tab === tab && x.no === no);
