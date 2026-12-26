@@ -17,6 +17,14 @@ describe('normalize', () => {
     expect(normalize('ARTORIA Pendragon (Alter)')).toBe('altria pendragon alter');
     expect(queryWords('  Arjuna   ALTER ')).toEqual(['arjuna', 'alter']);
   });
+  it('joins initials, keeps kana and kanji', () => {
+    expect(normalize('Mysterious Executor C.I.E.L')).toBe('mysterious executor ciel');
+    expect(queryWords('C.I.E.L.')).toEqual(['ciel']);
+    expect(normalize('St. George')).toBe('st george');
+    expect(normalize('ＢＢ')).toBe('bb');
+    expect(normalize('ハサン・サッバーハ')).toBe(normalize('ハサン サッバーハ'));
+    expect(queryWords('ハサン')).not.toEqual([]);
+  });
   it('matchesAll: every word must appear, as a substring', () => {
     expect(matchesAll(['alt', 'pen'], 'altria pendragon alter')).toBe(true);
     expect(matchesAll(['alt', 'lily'], 'altria pendragon alter')).toBe(false);
@@ -25,6 +33,10 @@ describe('normalize', () => {
 });
 
 describe('searchServants', () => {
+  it('a name with initials, with or without the dots', () => {
+    const list = [...LIST, svt(418, 'Mysterious Executor C.I.E.L'), svt(4, 'Nero Claudius (Bride)'), svt(5, 'Gaius Julius Caesar')];
+    for (const q of ['C.I.E.L', 'c.i.e.l.', 'ciel', 'executor ciel']) expect(searchServants(list, q).map((s) => s.collectionNo)).toEqual([418]);
+  });
   it('accents ignored and partial words match', () => {
     expect(names('scath')).toEqual(expect.arrayContaining([70, 215]));
     expect(names('melu')).toEqual([312]);
