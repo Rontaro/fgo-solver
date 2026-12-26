@@ -1,9 +1,10 @@
+import { ANY_DEBUFF, STATUS_TRAITS } from '../data/status';
 import type { Enemy, Quest, WaveLayout } from './state';
 
 // Typed subset of an Atlas Academy quest phase (nice/{region}/quest/{id}/{phase}).
 export interface RawFunc {
   funcType: string; funcTargetType: string; funcTargetTeam?: string;
-  buffs?: readonly { type: string }[];
+  buffs?: readonly { type: string; ckOpIndv?: readonly { id: number }[] }[];
   /** Per skill level. */
   svals?: readonly { Value?: number }[];
 }
@@ -106,12 +107,22 @@ const SAFE_ENEMY_TRIGGERS: Record<number, string> = {
 const TRIGGER_TYPES = new Set(['deadFunction', 'entryFunction', 'damageFunction']);
 /** Buffs that enter our damage formula (see Enemy.defUp / dmgCut). */
 const MODELLED: Record<string, 'defUp' | 'dmgCut'> = { upDefence: 'defUp', subSelfdamage: 'dmgCut' };
-interface Defence { defUp: number; dmgCut: number; noDebuff: boolean; }
+interface Defence { defUp: number; dmgCut: number; noDebuff: boolean; resist: number; immune: number[]; }
+const noDefence = (): Defence => ({ defUp: 0, dmgCut: 0, noDebuff: false, resist: 0, immune: [] });
 /**
- * Buffs that can make our debuffs fail on it (immunity, resistance): the
- * enemy gets Enemy.noDebuff, whatever their value or condition.
+ * Buffs that can make our debuffs fail on it: the enemy gets Enemy.noDebuff,
+ * except for immunity to a few statuses only (Enemy.immune: "Pigify Immune"
+ * does not stop a DEF down). A plain debuff resistance also gives its value
+ * (Enemy.resist), for the lines that count debuffs almost sure to land.
  */
 const DEBUFF_GUARD = new Set(['avoidState', 'upTolerance', 'upToleranceSubstate']);
+function guard(d: Defence, f: RawFunc): void {
+  const b = f.buffs![0]!, against = (b.ckOpIndv ?? []).map((x) => x.id), vs = (f.svals ?? []).map((v) => v.Value ?? 0);
+  if (b.type === 'avoidState' && against.length && against.every((t) => t !== ANY_DEBUFF && STATUS_TRAITS.has(t))) { d.immune.push(...against); return; }
+  d.noDebuff = true;
+  // Anything else than a known resistance to every debuff: never lands.
+  d.resist += b.type === 'upTolerance' && vs.length && vs.every((v) => v > 0) && against.every((t) => t === ANY_DEBUFF) ? Math.max(...vs) : 1000;
+}
 // Non-buff functions on its own side that cannot change our damage or its HP pool.
 const ENEMY_SELF_FUNCS_OK = new Set(['none', 'gainStar', 'gainNp', 'hastenNpturn', 'gainHp', 'gainHpPer']);
 const OWN_SIDE = new Set(['self', 'ptAll', 'ptOne', 'ptOther', 'ptFull', 'ptOtherFull', 'ptAnother', 'ptRandom', 'ptOneOther']);
@@ -130,7 +141,7 @@ function checkPassive(where: string, funcs: readonly RawFunc[], out: string[], s
     if (f.funcType === 'addState' || f.funcType === 'addStateShort') {
       const t = f.buffs?.[0]?.type ?? 'none';
       const k = MODELLED[t];
-      if (DEBUFF_GUARD.has(t)) (f.funcTargetType === 'self' ? self : side).noDebuff = true;
+      if (DEBUFF_GUARD.has(t)) guard(f.funcTargetType === 'self' ? self : side, f);
       if (k) {
         const vs = (f.svals ?? []).map((x) => x.Value ?? 0);
         if (vs.some((v) => v < 0)) out.push(`${where}: buff ${t} with a negative value`);
@@ -255,7 +266,7 @@ export function questFromAtlas(atlas: RawQuest): Quest {
   const stages = [...raw.stages].sort((a, b) => a.wave - b.wave);
   const layouts: (WaveLayout | undefined)[] = [];
   // What the enemies give their whole side covers every round of their wave.
-  let side: Defence = { defUp: 0, dmgCut: 0, noDebuff: false };
+  let side = noDefence();
   const read = stages.map((st, si) => {
     const w = `wave ${st.wave}`;
     if (st.call?.length) reasons.push(`${w}: call deck`);
@@ -267,9 +278,9 @@ export function questFromAtlas(atlas: RawQuest): Quest {
       reasons.push(`${w}: reinforcements enter next turn (${enemies.length} enemies, ${st.enemyFieldPosCount ?? 3} on field)`);
     }
     layouts.push(lay);
-    if (!st.round) side = { defUp: 0, dmgCut: 0, noDebuff: false };
+    if (!st.round) side = noDefence();
     const own = enemies.map((e) => {
-      const self: Defence = { defUp: 0, dmgCut: 0, noDebuff: false };
+      const self = noDefence();
       const where = `${w} ${e.name}`;
       for (const p of [...(e.classPassive?.classPassive ?? []), ...(e.classPassive?.addPassive ?? [])]) {
         checkPassive(`${where} passive ${p.name ?? ''}`.trim(), p.functions, reasons, self, side);
@@ -286,6 +297,8 @@ export function questFromAtlas(atlas: RawQuest): Quest {
         ...(typeof e.svt.rarity === 'number' && { rarity: e.svt.rarity }),
         ...(defUp > 0 && { defUp }), ...(dmgCut > 0 && { dmgCut }),
         ...((own[i].noDebuff || side.noDebuff) && { noDebuff: true as const }),
+        ...(own[i].resist + side.resist > 0 && own[i].resist + side.resist < 1000 && { resist: own[i].resist + side.resist }),
+        ...((own[i].immune.length || side.immune.length) && { immune: [...new Set([...own[i].immune, ...side.immune])] }),
       };
     }));
   if (reasons.length) throw new UnsupportedQuestError([...new Set(reasons)]);

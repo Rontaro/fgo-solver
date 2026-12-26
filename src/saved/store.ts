@@ -38,6 +38,8 @@ export interface SavedResult {
   kind: 'solution' | 'closest';
   turns: Step[][];
   margins?: number[]; missingPct?: number;
+  /** How often it works, when a debuff may be resisted (Solution.chance). */
+  chance?: number;
   /** A 4T: the wave that takes two turns. */
   hold?: HoldView;
   actions: number; usesSwap: boolean;

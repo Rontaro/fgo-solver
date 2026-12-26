@@ -2,9 +2,10 @@ import type { CompactMC, Constants } from '../data/types';
 import type { Quest, TeamMember } from '../engine/state';
 import { questFromAtlas, UnsupportedQuestError, type RawQuest } from '../engine/quest';
 import { findClosest, further, solve, type Partial, type Solution, type SolveResult, type SolveStats } from './solve';
-import { findCePairs, findCes, type CeHint, type CePool } from './ces';
+import { findCePairs, findCes, findUsual, type CeHint, type CePool } from './ces';
 import { waveHolds } from '../engine/enemy-turn';
 import { solveHold, type HoldResult, type HoldSolution } from './hold';
+import { likelyQuest, solveLikely } from './likely';
 import { findUpgrades } from './upgrades';
 import { checkInvests, investNode, type Invest, type InvestNode, type InvestResult } from './invest';
 import { autocomplete, type AutocompleteDeps, type AutocompleteResult, type CeFill, type Slot } from './autocomplete';
@@ -64,7 +65,7 @@ export type OutMsg =
 
 export const PROGRESS_EVERY_MS = 250;
 const UPGRADE_MAX_MS = 30_000;
-const CE_MAX_MS = 20_000, PAIR_MAX_MS = 15_000;
+const USUAL_MAX_MS = 30_000, CE_MAX_MS = 20_000, PAIR_MAX_MS = 15_000;
 /** Teams kept by autocomplete for the CE hints, and the hints that are enough. */
 const NEAR_TEAMS = 3, NEAR_HINTS = 6;
 const jobs = new Map<number, { cancelled: boolean }>();
@@ -115,26 +116,30 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
       return;
     }
     if (p.kind === 'team') {
-      const result = (deps.solve ?? solve)(p.team, p.mc, p.mcLv, quest, p.constants, {
+      const result = solveLikely(p.team, p.mc, p.mcLv, quest, p.constants, {
         maxMs: p.maxMs, maxSolutions: p.maxSolutions, cancel,
         onSolution: (solution) => post({ type: 'solution', id, solution }),
-      });
+      }, deps.solve);
+      // The hints may count the debuffs that almost always land, as the search does.
+      const soft = likelyQuest(quest) ?? quest;
       // No 3T: a second search for the closest line, with the same time limit.
       if (!result.solutions.length && !cancel.cancelled && !deps.solve) {
         post({ type: 'hints', id });
         const own = new Set(p.ownKeys ?? []);
-        // The cheapest fix first: another CE.
-        const ces = p.cePool ? findCes(p.team, own, p.cePool, result.best, p.mc, p.mcLv, quest, p.constants,
-          { maxMs: CE_MAX_MS, eventId: p.eventId, cancel, onHint: (hint) => post({ type: 'ce', id, hint }) }) : [];
+        // The cheapest fix first: the CEs everybody farms with, then any other.
+        const ces = p.cePool ? findUsual(p.team, own, p.cePool, p.mc, p.mcLv, soft, p.constants,
+          { maxMs: USUAL_MAX_MS, eventId: p.eventId, cancel, onHint: (hint) => post({ type: 'ce', id, hint }) }) : [];
+        if (p.cePool && !ces.length && !cancel.cancelled) ces.push(...findCes(p.team, own, p.cePool, result.best, p.mc, p.mcLv, soft, p.constants,
+          { maxMs: CE_MAX_MS, eventId: p.eventId, cancel, onHint: (hint) => post({ type: 'ce', id, hint }) }));
         // No single one is enough: two together.
         if (p.cePool && !ces.length && !cancel.cancelled) {
-          ces.push(...findCePairs(p.team, own, p.cePool, p.mc, p.mcLv, quest, p.constants,
+          ces.push(...findCePairs(p.team, own, p.cePool, p.mc, p.mcLv, soft, p.constants,
             { maxMs: PAIR_MAX_MS, eventId: p.eventId, cancel, onHint: (hint) => post({ type: 'ce', id, hint }) }));
         }
         result.closest = findClosest(p.team, p.mc, p.mcLv, quest, p.constants, { maxMs: p.maxMs, cancel, maxLines: 5 });
         // Then which single upgrade would give a 3T (bounded by the same time, at most 30 s).
         if (!cancel.cancelled) {
-          result.upgrades = findUpgrades(p.team, own, p.mc, p.mcLv, quest, p.constants,
+          result.upgrades = findUpgrades(p.team, own, p.mc, p.mcLv, soft, p.constants,
             { maxMs: Math.min(p.maxMs, UPGRADE_MAX_MS), cancel });
           // Upgrades never swap a CE: nothing is hopeless when a swap works.
           if (ces.length) result.upgrades.hopeless = false;
@@ -165,7 +170,7 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
     }, {
       ...deps,
       solve: (...args) => {
-        const r = (deps.solve ?? solve)(...args);
+        const [team, mc, mcLv, q, constants, opts] = args, r = solveLikely(team, mc, mcLv, q, constants, opts, deps.solve);
         triedTeams++;
         if (!r.solutions.length) came(args[0], r.best);
         const t = now();
@@ -181,19 +186,27 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
         const { team } = result.results[0]!;
         came(team, (deps.solve ?? solve)(team, p.mc, p.mcLv, quest, p.constants, { maxMs: p.maxPerTeam, cancel }).best);
       }
-      const ownKeys = new Set(p.ownKeys ?? []), until = now() + CE_MAX_MS;
+      const soft = likelyQuest(quest) ?? quest, ownKeys = new Set(p.ownKeys ?? []);
       let hints = 0;
-      for (const [i, { team, best }] of near.entries()) {
+      const ownIn = (team: readonly TeamMember[]) => new Set(team.flatMap((m) => (ownKeys.has(baseKey(m.key)) ? [m.key] : [])));
+      for (const { team } of near) {
+        await (deps.yieldNow ?? (() => new Promise<void>((r) => setTimeout(r, 0))))();
+        if (cancel.cancelled) break;
+        findUsual(team, ownIn(team), freePool(p.cePool, team), p.mc, p.mcLv, soft, p.constants, { max: 1, maxMs: USUAL_MAX_MS / near.length, eventId: p.eventId, cancel,
+          onHint: (hint) => { hints++; post({ type: 'ce', id, hint, team: team.map((m) => m.key) }); } });
+      }
+      const until = now() + CE_MAX_MS;
+      if (!hints) for (const [i, { team, best }] of near.entries()) {
         await (deps.yieldNow ?? (() => new Promise<void>((r) => setTimeout(r, 0))))();
         const maxMs = (until - now()) / (near.length - i);
         if (cancel.cancelled || maxMs <= 0 || hints >= NEAR_HINTS) break;
-        const own = new Set(team.flatMap((m) => (ownKeys.has(baseKey(m.key)) ? [m.key] : []))), keys = team.map((m) => m.key);
+        const own = ownIn(team), keys = team.map((m) => m.key);
         const opts = { eventId: p.eventId, cancel, onHint: (hint: CeHint) => { hints++; post({ type: 'ce', id, hint, team: keys }); } };
-        findCes(team, own, freePool(p.cePool, team), best, p.mc, p.mcLv, quest, p.constants, { ...opts, maxMs });
+        findCes(team, own, freePool(p.cePool, team), best, p.mc, p.mcLv, soft, p.constants, { ...opts, maxMs });
       }
       if (!hints && !cancel.cancelled && near[0]) {
         const { team } = near[0], keys = team.map((m) => m.key);
-        findCePairs(team, new Set(team.flatMap((m) => (ownKeys.has(baseKey(m.key)) ? [m.key] : []))), freePool(p.cePool, team), p.mc, p.mcLv, quest, p.constants,
+        findCePairs(team, ownIn(team), freePool(p.cePool, team), p.mc, p.mcLv, soft, p.constants,
           { maxMs: PAIR_MAX_MS, eventId: p.eventId, cancel, onHint: (hint) => post({ type: 'ce', id, hint, team: keys }) });
       }
     }

@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import type { CompactCE, CompactServant, Effect } from '../data/types';
+import { fireNp } from '../engine/np';
+import { initBattle, type Enemy, type Quest } from '../engine/state';
+import { altria, constants, mcCombat, member } from '../engine/test-helpers';
+import { chanceOf, likelyQuest, solveLikely } from './likely';
+import { simulate } from './solve';
+
+// An NP that puts Buster resist down before it hits, and +50% damage against debuffed enemies.
+const down: Effect = { kind: 'cardResDown', target: 'enemyAll', cards: ['buster'], pre: true, lv: Array(10).fill({ value: 200, turns: 3, count: -1 }) };
+const vs: Effect = { kind: 'powerUp', target: 'self', lv: [{ value: 500, turns: -1, count: -1 }], opTraits: [3005] };
+const full: Effect = { kind: 'gainNp', target: 'self', lv: [{ value: 10000, turns: -1, count: -1 }] };
+const ce: CompactCE = { id: 1, collectionNo: 1, name: 'x', face: '', atkGrowth: [0], effects: [vs, full], effectsMlb: [vs, full], unsupported: [] };
+const dps = { ...altria, passives: [], skills: altria.skills.map((k) => ({ ...k, effects: [] })), np: { ...altria.np!, extra: [down] } } as CompactServant;
+const team = [member(dps, 'a', { ce })];
+const foe = (hp: number, o: Partial<Enemy> = {}): Enemy => ({ hp, className: 'saber', attribute: 'earth', traits: [], tdRate: 1000, ...o } as Enemy);
+const dealt = (o: Partial<Enemy>) => 10_000_000 - fireNp(initBattle(team, mcCombat, 10, { waves: [[foe(10_000_000, o)]] }, constants), 'a').state.enemies[0].hp;
+const plain = dealt({ noDebuff: true }), debuffed = dealt({});
+const boss = (resist: number, ...rest: Enemy[]): Quest => ({ waves: [[foe(Math.floor((plain + debuffed) / 2), { noDebuff: true, resist }), ...rest]] });
+const run = (q: Quest) => solveLikely(team, mcCombat, 10, q, constants, { maxMs: 5000 });
+
+describe('3Ts that need a debuff almost sure to land', () => {
+  it('found with its chance, which the certain search does not see', () => {
+    const q = boss(150), r = run(q);
+    expect(simulate(team, mcCombat, 10, q, constants, r.solutions[0]!.turns).ok).toBe(false);
+    expect(r.solutions[0]!.chance).toBeCloseTo(0.85, 6);
+  });
+  it('two enemies that both must be debuffed: the chances multiply', () => {
+    const b = boss(150).waves[0][0];
+    expect(run({ waves: [[b, { ...b, resist: 100 }]] }).solutions[0]!.chance).toBeCloseTo(0.85 * 0.9, 6);
+  });
+  it('not counted on an enemy that resists more, or is immune', () => {
+    expect(likelyQuest(boss(300))).toBeNull();
+    expect(run(boss(300)).solutions).toEqual([]);
+    expect(likelyQuest({ waves: [[foe(1, { noDebuff: true })]] })).toBeNull();
+  });
+  it('a 3T that works anyway stays certain', () => {
+    const q: Quest = { waves: [[foe(1, { noDebuff: true, resist: 150 })]] }, r = run(q);
+    expect(r.solutions[0]!.chance).toBeUndefined();
+    expect(chanceOf(team, mcCombat, 10, q, constants, r.solutions[0]!.turns)).toBe(1);
+  });
+});

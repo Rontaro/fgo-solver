@@ -60,8 +60,8 @@ describe('noSolutionKind', () => {
     expect(noSolutionKind(false, true)).toBe('stopped');
   });
   it('has the wording in both languages', () => {
-    expect(en.solver.noSolutionTimeLimit).toBe('No solution found within the time limit (search not exhaustive).');
-    expect(itDict.solver.noSolutionTimeLimit).toMatch(/non esaustiva/);
+    expect(en.solver.noSolutionTimeLimit(20)).toMatch(/after 20 s.*not mean it is impossible/);
+    expect(itDict.solver.noSolutionTimeLimit(20)).toMatch(/dopo 20 s.*non vuol dire che sia impossibile/);
   });
   it('defaults the time budget to 60 s for autocomplete, 20 s otherwise', () => {
     expect(defaultMaxS(true)).toBe(60);

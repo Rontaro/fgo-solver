@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CompactCE } from '../data/types';
 import type { Enemy, Quest, TeamMember } from '../engine/state';
 import { altria, castoria, constants, kaleidoscope, mcCombat, member } from '../engine/test-helpers';
-import { canHelp, findCePairs, findCes, type CeHint, type CePool } from './ces';
+import { canHelp, findCePairs, findCes, findUsual, type CeHint, type CePool } from './ces';
 import type { solve as Solve, SolveResult } from './solve';
 
 const foe = (hp: number): Enemy => ({ hp, className: 'saber', attribute: 'earth', traits: [], tdRate: 1000 } as Enemy);
@@ -134,5 +134,37 @@ describe('CE pairs', () => {
   });
   it('a cancelled search stops', () => {
     expect(pairs(two, [], { own: [], any: [fill(ce(1, 5000), true), fill(ce(2, 6000), true)] }, fake(() => true), { cancel: { cancelled: true } })).toEqual([]);
+  });
+});
+
+describe('the setups everybody farms with', () => {
+  const np = (o: object) => ({ ...altria, np: { ...altria.np!, aoe: true, extra: [], ...o } }) as typeof altria;
+  const death = { extra: [{ kind: 'selfDeath', target: 'self', lv: [{ value: 1, turns: -1, count: -1 }] }] };
+  const team = [member(castoria, 's0'), member(np(death), 'r2'), member(np({}), 'r1'), member(np({}), 'r3')];
+  const grail = ce(48, 0), scope = ce(34, 8000);
+  const wears = (t: readonly TeamMember[]) => t.map((m) => (m.ce ? `${m.key}:${m.ce.collectionNo}${m.ceMlb ? 'm' : ''}` : '')).filter(Boolean).join(' ');
+  const go = (own: CePool['own'], ok: (w: string) => boolean, exhausted = true) => {
+    const tried: string[] = [];
+    const r = findUsual(team, new Set(['r1', 'r2', 'r3']), { own, any: [fill(scope, true), fill(grail, true)] }, mcCombat, 10, quest, constants,
+      { maxMs: 10_000, solveFn: fake((t) => { tried.push(wears(t)); return ok(wears(t)); }, exhausted) });
+    return { r, tried };
+  };
+  it('one CE on the attacker first, then with a Kaleidoscope on the one who leaves the field', () => {
+    const { r, tried } = go([], (w) => w.includes('48') && w.includes('r2:34'));
+    expect(tried.slice(0, 3)).toEqual(['r1:34m', 'r1:48m', 'r2:34m r1:48m']);
+    expect(r[0]).toMatchObject({ key: 'r1', ceNo: 48, from: 'any', and: { key: 'r2', ceNo: 34, mlb: false } });
+  });
+  it("the user's own copies first, and an MLB one when they are not enough", () => {
+    expect(go([fill(scope)], (w) => w === 'r1:34').r).toEqual([{ key: 'r1', ceNo: 34, lv: 20, mlb: false, from: 'own' }]);
+    expect(go([fill(scope)], (w) => w === 'r1:34m').r).toEqual([{ key: 'r1', ceNo: 34, lv: 100, mlb: true, from: 'any' }]);
+  });
+  it('a setup the quick look did not settle gets a deeper one; a failed one does not', () => {
+    const slow = go([], () => false, false).tried, sure = go([], () => false).tried;
+    expect(slow.length).toBe(sure.length * 2);
+    expect(slow[sure.length]).toBe('r2:34m r1:48m');
+  });
+  it('nothing on an attacker who already has a CE', () => {
+    const t = team.map((m) => (m.key === 'r1' ? { ...m, ce: grail } : m.key === 'r3' ? { ...m, svt: castoria } : m));
+    expect(findUsual(t, new Set(['r1']), { own: [], any: [fill(scope, true)] }, mcCombat, 10, quest, constants, { maxMs: 1000, solveFn: fake(() => true) })).toEqual([]);
   });
 });

@@ -10,6 +10,7 @@ import { questFromAtlas } from '../engine/quest';
 import type { TeamMember } from '../engine/state';
 import { waveHolds } from '../engine/enemy-turn';
 import { simulateHold } from '../solver/hold';
+import { chanceOf, MIN_CHANCE } from '../solver/likely';
 import { shortfall, simulate } from '../solver/solve';
 import { ownedToMember } from '../solverui/members';
 import { fetchQuest } from '../solverui/QuestPicker';
@@ -65,7 +66,10 @@ export async function verifyResult(r: SavedResult, data: RegionData, region: Reg
   }
   if (r.kind === 'solution') {
     const sim = r.hold ? simulateHold(ordered, mc, 10, quest, data.constants, r.turns, r.hold.wave, holds) : simulate(ordered, mc, 10, quest, data.constants, r.turns);
-    return sim.ok ? { ok: true, margins: sim.margins } : { ok: false, reason: sim.reason };
+    if (sim.ok) return { ok: true, margins: sim.margins };
+    // Saved as a line that needs a debuff almost sure to land.
+    if (r.chance && chanceOf(ordered, mc, 10, quest, data.constants, r.turns) >= MIN_CHANCE) return { ok: true };
+    return { ok: false, reason: sim.reason };
   }
   const m = shortfall(ordered, mc, 10, quest, data.constants, r.turns);
   return m === null ? { ok: false, reason: 'the line no longer reaches the last wave' } : { ok: true, missingPct: m };

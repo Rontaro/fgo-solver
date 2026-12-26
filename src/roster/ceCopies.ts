@@ -1,0 +1,28 @@
+import type { CompactCE, QuestWar } from '../data/types';
+import type { OwnedCE } from './types';
+
+/** How many copies of a CE the user has, MLB and not. */
+export const copiesOf = (owned: readonly OwnedCE[], no: number) => {
+  const mine = owned.filter((o) => o.collectionNo === no), mlb = mine.filter((o) => o.mlb).length;
+  return { mlb, plain: mine.length - mlb };
+};
+
+/** The list with n copies of the CE, MLB (at its top level) or not (level 20). Copies already there keep their level; the lowest go first. */
+export function setCopies(owned: readonly OwnedCE[], ce: Pick<CompactCE, 'collectionNo' | 'atkGrowth'>, mlb: boolean, n: number): OwnedCE[] {
+  const same = (o: OwnedCE) => o.collectionNo === ce.collectionNo && o.mlb === mlb;
+  const mine = owned.filter(same).sort((a, b) => b.lv - a.lv).slice(0, Math.max(0, n));
+  const lv = mlb ? ce.atkGrowth.length : Math.min(20, ce.atkGrowth.length);
+  while (mine.length < n) mine.push({ collectionNo: ce.collectionNo, lv, mlb });
+  return [...owned.filter((o) => !same(o)), ...mine];
+}
+
+const DAY = 86_400;
+/** The events open now that end within three months (the others are permanent), with the CEs that have a bonus or an effect there, newest first. */
+export function eventCesNow(ces: readonly CompactCE[], wars: readonly QuestWar[], now: number): { eventId: number; name: string; ces: CompactCE[] }[] {
+  return wars.flatMap((w) => {
+    if (!w.eventId || !w.quests.some((q) => q.openedAt <= now && now < q.closedAt && q.closedAt < now + 90 * DAY)) return [];
+    const has = (c: CompactCE) => [...c.effects, ...c.effectsMlb, ...(c.bonus ?? []), ...(c.bonusMlb ?? [])].some((e) => e.eventId === w.eventId);
+    const list = ces.filter(has).sort((a, b) => b.collectionNo - a.collectionNo);
+    return list.length ? [{ eventId: w.eventId, name: w.warName, ces: list }] : [];
+  });
+}

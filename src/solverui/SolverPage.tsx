@@ -39,6 +39,8 @@ const SOLVE_CACHE_CAP = 20_000;
 const MAX_SHOWN = 50, MAX_HOLDS = 10;
 /** The 4-turn search has more to try than a 3T one: at least this long. */
 const HOLD_MIN_S = 60;
+/** The most "Search longer" goes up to. */
+const LONGEST_S = 300;
 
 interface Found { solution: Solution & { hold?: HoldSolution['hold'] }; team?: string[] }
 interface Run { kind: 'team' | 'autocomplete'; front: string[]; back: string[]; mc: CompactMC; quest: string; q: SavedQuest; slotNames: (string | undefined)[][] }
@@ -157,7 +159,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const name = (k: string | undefined) => (k ? memberAt(k)?.svt.name ?? k : '?');
   const unit = (k: string | undefined) => (k ? memberAt(k) : undefined);
 
-  const start = () => {
+  const start = (seconds = maxS) => {
     if (problem || !quest || !mc) return;
     worker.current?.terminate();
     const w = new SolverWorker();
@@ -166,7 +168,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     const map = new Map<string, TeamMember>();
     const add = (m: TeamMember) => { map.set(m.key, m); return m; };
     const team = locked.flatMap((m) => (m ? [add(m)] : []));
-    const common = { mc, mcLv: MC_LV, constants: data.constants, rawQuest: quest.raw, maxMs: maxS * 1000 };
+    const common = { mc, mcLv: MC_LV, constants: data.constants, rawQuest: quest.raw, maxMs: seconds * 1000 };
     let msg: InMsg;
     let ceFill: CeFill | undefined;
     const rosterCes = slots.flatMap((s) => ((s.kind === 'roster' || s.kind === 'list') && s.ceNo !== null ? [s.ceNo] : []));
@@ -230,6 +232,9 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     w.onerror = (e) => { setError({ message: e.message || t.workerError }); setRunning(false); };
     w.postMessage(msg);
   };
+
+  /** The search ran out of time: the same one, three times longer. */
+  const longer = () => { const s = Math.min(LONGEST_S, maxS * 3); setMaxS(s); start(s); };
 
   /** One turn more, for the team (or the teams) that found no 3T. */
   const startHold = () => {
@@ -315,7 +320,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
       name: run.quest, quest: run.q, members: ms, front, back, mcId: run.mc.id, dataVersion: dataVersionOf(data),
     };
     const rec = x.kind === 'solution'
-      ? { ...base, kind: 'solution' as const, turns: x.s.turns, margins: x.s.margins, actions: x.s.actions, usesSwap: x.s.usesSwap, ...(viewOf(x.s) && { hold: viewOf(x.s) }) }
+      ? { ...base, kind: 'solution' as const, turns: x.s.turns, margins: x.s.margins, actions: x.s.actions, usesSwap: x.s.usesSwap, ...(x.s.chance !== undefined && x.s.chance < 1 && { chance: x.s.chance }), ...(viewOf(x.s) && { hold: viewOf(x.s) }) }
       : { ...base, kind: 'closest' as const, turns: x.c.turns, missingPct: x.c.missingPct,
         actions: x.c.turns.flat().filter((st) => st.kind !== 'np').length, usesSwap: x.c.turns.flat().some((st) => !!st.swap) };
     void addResult(region, rec).then(() => { setSavedKeys((p) => new Set(p).add(id)); setNote(tt.saved.resultSaved); });
@@ -337,6 +342,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-night-400">
           <span className="flex flex-wrap items-center gap-2">
             <span>{t.actions(f.solution.actions)}{f.solution.usesSwap ? t.orderChange : ''}</span>
+            {f.solution.chance !== undefined && f.solution.chance < 1 && <span className="rounded border border-amber-400/60 px-1.5 py-0.5 text-amber-200">{t.chance(Math.floor(f.solution.chance * 100))}</span>}
             <BonusChips lines={bonus} items={data.items} />
           </span>
           <span className="flex items-center gap-3">
@@ -396,7 +402,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
       <section className={`panel space-y-4 ${sorted.length > 0 ? 'border-gold-500 shadow-[0_0_40px_rgba(217,184,108,0.12)]' : ''}`}>
         <h2 className="flex items-baseline gap-3"><span className="panel-num" aria-hidden="true">III</span><span className="panel-title">{t.heading}</span></h2>
         <div className="flex flex-wrap items-center gap-3">
-          <button onClick={start} disabled={running || !!problem} className="btn-primary min-h-11 px-8 font-display text-base font-bold tracking-widest">{t.start}</button>
+          <button onClick={() => start()} disabled={running || !!problem} className="btn-primary min-h-11 px-8 font-display text-base font-bold tracking-widest">{t.start}</button>
           <button onClick={stop} disabled={!running} className="btn-ghost min-h-11 disabled:opacity-40">{t.stop}</button>
           {problem && <span className="text-sm text-night-400">{problem}</span>}
           {running && <span className="text-sm text-gold-400">{holds ? t.holdRunning : hinting ? t.runningHints : t.running}</span>}
@@ -421,7 +427,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
         )}
         {!running && run && found.length === 0 && !error && (
           <p className="text-sm text-amber-300">
-            {{ none: t.noSolution, timeLimit: t.noSolutionTimeLimit, stopped: t.noSolutionStopped }[noSolutionKind(exhausted, stoppedByUser)]}{' '}
+            {{ none: t.noSolution, timeLimit: t.noSolutionTimeLimit(maxS), stopped: t.noSolutionStopped }[noSolutionKind(exhausted, stoppedByUser)]}{' '}
             {/* The search's own shortfall is an optimistic bound: the closest real line below replaces it. */}
             {best && !closest ? (best.missingDamagePct !== undefined
               ? t.missingDamage(best.wave, (best.missingDamagePct * 100).toFixed(1))
@@ -430,6 +436,9 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
         )}
         {!running && run && found.length === 0 && !error && !(holds?.found.length || holds?.done?.exhausted) && (
           <div className="flex flex-wrap items-center gap-3">
+            {noSolutionKind(exhausted, stoppedByUser) === 'timeLimit' && maxS < LONGEST_S && (
+              <button type="button" onClick={longer} className="btn-ghost min-h-11">{t.longer(Math.min(LONGEST_S, maxS * 3))}</button>
+            )}
             <button type="button" onClick={startHold} className="btn-ghost min-h-11">{t.holdTry}</button>
             <span className="min-w-0 flex-1 basis-56 text-xs text-night-400">{t.holdAbout}</span>
           </div>

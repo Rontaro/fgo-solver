@@ -7,6 +7,7 @@ import { queryWords, servantScore } from '../data/search';
 import type { CompactServant } from '../data/types';
 import { type ChaldeaAccount, type ChaldeaOptions, parseChaldeaBackup, readChaldeaFile } from './chaldea';
 import { ImportDialog } from './ImportDialog';
+import { KeyCes } from './KeyCes';
 import { useT } from '../i18n';
 import { IdbRosterStore, RosterValidationError, exportJson, importJson } from './store';
 import type { OwnedServant, RosterDoc } from './types';
@@ -187,6 +188,8 @@ export function RosterPage() {
           <button onClick={() => setImportError(null)} className="ml-3 text-red-400 hover:text-red-200" aria-label={t.common.close}>×</button>
         </div>
       )}
+
+      {data && <KeyCes ces={data.ces} wars={data.quests} owned={doc.ces} onChange={(ces) => update({ ...doc, ces })} />}
 
       <div className="overflow-x-auto rounded-xl border border-gold-500/25 bg-night-900">
         <table className="w-full text-sm">

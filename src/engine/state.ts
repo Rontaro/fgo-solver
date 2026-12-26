@@ -78,6 +78,12 @@ export interface Enemy {
    * the resist, so we skip the enemy).
    */
   readonly noDebuff?: true;
+  /** With noDebuff: the chance (permille) that it resists each debuff, when that is all it has (see solver/likely.ts). */
+  readonly resist?: number;
+  /** Status traits it is immune to (avoidState on them only): the other debuffs land. */
+  readonly immune?: readonly number[];
+  /** Only while solver/likely.ts weighs a line: debuffs tried on it so far, and which of them fail (bit by bit). */
+  readonly tries?: number; readonly fails?: number;
   /** Our debuffs on it (only within its wave: every wave dies on its turn). */
   readonly debuffs?: readonly EnemyDebuff[];
   /** Traits of our statuses on it (EffectKind enemyStatus, data/status.ts), within its wave. */
@@ -517,17 +523,24 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
       d.enemies = es;
       return;
     }
+    const lands = (ei: number): boolean => {
+      const { tries, fails = 0 } = es[ei];
+      if (tries === undefined) return !es[ei].noDebuff;
+      es[ei] = { ...es[ei], tries: tries + 1 };
+      return tries < 31 && !((fails >> tries) & 1);
+    };
     if (e.kind === 'enemyStatus') {
       const add = e.buffTraits ?? [];
       for (const ei of hit) {
         const old = es[ei].status ?? [];
-        if (!es[ei].noDebuff && add.some((t) => !old.includes(t))) es[ei] = { ...es[ei], status: [...new Set([...old, ...add])].sort((a, b) => a - b) };
+        if (es[ei].immune?.some((t) => add.includes(t)) || !lands(ei)) continue;
+        if (add.some((t) => !old.includes(t))) es[ei] = { ...es[ei], status: [...new Set([...old, ...add])].sort((a, b) => a - b) };
       }
       d.enemies = es;
       return;
     }
     const deb: EnemyDebuff = { kind: e.kind, value: v.value, count: v.count, ...(e.cards && { cards: e.cards }) };
-    for (const ei of hit) if (!es[ei].noDebuff) es[ei] = { ...es[ei], debuffs: [...(es[ei].debuffs ?? []), deb] };
+    for (const ei of hit) if (lands(ei)) es[ei] = { ...es[ei], debuffs: [...(es[ei].debuffs ?? []), deb] };
     d.enemies = es;
     return;
   }

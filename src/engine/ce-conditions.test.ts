@@ -71,6 +71,15 @@ describe('CE conditions in the engine', () => {
     expect(dealt(vs, true)).toBe(dealt(noBonus, true)); // immune to debuffs: no bonus
   });
 
+  it('immune to one status only: that one fails, the others land', () => {
+    const mark = (t: number): Effect => ({ kind: 'enemyStatus', target: 'enemy', lv: Array(10).fill({ value: 1, turns: 3, count: -1 }), buffTraits: [t] });
+    const pig = { ...altria, skills: altria.skills.map((k) => ({ ...k, effects: k.num === 1 ? [mark(3047)] : k.num === 2 ? [mark(3026)] : [] })) };
+    let s = initBattle([member(pig, 'a')], mcCombat, 10, { waves: [[{ ...foe(1), immune: [3047] }]] }, constants);
+    s = useSkill(s, 'a', 1);
+    expect(s.enemies[0].status).toBeUndefined();
+    expect(useSkill(s, 'a', 2).enemies[0].status).toEqual([3026]);
+  });
+
   it('status: the solver curses first when the bonus is needed', () => {
     const stars = ceOf({ kind: 'powerUp', target: 'self', lv: perm(1000), opTraits: [3026] });
     const curse: Effect = { kind: 'enemyStatus', target: 'enemy', lv: Array(10).fill({ value: 1, turns: 3, count: -1 }), buffTraits: [3026] };

@@ -38,5 +38,5 @@ export function parseResults(text: string): SavedResult[] {
     && isObj(x.quest) && isInt(x.quest.id) && isInt(x.quest.phase) && typeof x.quest.label === 'string'
     && Array.isArray(x.members) && x.members.every(okMember) && Array.isArray(x.front) && Array.isArray(x.back)
     && isInt(x.mcId) && (x.kind === 'solution' || x.kind === 'closest') && Array.isArray(x.turns) && x.turns.every(Array.isArray)
-    && (x.hold === undefined || okHold(x.hold)) && isInt(x.actions) && typeof x.usesSwap === 'boolean' && typeof x.dataVersion === 'string');
+    && (x.hold === undefined || okHold(x.hold)) && (x.chance === undefined || (typeof x.chance === 'number' && x.chance > 0 && x.chance <= 1)) && isInt(x.actions) && typeof x.usesSwap === 'boolean' && typeof x.dataVersion === 'string');
 }

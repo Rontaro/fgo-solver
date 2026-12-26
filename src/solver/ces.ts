@@ -172,6 +172,72 @@ export function findCes(team: readonly TeamMember[], own: ReadonlySet<string>, p
   return hints;
 }
 
+/** What farming teams usually wear, by collectionNo: Kaleidoscope to charge, The Black Grail to hit. */
+export const KALEIDOSCOPE = 34, BLACK_GRAIL = 48;
+/** Time for each setup: a quick look at all of them, then a deeper one at those not settled. */
+const USUAL_ROUNDS = [1000, 9000], PLAIN_MS = 1500;
+
+/** The one who hits: damages everyone, stays on the field and helps the others least. */
+function attackerOf(team: readonly TeamMember[]): TeamMember | undefined {
+  const helps = (m: TeamMember) => m.svt.skills.flatMap((k) => k.effects).filter((e) => e.target === 'ptOne' || e.target === 'ptAll').length;
+  return team.filter((m) => m.svt.np?.aoe && !leavesField(m)).sort((a, b) => helps(a) - helps(b))[0];
+}
+const leavesField = (m: TeamMember) => !!m.svt.np?.extra.some((e) => e.kind === 'selfDeath');
+
+/**
+ * The setups any farmer would try first, before the wide search: Kaleidoscope or The Black Grail on the attacker, alone
+ * or with a Kaleidoscope on someone whose NP clears an early wave (Arash first). Only on members without a CE.
+ */
+export function findUsual(team: readonly TeamMember[], own: ReadonlySet<string>, pool: CePool,
+  mc: CompactMC, mcLv: number, quest: Quest, constants: Constants, opts: CeSearchOptions & { max?: number }): CeHint[] {
+  const { over, attempt } = clock(mc, mcLv, quest, constants, opts), hit = attackerOf(team), max = opts.max ?? 2;
+  if (!hit || hit.ce) return [];
+  const openers = team.filter((m) => m !== hit && !m.ce && m.svt.np).sort((a, b) => Number(leavesField(b)) - Number(leavesField(a)))
+    // the same servant twice is the same setup, unless only one of them can wear the user's own copy
+    .filter((m, i, all) => all.findIndex((x) => x.svt.collectionNo === m.svt.collectionNo && own.has(x.key) === own.has(m.key)) === i);
+  type Worn = { m: TeamMember; c: CeFillChoice; from: 'own' | 'any' };
+  const dress = (copies: boolean, ...xs: [TeamMember, number][]): Worn[] | null => {
+    const mine = [...pool.own].sort((a, b) => Number(b.mlb) - Number(a.mlb) || b.lv - a.lv);
+    const out = xs.flatMap(([m, no]): Worn[] => {
+      const i = copies && own.has(m.key) ? mine.findIndex((c) => c.ce.collectionNo === no) : -1;
+      if (i >= 0) return [{ m, c: mine.splice(i, 1)[0]!, from: 'own' }];
+      const c = pool.any.find((x) => x.ce.collectionNo === no);
+      return c ? [{ m, c, from: 'any' }] : [];
+    });
+    return out.length === xs.length ? out : null;
+  };
+  const wants: [TeamMember, number][][] = [[[hit, KALEIDOSCOPE]], [[hit, BLACK_GRAIL]],
+    ...openers.map((o): [TeamMember, number][] => [[hit, BLACK_GRAIL], [o, KALEIDOSCOPE]]), ...openers.map((o): [TeamMember, number][] => [[hit, KALEIDOSCOPE], [o, KALEIDOSCOPE]])];
+  // The user's own copies first; where one is not MLB, also what an MLB would do.
+  const mineFirst = wants.map((w) => dress(true, ...w)), atBest = wants.map((w, i) => (mineFirst[i]?.some((x) => x.from === 'own' && !x.c.mlb) ? dress(false, ...w) : null));
+  let setups = [...mineFirst, ...atBest].filter((x) => x !== null);
+  const hints: CeHint[] = [], put = (xs: readonly Worn[]) => wear(team, ...xs.map((x) => withCe(x.m, x.c)));
+  for (const per of USUAL_ROUNDS) {
+    const later: typeof setups = [];
+    for (const xs of setups) {
+      if (over() || hints.length >= max) return hints;
+      // One is enough alone: no need for a second one next to it.
+      if (hints.some((h) => h.ceNo === xs[0]!.c.ce.collectionNo && (!h.and || h.and.key === xs[1]?.m.key))) continue;
+      const r = attempt(put(xs), per);
+      if (!r.ok) { if (!r.certain) later.push(xs); continue; }
+      // A copy that is not MLB, as most people have it, may do as well.
+      const best = xs.map((x) => ({ ...x }));
+      for (const x of best) {
+        if (x.from === 'own' || over()) continue;
+        const was = x.c;
+        x.c = plain(was);
+        if (!attempt(put(best), Math.min(per, PLAIN_MS)).ok) x.c = was;
+      }
+      const [a, b] = best.map((x) => hintOf(x.m, x.c, x.from));
+      const h: CeHint = b ? { ...a!, and: b } : a!;
+      hints.push(h); opts.onHint?.(h);
+    }
+    // Two CEs settle more than one: they get the deeper look first (stable: the best opener stays ahead).
+    setups = later.sort((a, b) => b.length - a.length);
+  }
+  return hints;
+}
+
 const PAIRS = 3, HEAD = { own: 4, any: 3, rest: 2 };
 
 /**

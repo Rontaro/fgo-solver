@@ -170,6 +170,15 @@ describe('questFromAtlas', () => {
     ] }));
     expect(all.waves[0].map((e) => e.noDebuff)).toEqual([true, true]);
   });
+  it('immunity to one status stops only that status; a plain resistance keeps its chance', () => {
+    const fn = (type: string, Value: number, ...ids: number[]) => ({ funcType: 'addState', funcTargetType: 'self', buffs: [{ type, ckOpIndv: ids.map((id) => ({ id })) }], svals: [{ Value }] });
+    const cp = (...functions: ReturnType<typeof fn>[]) => ({ classPassive: [{ name: 'P', functions }], addPassive: [] });
+    const q = questFromAtlas(quest({ enemies: [
+      mk({ deckId: 1, classPassive: cp(fn('avoidState', 0, 3047)) }), mk({ deckId: 2, classPassive: cp(fn('upTolerance', 150, 3005)) }),
+      mk({ deckId: 3, classPassive: cp(fn('upTolerance', 150, 3005), fn('avoidState', 0, 3005)) }),
+    ] }));
+    expect(q.waves[0].map((e) => [e.noDebuff, e.resist, e.immune])).toEqual([[undefined, undefined, [3047]], [true, 150, undefined], [true, undefined, undefined]]);
+  });
   it('allows harmless enemy self-buffs (attack, crit, debuff resist, regen, own-attack triggers)', () => {
     const ok = ['upAtk', 'upCriticaldamage', 'upTolerance', 'regainHp', 'upHate', 'addDamage', 'addIndividuality',
       'downCommandall', 'commandattackAfterFunction', 'selfturnendFunction', 'delayFunction'];

@@ -96,7 +96,9 @@ export interface Step {
   /** Skill steps: the skill's star-cost option is picked (Skill.starOption). */
   opt?: true;
 }
-export interface Solution { turns: Step[][]; margins: number[]; actions: number; usesSwap: boolean; }
+export interface Solution { turns: Step[][]; margins: number[]; actions: number; usesSwap: boolean;
+  /** How often it works (0-1), when it needs debuffs an enemy may resist (solver/likely.ts); absent = always. */
+  chance?: number; }
 /** wave and turn are 1-based. */
 export interface Partial { wave: number; turn: number; reason: string; missingDamagePct?: number; gaugeShort?: number; }
 export interface SolveOptions {
@@ -200,7 +202,7 @@ export type Simulation = { ok: true; margins: number[] } | { ok: false; reason: 
 
 /** Re-runs a solution through the engine; ok when every turn clears its wave. */
 export function simulate(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
-  turns: readonly (readonly Step[])[]): Simulation {
+  turns: readonly (readonly Step[])[], seen?: (s: BattleState, turn: number) => void): Simulation {
   if (turns.length !== quest.waves.length) return { ok: false, reason: `${turns.length} turns for ${quest.waves.length} waves` };
   try {
     let s = initBattle(team, mc, mcLv, quest, constants);
@@ -211,6 +213,7 @@ export function simulate(team: readonly TeamMember[], mc: CompactMC, mcLv: numbe
         if (why) return { ok: false, reason: why };
         s = applyStep(s, st, mc, mcLv);
       }
+      seen?.(s, t);
       if (!allDead(s)) return { ok: false, reason: `wave ${t + 1} not cleared` };
       margins.push(waveMargin(s, quest.waves[t]));
       if (t < turns.length - 1) s = nextWave(endTurn(s), quest, constants);
