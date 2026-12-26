@@ -154,8 +154,8 @@ export function candidateScore(m: TeamMember, lockedHasDps: boolean): number | n
   return battery + buffs + (!lockedHasDps && isDps(m) ? DPS_BONUS : 0);
 }
 
-/** Suggested teams: a quick look at each, then deeper ones at those it did not settle, the closest to a clear first. Time per team, and the share of the whole time gone when the round ends. */
-const ROUNDS = [[700, 0.25], [3000, 0.55], [10_000, 0.85]] as const;
+/** Suggested teams: a quick look at each, then a deeper one at those it did not settle, every team once before any of its other CE setups. Time per team, and the share of the whole time gone when the round ends. */
+const ROUNDS = [[700, 0.2], [7000, 0.9]] as const;
 /** Lines wanted from one suggested team: more teams are worth more than more lines. */
 const PER_SUGGESTED = 5;
 
@@ -295,7 +295,8 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
   const byCloseness = () => [...queue].sort((a, b) => { const p = reached(a), q = reached(b); return p && (!q || further(p, q)) ? -1 : q && further(q, p) ? 1 : 0; });
   for (const [perTeam, share] of ROUNDS) {
     const quick = perTeam === ROUNDS[0][0], near = quick ? [] : byCloseness();
-    for (const x of new Set(queue.flatMap((y, k) => (quick ? [y] : [y, near[k]!])))) {
+    const order = [...new Set(queue.flatMap((y, k) => (quick ? [y] : [y, near[k]!])))], first = new Set(new Map([...order].reverse().map((x) => [x.id, x])).values());
+    for (const x of quick ? order : [...order.filter((y) => first.has(y)), ...order.filter((y) => !first.has(y))]) {
       if (solved) { await yieldNow(); solved = false; }
       if (stop() || now() - t0 > opts.maxMs * share) break;
       if (!works(x)) attempt(x.team, perTeam, PER_SUGGESTED, !quick);
