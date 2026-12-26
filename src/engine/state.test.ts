@@ -537,7 +537,11 @@ describe('per-part marks, deferred effects, buff effectiveness, cast block', () 
     const s = useSkill(start([member(altria, 'a'), member(merlin, 'm'), member(blocker, 'x')]), 'm', 1);
     expect(unit(s, 'a').buffs.filter((b) => b.kind === 'atkUp')).toEqual([]);
     expect(unit(s, 'a').gauge).toBe(2000);
-    expect(unit(s, 'm').castBlocked).toBe(true);
+    // On the back line it blocks nothing (Oberon's passive is OnField), until it comes in.
+    let w = useSkill(start([member(altria, 'a'), member(merlin, 'm'), member(castoria, 'c'), member(blocker, 'x')]), 'm', 1);
+    expect(mods(unit(w, 'a'), enemy(), 'buster').atkMod).toBe(200);
+    w = useSkill(useMc(start([member(altria, 'a'), member(merlin, 'm'), member(castoria, 'c'), member(blocker, 'x')]), 2, mcCombat, 10, undefined, [2, 0]), 'm', 1);
+    expect(mods(unit(w, 'a'), enemy(), 'buster').atkMod).toBe(0);
     // Without the blocker in the party the buff lands.
     const t = useSkill(start([member(altria, 'a'), member(merlin, 'm')]), 'm', 1);
     expect(mods(unit(t, 'a'), enemy(), 'buster').atkMod).toBe(200);

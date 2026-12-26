@@ -7,7 +7,7 @@ import { ANY_DEBUFF, STATUS_TRAITS } from '../data/status';
 import { CARD_BUFF, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
 import { fireNp } from '../engine/np';
 import { npGainPerHit } from '../engine/npgain';
-import { cutUntil, damageBound, mcUpMost, usesUntil, forDamage, type BoundCtx } from './bound';
+import { cutUntil, damageBound, mcUpMost, statusMost, usesUntil, forDamage, type BoundCtx } from './bound';
 import type { UpgradeHints } from './upgrades';
 
 /*
@@ -495,9 +495,14 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const alliesAsked = new Set(team.flatMap((m) => m.svt.skills.flatMap(skillEffects).flatMap((e) => e.allies?.traits ?? [])));
   /** A card up counts for whoever has it, whatever its NP, when somebody's NP asks for one (Yui Shousetsu). */
   const cardAsked = (e: { kind: Effect['kind']; cards?: readonly Card[] }) => markChecked.size > 0 && e.kind === 'cardUp' && e.cards?.length === 1 && markChecked.has(CARD_BUFF[e.cards[0]!]);
+  const kitsOf = (m: TeamMember) => (m.svt.forms ? [m.svt, inForm(m.svt, 'low'), inForm(m.svt, 'high')] : [m.svt]);
+  const kits = team.flatMap(kitsOf);
   // Enemy statuses some buff of the team checks (Effect.opTraits), wherever it comes from.
-  const statusChecked = new Set(team.flatMap((m) => [...(m.svt.forms ? [m.svt, inForm(m.svt, 'low'), inForm(m.svt, 'high')] : [m.svt]).flatMap((v) => [...v.skills.flatMap(skillEffects), ...(v.np?.extra ?? []), ...(v.supportNp?.extra ?? []), ...v.passives]),
-    ...(m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : [])]).concat(mc.skills.flatMap((k) => k.effects)).flatMap((e) => e.opTraits ?? []).filter((t) => STATUS_TRAITS.has(t)));
+  const statusChecked = new Set(team.flatMap((m) => [...kitsOf(m).flatMap((v) => [...v.skills.flatMap(skillEffects), ...(v.np?.extra ?? []), ...(v.supportNp?.extra ?? []), ...v.passives]),
+    ...(m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : [])]).concat(mc.skills.flatMap((k) => k.effects)).flatMap((e) => e.opTraits ?? [])
+    // ... or some NP hits harder for (Locusta: each poison).
+    .concat(kits.flatMap((v) => npsOf(v)).flatMap((np) => [...(np.state ? [np.state.trait] : []), ...(np.sum?.onEnemy ? np.sum.traits : [])]))
+    .filter((t) => STATUS_TRAITS.has(t)));
   const givesTrait = (s: BattleState, m: Move) => markChecked.size > 0
     && effectsOf(s, m).some((e) => e.target !== 'enemy' && e.target !== 'enemyAll' && !!e.buffTraits?.some((t) => markChecked.has(t)));
   const orderFor = (s: BattleState): Move[] => {
@@ -575,8 +580,15 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const helpers = new Set(team.filter((m) => m.svt.supportNp || m.svt.np?.noDamage || m.svt.forms).map((m) => m.key));
   const fires = (key: string, wave: number) => !fire || helpers.has(key) || !!fire[key]?.includes(wave);
   const firesFrom = (key: string, wave: number) => !fire || helpers.has(key) || !!fire[key]?.some((w) => w >= wave);
+  const most = new Map<string, number>();
+  const mostOf = (key: string) => {
+    let n = most.get(key);
+    if (n === undefined) most.set(key, n = statusMost(kits, mc, key.split(',').map(Number)));
+    return n;
+  };
   const boundCtx: BoundCtx = {
     ...(fire && { fires }), quest, constants, mc, mcLv, swapMcs, hasShorten,
+    statusMost: (traits) => mostOf(traits.join()),
     // Every MC skill is a buff source, the order-change ones included: their
     // orderChange effect is not a damage kind and is ignored, and any buff
     // they also carry counts.

@@ -529,7 +529,7 @@ interface ConvOpts {
   ownFields?: Set<number>;
   /** The NP types a skill of the servant picks among (npTypesOf). */
   npTypes?: { of: number; list: NonNullable<CompactServant['npTypes']> };
-  /** State traits the servant gives itself and asks for in another skill (ownStatesOf): Draco's Holy Grail. */
+  /** State traits the servant gives itself or its allies and asks for in another skill (ownStatesOf): Draco's Holy Grail. */
   ownStates?: Set<number>;
 }
 
@@ -634,15 +634,20 @@ function markNorm(f: any): any {
 
 // self: a condition on the caster itself, on a mark's trait (Charlemagne S1: when he is the one made invincible).
 const ALLY_TARGETS = new Set(['self', 'ptOne', 'ptAll', 'ptOther', 'ptFull', 'ptOtherFull']);
-/** A certain addIndividuality of one trait on the caster itself (Draco S2). */
-const givesState = (f: any): boolean => (f.funcType === 'addState' || f.funcType === 'addStateShort') && f.funcTargetType === 'self' && f.funcTargetTeam !== 'enemy'
+/** A certain addIndividuality of one trait on the caster itself (Draco S2) or its allies (Elisa S1). */
+const givesState = (f: any): boolean => (f.funcType === 'addState' || f.funcType === 'addStateShort') && ['self', 'ptOne', 'ptAll', 'ptOther'].includes(f.funcTargetType) && f.funcTargetTeam !== 'enemy'
   && f.buffs?.[0]?.type === 'addIndividuality' && f.svals?.length > 0 && f.svals.every((v: any) => v.Value > 0 && v.Value === f.svals[0].Value && (v.Rate ?? 1000) >= 1000 && !isChancy(v));
 
-/** The state traits its skills / NPs give the servant and others of them ask it for (functvals on self): Draco S2 "Holy Grail", S3. */
+/**
+ * The state traits its skills / NPs give the servant and others of them ask it for (functvals on self): Draco S2 "Holy Grail", S3.
+ * The same towards the allies: Elisa S1 "Liangshan", S2 charges who has it.
+ */
 function ownStatesOf(parts: any[], selfTraits: Set<number>): Set<number> {
   const fs: any[] = parts.flatMap((p) => p.functions ?? []);
   const given = new Set<number>(fs.filter(givesState).map((f) => f.svals[0].Value));
-  return new Set(fs.filter((f) => f.funcTargetType === 'self').flatMap((f) => (f.functvals ?? []).map((t: any) => t.id as number)).filter((t) => given.has(t) && !selfTraits.has(t)));
+  const toAllies = new Set<number>(fs.filter((f) => givesState(f) && f.funcTargetType !== 'self').map((f) => f.svals[0].Value));
+  return new Set(fs.filter((f) => f.funcTargetTeam !== 'enemy' && ALLY_TARGETS.has(f.funcTargetType) && (f.funcTargetType === 'self' || (f.functvals ?? []).some((t: any) => toAllies.has(t.id))))
+    .flatMap((f) => (f.functvals ?? []).map((t: any) => t.id as number)).filter((t) => given.has(t) && (toAllies.has(t) || !selfTraits.has(t))));
 }
 
 /**
@@ -1030,7 +1035,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     // A state of its own another skill asks for: a mark that lasts as long (never spent).
     if (opts.ownStates && givesState(f) && opts.ownStates.has(f.svals[0].Value) && plain(f, opts.selfTraits)) {
       prevOk = true;
-      const e: Effect = { kind: 'mark', target: 'self', lv: f.svals.map((v: any) => ({ value: 1, turns: v.Turn ?? -1, count: -1 })), buffTraits: [f.svals[0].Value] };
+      const e: Effect = { kind: 'mark', target: TARGET[f.funcTargetType], lv: f.svals.map((v: any) => ({ value: 1, turns: v.Turn ?? -1, count: -1 })), buffTraits: [f.svals[0].Value] };
       if (opts.npDamage && !afterDamage) e.pre = true;
       out.push(e);
       continue;
@@ -1386,7 +1391,7 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
   // the enemy's DEF up (Enemy.defUp) only under-estimates it.
   // Variants computed at their base rate (Chaldea damage.dart: specific attack
   // rate 1000 unless a condition holds): damageNpStateIndividualFix (vs an
-  // enemy in some state: burn, charm... we do not track), damageNpRare (vs
+  // enemy in some state: exact through NoblePhantasm.state when we track it), damageNpRare (vs
   // enemies of some rarity: exact through NoblePhantasm.rare when the quest
   // gives the enemy's rarity), damageNpHpratioLow (more damage the lower the
   // servant's HP: ours never drops, HP loss is not modelled). Under-estimates.
@@ -1416,6 +1421,11 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
       // Chaldea damage.dart: Target 1 counts the attacker, else the target enemy.
       rare = { onEnemy: v0.Target !== 1, rarities: v0.TargetRarityList, mult: ocs.map((oc) => oc.map((v) => v.Correction)) };
     }
+  }
+  let state: NoblePhantasm['state'];
+  if (dmg.funcType === 'damageNpStateIndividualFix' && STATUS_TRAITS.has(dmg.svals[0].Target)
+    && ocs.flat().every((v) => v.Target === dmg.svals[0].Target && (v.Correction ?? 0) >= 1000)) {
+    state = { trait: dmg.svals[0].Target, mult: ocs.map((oc) => oc.map((v) => v.Correction)) };
   }
   let sum: NoblePhantasm['sum'];
   if (isSum) {
@@ -1449,6 +1459,7 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
     seTraits: se ? [dmg.svals[0].Target] : undefined,
     ...(sum && { sum }),
     ...(rare && { rare }),
+    ...(state && { state }),
     hits: np.npDistribution,
     npRate: np.npGain.np,
     extra,
@@ -1594,7 +1605,8 @@ function eventPassivesOf(svt: any, unsupported: string[], base: ConvOpts): Event
  * caster's grantState is added to the function Rate, so a buff that ally casts
  * at Rate 1000 drops below 100% and fails at the default threshold. Modelled
  * as CompactServant.castBlockTraits: the engine drops every buff such an ally
- * casts (also the Rate 5000 ones that would still pass: conservative). Returns
+ * casts while the holder is on the field (OnField; also the Rate 5000 ones that
+ * would still pass: conservative). Returns
  * the traits, or null when the function is not of that form.
  */
 function castBlockOf(f: any): number[] | null {

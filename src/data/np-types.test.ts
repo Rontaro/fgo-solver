@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import castoriaRaw from '../../test/fixtures/castoria.json';
 import { endTurn, initBattle, useSkill as castSkill, type Quest } from '../engine/state';
 import { altria, constants, mcCombat, member } from '../engine/test-helpers';
+import { fireNp } from '../engine/np';
 import { toFgaCommand } from '../fga/command';
+import { statusMost } from '../solver/bound';
 import { simulate, solve } from '../solver/solve';
 import { compactServant } from './compact';
 import type { CompactServant } from './types';
@@ -112,4 +114,39 @@ it('a debuff whose Rate beats the resistance lands for sure (Yamato Takeru NP, 5
   expect([debuffsAfter(3, {}), debuffsAfter(3, guard(200)), debuffsAfter(2, guard(200)), debuffsAfter(2, guard(600)), debuffsAfter(1, guard(600)), debuffsAfter(1, guard())]).toEqual([1, 0, 1, 0, 1, 0]);
   // Weighing the odds: the sure one takes no try, the others do.
   expect([debuffsAfter(1, { resist: 200, tries: 0, fails: 1 }), debuffsAfter(3, { resist: 200, tries: 0, fails: 1 }), debuffsAfter(3, { resist: 200, tries: 0, fails: 0 })]).toEqual([1, 0, 1]);
+});
+
+it('NPs that hit harder against a status: each poison counts (Locusta), a charm once (Kama)', () => {
+  const poison = (id: number, target = 'enemyAll') => f('addState', target, { Turn: 5, Value: 100 }, { buffs: [{ ...buff('reduceHp'), vals: [{ id }] }] });
+  const kit = (id: number, dmg: object) => compactServant({ ...(castoriaRaw as any), id, collectionNo: id, classPassive: [], appendPassive: [],
+    skills: [{ id: 1, num: 1, priority: 1, coolDown: Array(10).fill(8), script: {}, functions: [poison(3011)] }, { id: 2, num: 2, priority: 1, coolDown: Array(10).fill(8), script: {}, functions: [poison(3012)] }],
+    noblePhantasms: [{ id: 1, num: 1, priority: 101, card: '1', functions: [poison(3011, 'enemy'), dmg], npDistribution: [100], npGain: { np: [50, 50, 50, 50, 50] }, individuality: [], script: {} }] }) as CompactServant;
+  const np = (type: string, vals: object) => { const x = f(type, 'enemy', vals); return { ...x, svals: Array(5).fill(x.svals[0]), svals2: Array(5).fill(x.svals[0]), svals3: Array(5).fill(x.svals[0]), svals4: Array(5).fill(x.svals[0]), svals5: Array(5).fill(x.svals[0]) }; };
+  const locusta = kit(9924, np('damageNpIndividualSum', { Value: 1000, Value2: 1000, Target: 1, Correction: 150, TargetList: [3011], ParamAddMaxCount: 10, IncludeIgnoreIndividuality: 1 }));
+  const kama = kit(9925, np('damageNpStateIndividualFix', { Value: 1000, Target: 3012, Correction: 1500 }));
+  const hit = (s: CompactServant, skills: (1 | 2)[]) => {
+    let b = initBattle([m(s)], mcCombat, 10, { waves: [[{ ...foe, hp: 1e9 }]] }, constants);
+    b = { ...b, front: b.front.map((u) => u && { ...u, gauge: 10000 }) };
+    for (const n of skills) b = castSkill(b, 'me', n);
+    return 1e9 - fireNp(b, 'me').state.enemies[0]!.hp;
+  };
+  const base = hit(kama, []);
+  const times = (d: number) => Math.round(d / base * 100) / 100;
+  expect([hit(locusta, []), hit(locusta, [2]), hit(locusta, [1]), hit(kama, [1]), hit(kama, [2])].map(times)).toEqual([1.15, 1.15, 1.3, 1, 1.5]);
+  // The bound never counts fewer: two casts of the skill and the NP's own.
+  expect(statusMost([locusta], mcCombat, [3011])).toBe(3);
+});
+
+it('a state given to the allies and asked for by another skill (Elisa S1, then S2 charges who has it)', () => {
+  const sk = (num: number, functions: object[]) => ({ id: num, num, priority: 1, coolDown: Array(10).fill(8), script: {}, functions });
+  const s = compactServant({ ...(castoriaRaw as any), id: 9926, collectionNo: 9926, classPassive: [], appendPassive: [], skills: [
+    sk(1, [f('addState', 'ptOther', { Turn: 3, Count: -1, Value: 2840 }, { buffs: [buff('addIndividuality')] })]),
+    sk(2, [f('gainNp', 'ptAll', { Value: 2000 }, { functvals: [{ id: 2840 }] })]),
+  ] }) as CompactServant;
+  const gauges = (order: (1 | 2)[]) => {
+    let b = initBattle([m(s), m(full, 'a')], mcCombat, 10, waves(1000), constants);
+    for (const n of order) b = castSkill(b, 'me', n);
+    return b.front.map((u) => u?.gauge);
+  };
+  expect([gauges([1, 2]).slice(0, 2), gauges([2, 1]).slice(0, 2)]).toEqual([[0, 2000], [0, 0]]);
 });

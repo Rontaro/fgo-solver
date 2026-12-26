@@ -54,8 +54,6 @@ export interface Unit {
   readonly reload?: number; readonly reloaded?: number;
   /** The NP type picked with a skill (data/np-types.ts), while it lasts: svt is the view with that NP. */
   readonly npPick?: { readonly pick: string; readonly turns: number };
-  /** The buffs it casts fail (CompactServant.castBlockTraits of a party member). */
-  readonly castBlocked?: true;
   /** HP left, tracked only for servants with lossHp effects (CompactServant.hp, no HP fou). */
   readonly hp?: number;
   /**
@@ -91,7 +89,7 @@ export interface Enemy {
   readonly tries?: number; readonly fails?: number;
   /** Our debuffs on it (only within its wave: every wave dies on its turn). */
   readonly debuffs?: readonly EnemyDebuff[];
-  /** Traits of our statuses on it (EffectKind enemyStatus, data/status.ts), within its wave. */
+  /** Traits of our statuses on it (EffectKind enemyStatus, data/status.ts), one entry per status, within its wave. */
   readonly status?: readonly number[];
   /** Made invincible by our NP (EffectKind enemyInvincible): our damage on it is 0 for the rest of the turn. */
   readonly invincible?: true;
@@ -515,6 +513,10 @@ function syncDraft(d: EffectDraft): void {
   if (dd.back) dd.back = r.back;
 }
 
+/** The buffs this unit casts fail: somebody on the front line blocks them (CompactServant.castBlockTraits, Oberon for Merlin). */
+const castBlocked = (front: readonly (Unit | null)[], caster: Unit | null | undefined): boolean =>
+  !!caster && front.some((u) => u?.svt.castBlockTraits?.some((t) => caster.svt.traits.includes(t)));
+
 /**
  * Apply one effect at the given level values to the draft's front line (and,
  * for a debuff, to the draft's enemies). casterKey null = Mystic Code (no
@@ -562,9 +564,8 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     if (e.kind === 'enemyStatus') {
       const add = e.buffTraits ?? [];
       for (const ei of hit) {
-        const old = es[ei].status ?? [];
         if (es[ei].immune?.some((t) => add.includes(t)) || !lands(ei)) continue;
-        if (add.some((t) => !old.includes(t))) es[ei] = { ...es[ei], status: [...new Set([...old, ...add])].sort((a, b) => a - b) };
+        es[ei] = { ...es[ei], status: [...(es[ei].status ?? []), ...add].sort((a, b) => a - b) };
       }
       d.enemies = es;
       return;
@@ -577,13 +578,13 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
   // Held by the caster, for everybody (Deferred.aura).
   if (e.deferred?.aura) {
     const i = d.front.findIndex((u) => u?.key === casterKey);
-    if (i >= 0 && !d.front[i]!.castBlocked) d.front[i] = effectOn(d.front[i]!, e, v);
+    if (i >= 0 && !castBlocked(d.front, d.front[i])) d.front[i] = effectOn(d.front[i]!, e, v);
     return;
   }
   const f = d.front;
   // A caster whose buffs fail (castBlocked): its buffs, and the trigger buffs
   // behind deferred effects, are dropped; a deferred NP drain is kept (conservative).
-  if (casterKey !== null && (isBuffKind(e.kind) || (e.deferred && e.kind !== 'lossNp')) && f.find((x) => x?.key === casterKey)?.castBlocked) return;
+  if (casterKey !== null && (isBuffKind(e.kind) || (e.deferred && e.kind !== 'lossNp')) && castBlocked(f, f.find((x) => x?.key === casterKey))) return;
   // Effect.holderTraits: only targets with one of these fixed traits take it.
   const on = (i: number) => {
     if (e.holderTraits && !hasTraits(f[i]!, e.holderTraits)) return;
@@ -653,7 +654,8 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
     keys.add(m.key);
   }
   const cond = questCond(quest);
-  const blockTraits = new Set(members.flatMap((m) => m.svt.castBlockTraits ?? []));
+  // Only while the blocker is on the field (Oberon: OnField): one on the back line blocks nothing yet.
+  const blockTraits = new Set(members.slice(0, 3).flatMap((m) => m.svt.castBlockTraits ?? []));
   // CE / event passive effects on other units or tied to the field (applied below).
   const party: { e: Effect; v: LevelVal; holder: string; castBlocked: boolean }[] = [];
   const built = members.map((m, mi): Unit => {
@@ -718,7 +720,6 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
       gauge, cd: [0, 0, 0], buffs, pending: NO_PENDING,
       ...(reload > 0 && { reload, reloaded: 0 }),
       ...(m.svt.hp && { hp: m.svt.hp[m.lv - 1] }),
-      ...(castBlocked && { castBlocked: true as const }),
     };
   });
   // Party-wide battle-start effects (Chaldea activates every member's CE and

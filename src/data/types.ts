@@ -277,10 +277,13 @@ export interface NoblePhantasm {
    * counts when max > 0) when count > 0, else 1000. count = traits of the
    * target enemy (onEnemy) or of the servant in `traits`; we count only their
    * fixed traits, a lower bound (base >= 1000, step >= 0), plus with `buffs`
-   * the holder's traitBuffs having one of them (Aoko's bullets).
+   * the holder's traitBuffs having one of them (Aoko's bullets), or on the enemy
+   * our statuses carrying one (Enemy.status: Locusta's poisons).
    * [ocLv-1][npLv-1], permille.
    */
   sum?: { onEnemy: boolean; traits: number[]; base: number[][]; step: number[][]; max: number; buffs?: true };
+  /** damageNpStateIndividualFix: specific rate `mult` against an enemy with one of our statuses of this trait (Enemy.status), else 1000. */
+  state?: { trait: number; mult: number[][] };
   /**
    * damageNpRare: specific rate `mult` when the rarity of the target enemy
    * (onEnemy) or of the servant is in `rarities`, else 1000. [ocLv-1][npLv-1].

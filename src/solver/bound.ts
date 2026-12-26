@@ -1,6 +1,6 @@
 import type { CompactMC, Constants, Effect } from '../data/types';
 import { inForm } from '../data/forms';
-import { typesOf, withNp } from '../data/np-types';
+import { npsOf, typesOf, withNp } from '../data/np-types';
 import { STATUS_TRAITS } from '../data/status';
 import { affKey, affinity, effectActive, isEnemyDebuff, debuffLands, layoutOf, skillEffects, usableServant, type BattleState, type Buff, type Enemy, type Quest, type Unit } from '../engine/state';
 import { npDamage } from '../engine/damage';
@@ -38,12 +38,25 @@ export interface BoundCtx {
   /** MC skills counted as buff sources (all of them, see solve.ts). */
   mcSources: readonly number[];
   hasShorten: boolean;
+  /** The most statuses with one of these traits the team can put on an enemy in a turn (statusMost). */
+  statusMost?: (traits: readonly number[]) => number;
   /** A firing plan (solve.ts): whether this unit's NP may be used on this wave. Absent: always. */
   fires?: (key: string, wave: number) => boolean;
   /** cutUntil, remembered by the caller. */
   cut?: (s: BattleState, wave: number) => number;
 }
 export interface BoundFail { wave: number; missing: number; }
+
+/**
+ * The most statuses (EffectKind enemyStatus) carrying one of `traits` that these kits can put on one enemy in a turn:
+ * every skill twice (a cooldown cut in between), every NP once, what follows an NP once per enemy it hits.
+ */
+export function statusMost(svts: readonly Unit['svt'][], mc: CompactMC, traits: readonly number[]): number {
+  const count = (es: readonly Effect[], times: number): number => es.reduce((a, e) =>
+    a + (e.kind === 'enemyStatus' && e.buffTraits?.some((t) => traits.includes(t)) ? times : 0) + (e.then ? count(e.then, times * 3) : 0), 0);
+  return count(mc.skills.flatMap((k) => k.effects), 2) + svts.reduce((a, v) => a + count([...v.passives, ...v.skills.flatMap(skillEffects)], 2)
+    + count([...npsOf(v).flatMap((np) => np.extra), ...(v.supportNp?.extra ?? [])], 1), 0);
+}
 
 /** NPs per turn: 3 front units, each fires at most once (MAX_NP_PER_TURN in solve.ts). */
 const MAX_NPS = 3;
@@ -303,7 +316,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
         const d = npDamage({
           atk: u.atk, mult, card: np.card, cardMod: up(sum[o + 1]!) + sum[o + RES]!, classAtk: a.classAtk, triangle: bestTriangle(u, en, a.triangle, pool),
           attribute: a.attribute, atkMod: up(sum[o]!), defMod: (en.defUp ?? 0) - sum[o + DEF]!, npDmgMod: up(sum[o + 2]!), powerMod: up(sum[o + 3]!),
-          seMult: specificRate(np, u.svt.traits, en, (tab) => maxRow(tab, u.npLv), u.svt.rarity, 'max'), dmgPlus: up(sum[o + 4]!) - (en.dmgCut ?? 0),
+          seMult: specificRate(np, u.svt.traits, en, (tab) => maxRow(tab, u.npLv), u.svt.rarity, 'max', c.statusMost), dmgPlus: up(sum[o + 4]!) - (en.dmgCut ?? 0),
         });
         // Keep the strongest MAX_NPS, in order.
         for (let q = i * MAX_NPS, x = d; q < (i + 1) * MAX_NPS; q++) if (x > tops[q]!) { const y = tops[q]!; tops[q] = x; x = y; }

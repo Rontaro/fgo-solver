@@ -12,18 +12,22 @@ const extraVal = (e: Effect, ocLv: number, npLv: number): LevelVal => (e.oc ? e.
  * supereffective vs a trait (seMult), or damageNpIndividualSum (see
  * NoblePhantasm.sum). pick reads a [ocLv-1][npLv-1] table (the engine: the
  * fired OC; the bound: the best OC). ownBuffs: the attacker's buffs, for a
- * sum over them ('max': assume the most).
+ * sum over them ('max': assume the most). statuses: how many of our statuses
+ * with some trait the enemy may have (the bound); without it, those it has.
  */
-export function specificRate(np: NoblePhantasm, selfTraits: readonly number[], enemy: Pick<Enemy, 'traits' | 'rarity'>, pick: (t: number[][]) => number,
-  selfRarity?: number, ownBuffs?: readonly Buff[] | 'max'): number {
+export function specificRate(np: NoblePhantasm, selfTraits: readonly number[], enemy: Pick<Enemy, 'traits' | 'rarity' | 'status'>, pick: (t: number[][]) => number,
+  selfRarity?: number, ownBuffs?: readonly Buff[] | 'max',
+  statuses = (traits: readonly number[]) => enemy.status?.filter((t) => traits.includes(t)).length ?? 0): number {
   if (np.seTraits && np.seMult && np.seTraits.some((tr) => enemy.traits.includes(tr))) return pick(np.seMult);
   if (np.rare) {
     const r = np.rare.onEnemy ? enemy.rarity : selfRarity;
     if (r !== undefined && np.rare.rarities.includes(r)) return pick(np.rare.mult);
   }
+  if (np.state && statuses([np.state.trait])) return pick(np.state.mult);
   if (np.sum) {
     const own = np.sum.onEnemy ? enemy.traits : selfTraits;
     let n = np.sum.traits.filter((t) => own.includes(t)).length;
+    if (np.sum.onEnemy) n += statuses(np.sum.traits);
     // The holder's traitBuffs (Aoko's bullets): one count each; 'max' = the
     // most it can count (the bound). sum.buffs always comes with a max.
     if (np.sum.buffs && ownBuffs === 'max') n = np.sum.max;
