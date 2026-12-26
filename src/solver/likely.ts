@@ -6,7 +6,7 @@
  */
 import type { CompactMC, Constants } from '../data/types';
 import type { Enemy, Quest, TeamMember } from '../engine/state';
-import { further, simulate, solve, type Partial, type Solution, type SolveOptions, type SolveResult, type Step } from './solve';
+import { simulate, solve, type Partial, type Solution, type SolveOptions, type SolveResult, type Step } from './solve';
 
 /** Permille: Magic Resistance A (20%) is the most that counts as "almost sure". */
 export const MAX_RESIST = 200;
@@ -126,7 +126,8 @@ export function solveLikely(team: readonly TeamMember[], mc: CompactMC, mcLv: nu
   });
   // How far it got: the second search went on where the first stopped. Its damage is short of less HP than the real one.
   const near = r.best && (r.best.missingDamagePct === undefined ? r.best : { ...r.best, missingDamagePct: 1 - (1 - r.best.missingDamagePct) * LOW / TOP });
-  const best: Partial | null = good.length ? null : near && further(near, sure.best) ? near : sure.best;
+  // The first search only tells how much is missing at best with the lowest roll: once the second has failed too, its word is the honest one.
+  const best: Partial | null = good.length ? null : near ?? sure.best;
   return {
     ...sure, best, exhausted: r.exhausted,
     solutions: good.sort((a, b) => (b.chance ?? 1) - (a.chance ?? 1)),
