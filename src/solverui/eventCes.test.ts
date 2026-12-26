@@ -5,7 +5,7 @@ import questRaw from '../../test/fixtures/quest-ghost-invention.json';
 import prisonRaw from '../../test/fixtures/quest-prison-ruins.json';
 import { compactCE } from '../data/compact';
 import type { RawQuest } from '../engine/quest';
-import { cePoolFor, ceDropBonus, eventCeFill, eventCesFor, eventPicksFor } from './eventCes';
+import { cePoolFor, ceDropBonus, dropCes, eventCeFill, eventCesFor, eventPicksFor } from './eventCes';
 
 const oni = compactCE(oniRaw as any);
 const kscope = compactCE(kscopeRaw as any);
@@ -57,5 +57,15 @@ describe('cePoolFor', () => {
     expect(p.own.map((c) => [c.ce.collectionNo, c.mlb])).toEqual([[900, false]]);
     expect(p.any.map((c) => [c.ce.collectionNo, c.mlb])).toEqual([[900, true], [kscope.collectionNo, true], [oni.collectionNo, true]]);
     expect(p.rest!.map((c) => c.ce.collectionNo)).toEqual([901]);
+  });
+});
+
+describe('dropCes', () => {
+  it('lists the CEs with a drop bonus in the event, best first', () => {
+    const ce = (collectionNo: number, eventId: number, kind: string, value: number) =>
+      ({ collectionNo, bonus: [], bonusMlb: [{ eventId, item: 1, kind, value }] }) as never;
+    const ces = [ce(1, 9, 'drop', 1), ce(2, 9, 'drop', 2), ce(3, 8, 'drop', 5), ce(4, 9, 'point', 5), ce(5, 9, 'drop', 1)];
+    expect(dropCes(ces, 9)).toEqual([2, 5, 1]);
+    expect(dropCes(ces, 0)).toEqual([]);
   });
 });

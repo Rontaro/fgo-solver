@@ -15,12 +15,12 @@ const isSupport = (m: TeamMember) => /^[spl]\d/.test(m.key);
 /*
  * The team for the Telegram bot (pc-remote), which builds it in the game: numbers instead
  * of names, because names repeat. A string, because FGA drops nested objects on import and
- * keeps unknown strings. pos = place in the game's party, 1-3 front and 4-6 back.
+ * keeps unknown strings. drops = CEs with an event drop bonus, best first, for the free places. pos = place in the game's party, 1-3 front and 4-6 back.
  */
-export interface PartySource { region: string; mc: { id: number; name: string } }
+export interface PartySource { region: string; mc: { id: number; name: string }; drops?: readonly number[] }
 export function toPartyData(team: readonly TeamMember[], src: PartySource): string {
   return JSON.stringify({
-    v: 1, region: src.region, mc: { id: src.mc.id, name: src.mc.name },
+    v: 1, region: src.region, mc: { id: src.mc.id, name: src.mc.name }, ...(src.drops?.length ? { drops: src.drops } : {}),
     slots: team.map((m, i) => (isSupport(m) ? { pos: i + 1, support: true } : {
       pos: i + 1, no: m.svt.collectionNo, name: m.svt.name, cls: m.svt.className,
       ce: m.ce ? { no: m.ce.collectionNo, name: m.ce.name, mlb: m.ceMlb } : null,

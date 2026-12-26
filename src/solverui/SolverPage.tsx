@@ -19,7 +19,7 @@ import type { UpgradeHints } from '../solver/upgrades';
 import type { CeHint } from '../solver/ces';
 import { defaultMc, describeTurns, formatTurns, otherSwapMcs, ownedToMember, slotEnemyNames, supportMember, SUPPORT_POOL_CAP, type CeChoice } from './members';
 import { QuestPicker, type PickedQuest, type QuestPreset } from './QuestPicker';
-import { cePoolFor, eventCeFill, withFriendCes, usualCes, eventCesFor, eventPicksFor } from './eventCes';
+import { cePoolFor, dropCes, eventCeFill, withFriendCes, usualCes, eventCesFor, eventPicksFor } from './eventCes';
 import { compareFound, spreadTeams } from './order';
 import { clearName } from '../catalog/catalog';
 import { friendNeed, type FriendNeed } from './friendNeed';
@@ -359,7 +359,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
     // Support keys: s<slot> (locked support slot), p<collectionNo> (autocomplete pool) or l<slot>-<collectionNo> (list).
     const sup = team.find((m) => /^[spl]\d/.test(m.key));
     const json = toFgaConfig(f.solution, team, run.quest,
-      sup ? { collectionNo: sup.svt.collectionNo, ceCollectionNo: sup.ce?.collectionNo, ceMlb: sup.ceMlb } : null, fgaRounds(), { region, mc: run.mc });
+      sup ? { collectionNo: sup.svt.collectionNo, ceCollectionNo: sup.ce?.collectionNo, ceMlb: sup.ceMlb } : null, fgaRounds(), { region, mc: run.mc, drops: dropCes(data.ces, run.q.eventId) });
     void saveFga(json, `${f.solution.hold ? '4T' : '3T'}-${run.quest.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_')}-${n}.fga`);
   };
   const copyFga = (f: Found, keys: string[]) => {

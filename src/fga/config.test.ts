@@ -29,6 +29,11 @@ describe('toFgaConfig', () => {
     expect(notes.match(/\[support\]/g)).toHaveLength(1);
     expect(notes).toContain('Mystic Code: Chaldea Combat Uniform');
   });
+  it('adds the event drop CEs only when there are some', () => {
+    const slots = (drops?: number[]) => JSON.parse(JSON.parse(toFgaConfig(sol, team, 'Q', null, undefined, { ...party, drops })).fgo_solver_team);
+    expect(slots([5, 3]).drops).toEqual([5, 3]);
+    expect(slots([])).not.toHaveProperty('drops');
+  });
   it('carries the team as a string, by number, with the support only as a place', () => {
     const own = [member(altria, 'a', { ce: kaleidoscope, ceMlb: false }), member(castoria, 's1', { ce: kaleidoscope, ceMlb: true })];
     const data: unknown = JSON.parse(toFgaConfig(sol, own, 'Q', null, undefined, party)).fgo_solver_team;

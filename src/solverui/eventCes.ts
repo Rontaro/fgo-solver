@@ -35,6 +35,16 @@ export function ceDropBonus(ce: CompactCE, mlb: boolean, eventId: number): numbe
   return ((mlb ? ce.bonusMlb : ce.bonus) ?? []).reduce((a, b) => a + (b.eventId === eventId && b.kind === 'drop' ? b.value : 0), 0);
 }
 
+/** Numbers of the CEs that raise an event's drops, best first (newest on a tie): the bot puts them in the free places. */
+export function dropCes(ces: readonly CompactCE[], eventId: number): number[] {
+  if (!eventId) return [];
+  return ces
+    .map((c) => ({ no: c.collectionNo, bonus: ceDropBonus(c, true, eventId) }))
+    .filter((c) => c.bonus > 0)
+    .sort((a, b) => b.bonus - a.bonus || b.no - a.no)
+    .map((c) => c.no);
+}
+
 /**
  * Event CEs for the auto-picked members (autocomplete ceFill): the user's
  * owned copies of the node's event CEs, best drop bonus first, minus the
