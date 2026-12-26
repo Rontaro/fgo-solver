@@ -9,7 +9,7 @@ import { suggestTeams } from './suggest';
 import { likelyQuest, solveLikely } from './likely';
 import { findUpgrades } from './upgrades';
 import { checkInvests, investNode, type Invest, type InvestNode, type InvestResult } from './invest';
-import { autocomplete, teamKey, type AutocompleteDeps, type AutocompleteResult, type CeFill, type Slot } from './autocomplete';
+import { autocomplete, teamKey, type AutocompleteDeps, type AutocompleteResult, type CeFill, type Part, type Slot } from './autocomplete';
 
 /*
  * Worker message protocol, as a pure function so it runs without a Worker.
@@ -37,7 +37,13 @@ export type AutocompletePayload = Common & QuestInput & {
   cache?: [string, Solution[]][];
   /** CE hints on the teams that came closest, when no team has a 3T (see SolvePayload). */
   ownKeys?: string[]; cePool?: CePool; eventId?: number;
+  /** This worker's share of the teams (solver/pool.ts). */
+  part?: Part;
+  /** No search: only the CE hints, on these teams. */
+  look?: Near[];
 };
+/** A team without a 3T, and how far it got. */
+export interface Near { team: readonly TeamMember[]; best: Partial | null }
 
 /** The upgrade planner, one node at a time: what gives a 3T there, or which of `check` do on the teams already tried. */
 export type InvestPayload = Omit<InvestNode, 'quest'> & QuestInput & { kind: 'invest'; maxMs: number; check?: { tried: TeamMember[][]; invests: Invest[] } };
@@ -59,7 +65,8 @@ export type OutMsg =
   | { type: 'invest'; id: number; result?: InvestResult; /** same order as check.invests: who carries it, or null */ checked?: (number | null)[] }
   | { type: 'progress'; id: number; stats: Progress | SolveStats }
   /** Autocomplete only: cache = the complete solves this run added; near = the teams without a 3T that came closest (keys). */
-  | { type: 'done'; id: number; result: SolveResult | AutocompleteResult; cache?: [string, Solution[]][]; near?: string[][] }
+  | { type: 'done'; id: number; result: SolveResult | AutocompleteResult; cache?: [string, Solution[]][]; near?: string[][];
+    /** The same teams with how far they got (a part of the search only). */ reached?: Near[] }
   | { type: 'hold'; id: number; solution: HoldSolution; team: string[] }
   | { type: 'holdDone'; id: number; result: Omit<HoldResult, 'solutions'> }
   | { type: 'error'; id: number; message: string; reasons?: readonly string[] };
@@ -69,6 +76,16 @@ const UPGRADE_MAX_MS = 30_000;
 const USUAL_MAX_MS = 45_000, CE_MAX_MS = 20_000, PAIR_MAX_MS = 15_000;
 /** Teams kept by autocomplete for the CE hints, and the hints that are enough. */
 const NEAR_TEAMS = 3, NEAR_HINTS = 6;
+/** The teams that came closest, the best first. */
+export function nearest(all: readonly Near[]): Near[] {
+  const out: Near[] = [], seen = new Set<string>();
+  for (const x of all) {
+    const i = out.findIndex((n) => x.best && further(x.best, n.best));
+    out.splice(i < 0 ? out.length : i, 0, x);
+  }
+  // A team tried more than once counts once, where it got furthest.
+  return out.filter(({ team }) => { const k = teamKey(team); return !seen.has(k) && !!seen.add(k); }).slice(0, NEAR_TEAMS);
+}
 const jobs = new Map<number, { cancelled: boolean }>();
 
 /** An autocomplete member wearing one of the user's event CEs has the key "<base>@<n>". */
@@ -156,15 +173,11 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
     const cache = new Map<string, readonly Solution[]>(p.cache ?? []);
     const known = new Set(cache.keys());
     // The teams without a 3T that came closest.
-    let near: { team: readonly TeamMember[]; best: Partial | null }[] = [];
-    const came = (team: readonly TeamMember[], best: Partial | null) => {
-      const i = near.findIndex((n) => best && further(best, n.best));
-      near.splice(i < 0 ? near.length : i, 0, { team, best });
-      near = near.slice(0, NEAR_TEAMS);
-    };
-    const result = await autocomplete({
+    let near: Near[] = p.look ?? [];
+    const came = (team: readonly TeamMember[], best: Partial | null) => { near = nearest([...near, { team, best }]); };
+    const result: AutocompleteResult = p.look ? { results: [], triedTeams: 0, exhausted: false } : await autocomplete({
       slots: p.slots, roster: p.roster, supportPool: p.supportPool, supportKeys: p.supportKeys,
-      mc: p.mc, mcLv: p.mcLv, quest, constants: p.constants, maxCandidates: p.maxCandidates, ceFill: p.ceFill, cache,
+      mc: p.mc, mcLv: p.mcLv, quest, constants: p.constants, maxCandidates: p.maxCandidates, ceFill: p.ceFill, cache, part: p.part,
       suggested: suggestTeams({ slots: p.slots, roster: p.roster, supportPool: p.supportPool, usual: p.ceFill?.usual, mc: p.mc, mcLv: p.mcLv, quest: likelyQuest(quest) ?? quest, constants: p.constants }),
       opts: {
         maxMs: p.maxMs, maxPerTeam: p.maxPerTeam, cancel,
@@ -182,7 +195,7 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
       },
     });
     const added = [...cache].filter(([k]) => !known.has(k)).map(([k, v]): [string, Solution[]] => [k, [...v]]);
-    if (p.cePool && !solutions && !cancel.cancelled && result.results.length) {
+    if (p.cePool && !solutions && !cancel.cancelled && (near.length || result.results.length)) {
       post({ type: 'hints', id });
       // Every team came from the cache: look at the likeliest one again.
       if (!near.length) {
@@ -213,7 +226,7 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
           { maxMs: PAIR_MAX_MS, eventId: p.eventId, cancel, onHint: (hint) => post({ type: 'ce', id, hint, team: keys }) });
       }
     }
-    post({ type: 'done', id, result, cache: added, near: near.map((n) => n.team.map((m) => m.key)) });
+    post({ type: 'done', id, result, cache: added, near: near.map((n) => n.team.map((m) => m.key)), ...(p.part && { reached: near }) });
   } catch (e) {
     post({
       type: 'error', id, message: e instanceof Error ? e.message : String(e),

@@ -16,6 +16,7 @@ export const MIN_CHANCE = 0.6;
 const LOW = 0.9, HIGH = 1.1;
 /** The roll one enemy may need: a line that needs more works less often than MIN_CHANCE. */
 const TOP = HIGH - MIN_CHANCE * (HIGH - LOW);
+const SURE_MS = 8_000;
 /** Debuffs weighed one by one; beyond, the most likely failures only (the chance is then rounded down). */
 const MAX_TRIES = 10;
 
@@ -93,12 +94,16 @@ export const chanceOf = (...a: Parameters<typeof oddsOf>): number => oddsOf(...a
 
 /**
  * solve(), then, when nothing certain is found, the lines that work at least MIN_CHANCE of the time (Solution.chance).
- * The certain search gets a third of the time, theirs what is left: it sees every certain line too, so nothing is lost,
+ * The certain search gets a third of the time, SURE_MS at most (all of it once it has found something), theirs what is left: it sees every certain line too, so nothing is lost,
  * and nobody waits a whole search for a team that needs its debuff.
  */
 export function solveLikely(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
   opts: SolveOptions, run: typeof solve = solve): SolveResult {
-  const sure = run(team, mc, mcLv, quest, constants, { ...opts, maxMs: opts.maxMs / 3 });
+  const until = performance.now() + (opts.noSure ? 0 : Math.min(opts.maxMs / 3, SURE_MS));
+  let certain = false;
+  const sure = run(team, mc, mcLv, quest, constants, { ...opts,
+    cancel: { get cancelled() { return !!opts.cancel?.cancelled || (!certain && performance.now() > until); } },
+    onSolution: (s) => { certain = true; opts.onSolution?.(s); } });
   if (sure.solutions.length || opts.cancel?.cancelled) return sure;
   const weigh = (s: Solution): Solution => {
     const { chance, luck } = oddsOf(team, mc, mcLv, quest, constants, s.turns);

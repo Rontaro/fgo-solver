@@ -38,6 +38,9 @@ import { further, solve as realSolve, type Partial, type Solution, type SolveRes
  * still names one exact member: equippedMember rebuilds it from the base key.
  */
 
+/** Which share of the teams to try, when several workers split them (solver/pool.ts): every n-th, from i. */
+export interface Part { i: number; n: number }
+
 /** A CE to equip on auto-picked members (event nodes). */
 export interface CeFillChoice { ce: CompactCE; lv: number; mlb: boolean }
 export interface CeFill { roster: readonly CeFillChoice[]; support: CeFillChoice | null;
@@ -99,6 +102,8 @@ export interface AutocompleteRequest {
   cache?: Map<string, readonly Solution[]>;
   /** Teams to try before the combinations (suggest.ts), the likeliest first. */
   suggested?: readonly Suggestion[];
+  /** Only this share of the teams. */
+  part?: Part;
 }
 
 /** A team's identity for SolveCache: every member's key and stats, in slot order. */
@@ -153,6 +158,9 @@ export function candidateScore(m: TeamMember, lockedHasDps: boolean): number | n
 const ROUNDS = [[700, 0.25], [3000, 0.55], [10_000, 0.85]] as const;
 /** Lines wanted from one suggested team: more teams are worth more than more lines. */
 const PER_SUGGESTED = 5;
+
+/** States remembered by each worker when several run at once: they share the memory of the page. */
+const PART_MEMO = 1_000_000;
 
 interface Cand { m: TeamMember; score: number }
 
@@ -251,7 +259,7 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
     });
   };
   const solvedBy = (team: readonly TeamMember[]) => { const x = seen.get(partyKey(team)); return !!x && results[x.at]!.solutions.length > 0; };
-  const attempt = (team: TeamMember[], maxMs: number, maxSolutions?: number): void => {
+  const attempt = (team: TeamMember[], maxMs: number, maxSolutions?: number, again = false): void => {
     const key = teamKey(team), party = partyKey(team), before = seen.get(party);
     if (before?.closed) return;
     const put = (solutions: Solution[], closed: boolean) => {
@@ -266,7 +274,7 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
     }
     solved = true;
     const r: SolveResult = solve(team, req.mc, req.mcLv, req.quest, req.constants, {
-      maxMs: Math.min(maxMs, left()), cancel: opts.cancel, ...(maxSolutions && { maxSolutions }),
+      maxMs: Math.min(maxMs, left()), cancel: opts.cancel, ...(maxSolutions && { maxSolutions }), ...(again && { noSure: true }), ...(req.part && { memoCap: PART_MEMO }),
       onSolution: opts.onSolution && ((s) => opts.onSolution!(s, team)),
     });
     if (r.best) close.set(party, r.best);
@@ -275,24 +283,28 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
     put(r.solutions, r.exhausted || r.solutions.length > 0);
   };
 
-  // 1. The suggested teams.
-  const queue = (req.suggested ?? []).map((x) => ({ ...x, team: equip(x.team, x.loadout), id: x.team.map((m) => m?.key ?? '').join('|') }));
+  // 1. The suggested teams. A team stays whole in its part, with all its CE setups.
+  const part = req.part ?? { i: 0, n: 1 }, ids = new Map<string, number>();
+  const queue = (req.suggested ?? []).map((x) => ({ ...x, team: equip(x.team, x.loadout), id: x.team.map((m) => m?.key ?? '').join('|') }))
+    .filter((x) => { if (!ids.has(x.id)) ids.set(x.id, ids.size); return ids.get(x.id)! % part.n === part.i; });
   /** Same members, and a CE setup that already works is part of this one: nothing new to learn. */
   const works = (x: (typeof queue)[number]) => queue.some((y) => y !== x && y.id === x.id && y.loadout.length < x.loadout.length
     && y.loadout.every((l) => x.loadout.some((k) => k.key === l.key && k.ce === l.ce)) && solvedBy(y.team));
+  // After the quick look, in turn: the likeliest on paper and the ones that got closest (a stable sort).
+  const reached = (x: (typeof queue)[number]) => close.get(partyKey(x.team)) ?? null;
+  const byCloseness = () => [...queue].sort((a, b) => { const p = reached(a), q = reached(b); return p && (!q || further(p, q)) ? -1 : q && further(q, p) ? 1 : 0; });
   for (const [perTeam, share] of ROUNDS) {
-    // A stable sort: equally close teams keep the order of the suggestions.
-    const reached = (x: (typeof queue)[number]) => close.get(partyKey(x.team)) ?? null;
-    queue.sort((a, b) => { const p = reached(a), q = reached(b); return p && (!q || further(p, q)) ? -1 : q && further(q, p) ? 1 : 0; });
-    for (const x of queue) {
+    const quick = perTeam === ROUNDS[0][0], near = quick ? [] : byCloseness();
+    for (const x of new Set(queue.flatMap((y, k) => (quick ? [y] : [y, near[k]!])))) {
       if (solved) { await yieldNow(); solved = false; }
       if (stop() || now() - t0 > opts.maxMs * share) break;
-      if (!works(x)) attempt(x.team, perTeam, PER_SUGGESTED);
+      if (!works(x)) attempt(x.team, perTeam, PER_SUGGESTED, !quick);
     }
   }
 
   // 2. Every combination.
-  for (const combo of combos) {
+  for (const [at, combo] of combos.entries()) {
+    if (at % part.n !== part.i) continue;
     if (solved) { await yieldNow(); solved = false; }
     if (stop()) { allExhausted = false; break; }
     // Picks are already in descending score order (candidate lists are sorted, subsets lexicographic).

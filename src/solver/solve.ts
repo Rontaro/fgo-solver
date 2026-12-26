@@ -5,7 +5,7 @@ import { ANY_DEBUFF, STATUS_TRAITS } from '../data/status';
 // React hooks, and the lint rule goes by the name.
 import { initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, skillEffects, mcValueUp, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit } from '../engine/state';
 import { fireNp } from '../engine/np';
-import { damageBound, type BoundCtx } from './bound';
+import { cutUntil, damageBound, type BoundCtx } from './bound';
 import type { UpgradeHints } from './upgrades';
 
 /*
@@ -104,6 +104,8 @@ export interface Solution { turns: Step[][]; margins: number[]; actions: number;
 /** wave and turn are 1-based. */
 export interface Partial { wave: number; turn: number; reason: string; missingDamagePct?: number; gaugeShort?: number; }
 export interface SolveOptions {
+  /** solveLikely only: no search for certain lines first (it was made already). */
+  noSure?: boolean;
   maxMs: number;
   onSolution?: (s: Solution) => void;
   cancel?: { cancelled: boolean };
@@ -334,7 +336,7 @@ export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, 
 }
 
 /** Share of the time for the one-attacker passes, and what each may take at most. */
-const SOLO_SHARE = 0.3, SOLO_MS = 10_000;
+const SOLO_SHARE = 0.5, SOLO_MS = 10_000;
 
 /**
  * First passes with one attacker: the others' NPs do not count, so every buff and charge goes to that one and there is
@@ -537,7 +539,16 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
     }
     return n;
   };
-  const capCd = (c: number, wave: number) => (hasShorten ? c : Math.min(c, left(wave)));
+  /** The most turns of cooldown that can still be taken off one skill before the end (bound.ts), 0 without shortens. */
+  const cuts = new WeakMap<BattleState, number>();
+  const cutLeft = (s: BattleState): number => {
+    if (!hasShorten) return 0;
+    let c = cuts.get(s);
+    if (c === undefined) cuts.set(s, c = cutUntil(s, lastWave, boundCtx));
+    return c;
+  };
+  /** A cooldown that cannot end in time, whatever cuts it, is the same as any other such. */
+  const capCd = (c: number, wave: number, cut = 0) => Math.min(c, left(wave) + cut);
   /** Whether a buff on u can still change one of its NPs from this wave on. */
   const buffMatters = (b: Buff, u: Unit, wave: number) =>
     b.kind !== 'regainStar' && helps(b, u) && !((b.kind === 'npGainUp' || b.kind === 'regainNp') && wave === lastWave) && !(b.opTraits && !traitAhead(wave, b.opTraits));
@@ -569,7 +580,7 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
     .map((p) => intern(`${p.e.kind},${p.v.value},${p.v.turns},${p.v.count},${p.wait},${p.times},${p.e.cards?.join('') ?? ''},${p.e.opTraits?.join('.') ?? ''},${p.e.rateOf ?? ''},${p.e.buffTraits ?? ''}`))
     .sort((x, y) => x - y).join('.');
   // Per wave: the normalisation above depends on it.
-  const unitHashes = quest.waves.map(() => new WeakMap<Unit, string>());
+  const unitHashes = quest.waves.map(() => new WeakMap<Unit, { cut: number; h: string }>());
   // Asleep for good and not swappable (Oberon S3's target): it never acts
   // again, so its cooldowns, gauge and buffs no longer matter (its auras on
   // the others are in their buffs, its star regeneration in starHash). Not
@@ -577,12 +588,13 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
   const asleepForGood = (u: Unit) =>
     u.buffs.some((b) => b.kind === 'stun' && b.turns < 0) && u.buffs.some((b) => b.noSwap) && !u.pending.some((p) => p.e.kind === 'selfDeath' || p.e.kind === 'retreat');
   // Gauge and buffs only matter on a unit with a damaging NP.
-  const unitHash = (u: Unit | null, wave: number) => {
+  const unitHash = (u: Unit | null, wave: number, cut: number) => {
     if (!u) return '-';
-    let h = unitHashes[wave].get(u);
+    const known = unitHashes[wave].get(u);
+    let h = known?.cut === cut ? known.h : undefined;
     if (h === undefined && asleepForGood(u)) h = `${buildOf.get(u.key)}Z`;
     if (h === undefined) {
-      h = `${buildOf.get(u.key)}${u.svt.form === 'low' ? 'L' : ''}:${capCd(u.cd[0], wave)},${capCd(u.cd[1], wave)},${capCd(u.cd[2], wave)}`;
+      h = `${buildOf.get(u.key)}${u.svt.form === 'low' ? 'L' : ''}:${capCd(u.cd[0], wave, cut)},${capCd(u.cd[1], wave, cut)},${capCd(u.cd[2], wave, cut)}`;
       if (u.svt.np || u.svt.supportNp) h += `:${u.gauge}:${buffsHash(u, wave)}`;
       // Seals / stuns and HP matter on any unit (they block its skills / NP).
       const ctl = u.buffs.filter((b) => b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun');
@@ -590,7 +602,7 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
       if (u.hp !== undefined) h += `:h${u.hp}`;
       if (u.reload) h += `:r${u.reload}.${u.reloaded}`;
       if (u.pending.length) h += `:${pendingHash(u, wave)}`;
-      unitHashes[wave].set(u, h);
+      unitHashes[wave].set(u, { cut, h });
     }
     return h;
   };
@@ -602,7 +614,7 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
   const line = (xs: string[], canon: boolean) => (canon ? xs.sort() : xs).join('/');
   const backHash = (s: BattleState, canon: boolean) => line(s.swapped && !mayLeave
     ? s.back.map((u) => String(buildOf.get(u.key)))
-    : s.back.map((u) => unitHash(u, s.wave)), canon && !mayLeave); // who is first in line comes in first
+    : s.back.map((u) => unitHash(u, s.wave, cutLeft(s))), canon && !mayLeave); // who is first in line comes in first
   // Enemy HPs and the field layout (which slot each enemy is in) give the
   // reserve too: an enemy not on the field with full HP has not entered yet.
   const enemyHashes = new WeakMap<readonly Enemy[], string>();
@@ -622,7 +634,7 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
    * turn (a list position, a swap slot) use the slot-ordered hash.
    */
   const partyHash = (s: BattleState, canon = true) =>
-    `${s.wave}|${line(s.front.map((u) => unitHash(u, s.wave)), canon)}|${backHash(s, canon)}|${s.mcCd.map((c) => capCd(c, s.wave)).join(',')}${s.swapped ? 'S' : ''}${starsMatter ? starHash(s) : ''}`;
+    `${s.wave}|${line(s.front.map((u) => unitHash(u, s.wave, cutLeft(s))), canon)}|${backHash(s, canon)}|${s.mcCd.map((c) => capCd(c, s.wave)).join(',')}${s.swapped ? 'S' : ''}${hasShorten ? `c${cutLeft(s)}` : ''}${starsMatter ? starHash(s) : ''}`;
   /**
    * Stars on hand and for next turn (capped at starNeed), and the star
    * regeneration of every unit (front and back: a back unit may come in), as
@@ -1167,12 +1179,11 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
    * of next turn instead is then at least as good (same charge, buffs last one
    * turn longer, same targets), and that line is explored too: the skip branch
    * of X reaches this same clear, then X is still ready next turn. Only when
-   * nothing shortens cooldowns and X cannot come back before the quest ends,
+   * X cannot come back before the quest ends, whatever cuts its cooldown (cutLeft),
    * so the later cooldown costs nothing.
    */
   function delayDominated(end: BattleState): boolean {
-    if (hasShorten) return false;
-    const start = turnStarts[turnStarts.length - 1];
+    const start = turnStarts[turnStarts.length - 1], cut = cutLeft(start);
     const clears = turnClears[turnClears.length - 1];
     const steps = cur();
     let endHash: string | undefined;
@@ -1181,7 +1192,7 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
       if (x.kind === 'np' || x.swap) continue;
       // A skill of a unit that has left the field cannot be delayed.
       if (x.kind === 'skill' && !end.front.some((u) => u?.key === x.unit)) continue;
-      if (start.wave + cooldownOf(x, start) < quest.waves.length) continue;
+      if (start.wave + cooldownOf(x, start) - cut < quest.waves.length) continue;
       // Deferred effects run at a turn end counted from the use: using X a turn
       // later changes them (a delayed buff comes a turn later). Never delayed.
       if (deferredStep(x, start)) continue;

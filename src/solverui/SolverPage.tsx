@@ -9,6 +9,7 @@ import type { OwnedCE, OwnedServant } from '../roster/types';
 import { type NearMiss, type Partial, type Solution, type SolveStats } from '../solver/solve';
 import { equippedMember, type CeFill, type Slot } from '../solver/autocomplete';
 import type { InMsg, OutMsg, Progress } from '../solver/worker-handler';
+import { poolSize, SolverPool } from '../solver/pool';
 import { waveHolds } from '../engine/enemy-turn';
 import { compareHolds, type HoldResult, type HoldSolution } from '../solver/hold';
 import { holdNames, holdView } from './hold';
@@ -79,7 +80,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const lastRun = useRef<{ common: { mc: CompactMC; mcLv: number; constants: Constants; rawQuest: PickedQuest['raw'] }; teams: string[][] } | null>(null);
   const [showText, setShowText] = useState(false);
   const [byBonus, setByBonus] = useState(false);
-  const worker = useRef<Worker | null>(null);
+  const worker = useRef<{ terminate(): void; postMessage(m: InMsg): void } | null>(null);
   /** Complete autocomplete solves of this session, by scope (data, quest, MC) then teamKey. */
   const solveCache = useRef<{ scope: string; entries: Map<string, Solution[]> }>({ scope: '', entries: new Map() });
   const jobId = useRef(0);
@@ -166,7 +167,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const start = (seconds = maxS) => {
     if (problem || !quest || !mc) return;
     worker.current?.terminate();
-    const w = new SolverWorker();
+    const w = new SolverPool(() => new SolverWorker(), isAuto ? poolSize(navigator) : 1);
     worker.current = w;
     const id = ++jobId.current;
     const map = new Map<string, TeamMember>();
@@ -215,8 +216,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     setSavedKeys(new Set());
     setFound([]); setHolds(null); setStats(null); setBest(undefined); setClosest(null); setCeHints([]); setHinting(false); setUpgrades(null); setExhausted(null); setStoppedByUser(false); setError(null); setRunning(true);
 
-    w.onmessage = (e: MessageEvent<OutMsg>) => {
-      const m = e.data;
+    w.onmessage = ({ data: m }) => {
       if (m.id !== jobId.current) return;
       if (m.type === 'solution') setFound((f) => [...f, { solution: m.solution, team: m.team }]);
       else if (m.type === 'progress') setStats(m.stats);

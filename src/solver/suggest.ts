@@ -18,6 +18,8 @@ const CHARGE = 1.5, SPARE = 0.08;
 const WANTED = 1.15;
 /** How much later every further team of the same attacker is tried. */
 const AGAIN = 0.1;
+/** A charge CE on a helper is seldom what is missing: later than the same team without it. */
+const HELPER_CE = 0.4;
 /** A friend's attacker comes after the user's own of the same strength. */
 const FRIEND_PENALTY = 0.2;
 
@@ -173,7 +175,7 @@ export function suggestTeams({ slots, roster, supportPool, usual = [], mc, mcLv,
     for (const loadout of dress(p)) {
       const put = (m: TeamMember) => { const l = loadout.find((x) => x.key === m.key); return l ? worn(m, l.ce) : m; };
       const s = run(put(p.hit), helpers.map(put)), o = p.opener && strike(put(p.opener), [], waves.slice(0, 1), mc, mcLv, constants);
-      if (s) out.push({ team, loadout, hit: p.hit.key, two: !!p.opener, v: rate(s, o ? { m: p.opener!, s: o } : null, helpers, p.hit) - (isFriend.has(p.hit) ? FRIEND_PENALTY : 0) });
+      if (s) out.push({ team, loadout, hit: p.hit.key, two: !!p.opener, v: rate(s, o ? { m: p.opener!, s: o } : null, helpers, p.hit) - (isFriend.has(p.hit) ? FRIEND_PENALTY : 0) - (!p.opener && loadout.some((l) => l.key !== p.hit.key) ? HELPER_CE : 0) });
     }
   }
   // Every further team of the same attacker comes a little later, and the same party with friend and own swapped last.

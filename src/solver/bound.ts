@@ -77,7 +77,7 @@ const cutsAny = (u: Unit) => {
 };
 
 /** The most turns of cooldown the party (back line included) can still take off one skill on turns T..W. */
-function cutUntil(s: BattleState, W: number, c: BoundCtx): number {
+export function cutUntil(s: BattleState, W: number, c: BoundCtx): number {
   const T = s.wave, turns = W - T + 1, all = [...s.front, ...s.back].filter((u): u is Unit => u !== null);
   // Skill Reload (append 5): one turn off a skill after its first use.
   let fixed = all.some((u) => u.reload) ? 1 : 0;
