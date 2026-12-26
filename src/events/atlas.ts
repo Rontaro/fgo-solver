@@ -37,7 +37,7 @@ interface RawDetail extends RawRewards {
 interface RawMissions { id: number; startedAt: number; endedAt: number; missions: { detail: string }[] }
 interface RawNp { card: string; name?: string; rank?: string; detail?: string; functions?: { funcType: string; funcTargetType: string }[] }
 
-async function atlas<T>(path: string): Promise<T> {
+export async function atlas<T>(path: string): Promise<T> {
   const res = await fetch(ATLAS + path, { signal: AbortSignal.timeout(45_000) });
   if (!res.ok) throw new Error(`Atlas Academy: HTTP ${res.status}`);
   return (await res.json()) as T;
@@ -53,7 +53,7 @@ const inFlight = new Map<string, Promise<unknown>>();
  * `load`'s result, kept in IndexedDB for `ttl` ms. An older copy is used, marked stale, when Atlas Academy does not
  * answer. Callers asking for the same key together share one download.
  */
-function cached<T extends object>(key: string, ttl: number, load: () => Promise<T>): Promise<T & { stale?: boolean }> {
+export function cached<T extends object>(key: string, ttl: number, load: () => Promise<T>): Promise<T & { stale?: boolean }> {
   const run = async (): Promise<T & { stale?: boolean }> => {
     const old = await get<{ at: number; value: T }>(key).catch(() => undefined);
     if (old && Date.now() - old.at < ttl) return old.value;

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link } from '../app/Link';
+import { servantPath } from '../app/router';
 import { useRegionData } from '../app/RegionData';
 import type { CompactServant, Region } from '../data/types';
 import { artOf } from '../events/atlas';
@@ -52,6 +54,7 @@ function Detail({ s, region, owned, busy, onAdd, onClose }: {
         <button type="button" onClick={onClose} aria-label={tt.common.close} className="ml-auto block px-2 text-night-400 hover:text-night-100">✕</button>
         <ServantCard region={region} npId={s.npId} known={{ card: s.np?.card ?? s.supportNp?.card ?? null, target: servantType(s) }}
           servant={{ id: s.id, name: s.name, className: s.className, rarity: s.rarity, attribute: s.attribute, atk: s.atkMax ?? 0, hp: s.hpMax ?? 0, art: artOf(region, s.id) }} />
+        <Link to={servantPath(s.collectionNo)} className="block w-full rounded border border-gold-500/50 px-3 py-2 text-center text-sm text-gold-300 hover:border-gold-400">{tt.catalog.fullPage}</Link>
         {s.unsupported.length > 0 && (
           <div className="rounded border border-amber-900 bg-amber-950/40 p-2 text-xs text-amber-300">
             <p className="mb-1 font-semibold">{tt.catalog.unsupportedHeading}</p>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PATHS, pageFor } from './router';
+import { PATHS, pageFor, servantNo, servantPath } from './router';
 
 describe('pageFor', () => {
   it('maps the known paths', () => {
@@ -22,6 +22,14 @@ describe('pageFor', () => {
     expect(pageFor('/application')).toBe('landing');
     expect(pageFor('/about/more')).toBe('landing');
     expect(pageFor('/index.html')).toBe('landing');
+  });
+
+  it('reads the servant of an address', () => {
+    expect(pageFor(servantPath(431))).toBe('servant');
+    expect(servantNo(servantPath(431))).toBe(431);
+    expect(servantNo('/servants/431/')).toBe(431);
+    expect(servantNo('/servants')).toBeNull();
+    expect(servantNo('/servants/x')).toBeNull();
   });
 
   it('round-trips every page path', () => {
