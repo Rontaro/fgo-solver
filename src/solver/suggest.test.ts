@@ -4,7 +4,7 @@ import type { Quest, TeamMember } from '../engine/state';
 import { altria, castoria, siegfried, kaleidoscope, mcCombat, constants, member } from '../engine/test-helpers';
 import { autocomplete, type AutocompleteRequest, type Slot } from './autocomplete';
 import { solve } from './solve';
-import { dressTeam, suggestTeams, type SuggestRequest } from './suggest';
+import { dressTeam, strike, suggestTeams, wavesOf, type SuggestRequest } from './suggest';
 import { handleMessage, type OutMsg } from './worker-handler';
 
 const fill = (value: number) => Array.from({ length: 10 }, () => ({ value, turns: 3, count: -1 }));
@@ -30,6 +30,14 @@ describe('suggestTeams', () => {
     const t = suggestTeams(base);
     expect(names(t[0]!.team)[0]).toBe('r-saber');
     expect(new Set(names(t[0]!.team))).toEqual(new Set(['r-saber', 'r-buffer', 'r-charger', 'p-friend']));
+  });
+  it('a third helper counts when the Mystic Code swaps one in, and only then', () => {
+    const third = helper('r-third', [effect('gainNp', 4000), effect('atkUp', 400)]), run = (helpers: TeamMember[], mc = mcCombat) => strike(saber, helpers, wavesOf(quest), mc, 10, constants)!;
+    const two = run([friend, buffer]), three = run([friend, buffer, third]);
+    expect(three.charge).toBeCloseTo(two.charge + 0.4);
+    three.margins.forEach((x, i) => expect(x).toBeGreaterThan(two.margins[i]!));
+    const still = { ...mcCombat, skills: mcCombat.skills.filter((k) => !k.effects.some((e) => e.kind === 'orderChange')) };
+    expect(run([friend, buffer, third], still)).toEqual(run([friend, buffer], still));
   });
   it('the class against these enemies decides between two attackers', () => {
     const archer = member({ ...siegfried, className: 'archer', id: 7000, collectionNo: 7000 } as CompactServant, 'r-first');

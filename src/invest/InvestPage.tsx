@@ -13,7 +13,7 @@ import { SkillPlan } from '../roster/SkillPlan';
 import type { RosterDoc } from '../roster/types';
 import { investKey, rankInvests, type Invest, type InvestResult } from '../solver/invest';
 import type { InMsg, InvestPayload, OutMsg } from '../solver/worker-handler';
-import { cePoolFor, eventCesFor } from '../solverui/eventCes';
+import { cePoolFor, eventPicksFor } from '../solverui/eventCes';
 import { defaultMc, ownedToMember, supportMember } from '../solverui/members';
 import { fetchQuest } from '../solverui/QuestPicker';
 import { loadFavs, loadPlan, loadRecent, savePlan, type RecentNode } from '../solverui/questPrefs';
@@ -111,7 +111,7 @@ export function InvestPage({ onLoad }: { onLoad: (l: Omit<SolverLoad, 'n'>) => v
         try { questFromAtlas(rawQuest); } catch { put(i, { status: 'unsupported' }); return; }
         if (!mine()) return;
         const payload: InvestPayload = { kind: 'invest', rawQuest, eventId, mc, mcLv: MC_LV, constants: data.constants, roster: members, friends, helpers, maxMs: NODE_MS,
-          pool: { ...cePoolFor(data.ces, eventCesFor(data.ces, rawQuest, eventId), doc.ces, []), rest: [] } };
+          pool: { ...cePoolFor(data.ces, eventPicksFor(data.ces, rawQuest, eventId), doc.ces, []), rest: [] } };
         const { result } = await ask(payload, live.current);
         put(i, { status: 'done', result, payload });
         if (result) for (const o of result.options) all.push({ node: i, ...o });

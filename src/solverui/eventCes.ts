@@ -22,6 +22,14 @@ export function eventCesFor(ces: readonly CompactCE[], raw: RawQuest, eventId: n
     .sort((a, b) => b.collectionNo - a.collectionNo);
 }
 
+/** The CEs who plays the event has at hand: the ones of eventCesFor first, then the ones that give more of its items or points (many of them charge the NP too). */
+export function eventPicksFor(ces: readonly CompactCE[], raw: RawQuest, eventId: number): CompactCE[] {
+  const tied = eventCesFor(ces, raw, eventId);
+  if (!eventId) return tied;
+  const more = ces.filter((c) => !c.unsupported.length && !tied.includes(c) && [...(c.bonus ?? []), ...(c.bonusMlb ?? [])].some((b) => b.eventId === eventId));
+  return [...tied, ...more.sort((a, b) => Number(canHelp(b)) - Number(canHelp(a)) || b.collectionNo - a.collectionNo)];
+}
+
 /** A CE's drop bonus for an event (extra items per drop, all items summed), MLB or not. */
 export function ceDropBonus(ce: CompactCE, mlb: boolean, eventId: number): number {
   return ((mlb ? ce.bonusMlb : ce.bonus) ?? []).reduce((a, b) => a + (b.eventId === eventId && b.kind === 'drop' ? b.value : 0), 0);
@@ -71,7 +79,7 @@ export function usualCes(ces: readonly CompactCE[], owned: readonly OwnedCE[], u
 export function cePoolFor(ces: readonly CompactCE[], eventCes: readonly CompactCE[], owned: readonly OwnedCE[], usedByRoster: readonly number[]): CePool {
   const best = (ce: CompactCE): CeFillChoice => ({ ce, mlb: true, lv: ce.atkGrowth.length });
   const have = new Set(owned.map((o) => o.collectionNo));
-  const easy = new Set([...ces.filter((c) => have.has(c.collectionNo)), ...commonCes(ces), ...eventCes]);
+  const easy = new Set([...ces.filter((c) => have.has(c.collectionNo)), ...commonCes(ces), ...eventCes.filter(canHelp)]);
   return {
     own: freeCopies(ces, owned, usedByRoster),
     any: [...easy].map(best),

@@ -19,7 +19,7 @@ import type { UpgradeHints } from '../solver/upgrades';
 import type { CeHint } from '../solver/ces';
 import { defaultMc, describeTurns, formatTurns, otherSwapMcs, ownedToMember, slotEnemyNames, supportMember, SUPPORT_POOL_CAP, type CeChoice } from './members';
 import { QuestPicker, type PickedQuest, type QuestPreset } from './QuestPicker';
-import { cePoolFor, eventCeFill, withFriendCes, usualCes, eventCesFor } from './eventCes';
+import { cePoolFor, eventCeFill, withFriendCes, usualCes, eventCesFor, eventPicksFor } from './eventCes';
 import { compareFound, spreadTeams } from './order';
 import { clearName } from '../catalog/catalog';
 import { friendNeed, type FriendNeed } from './friendNeed';
@@ -154,6 +154,8 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
   const chosenMc = data.mcs.find((m) => m.id === mcId), mc = chosenMc;
   // Event bonus CEs of the chosen node, and the ones the team does not use yet (improvement hint).
   const eventCes = quest ? eventCesFor(data.ces, quest.raw, quest.eventId) : [];
+  // With the ones for drops and points: to pick from, and first among the CEs suggested to a team without a 3T.
+  const eventPicks = quest ? eventPicksFor(data.ces, quest.raw, quest.eventId) : [];
   const unusedEventCes = eventCes.filter((c) => !slots.some((s) => s.ceNo === c.collectionNo));
 
   const ceOf = (s: SlotState): CeChoice => ({ ce: s.ceNo === null ? null : data.ces.find((c) => c.collectionNo === s.ceNo) ?? null, lv: s.ceLv, mlb: s.ceMlb });
@@ -253,12 +255,12 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
       msg = { type: 'solve', id, payload: { ...common, kind: 'autocomplete', slots: acSlots, roster, supportPool, ceFill,
         supportKeys: [...map.keys()].filter((k) => /^[sl]\d/.test(k)),
         cache: [...solveCache.current.entries],
-        ownKeys: [...map.keys()].filter((k) => k.startsWith('r')), eventId: quest.eventId, cePool: cePoolFor(data.ces, eventCes, ownedCes, rosterCes),
+        ownKeys: [...map.keys()].filter((k) => k.startsWith('r')), eventId: quest.eventId, cePool: cePoolFor(data.ces, eventPicks, ownedCes, rosterCes),
         maxPerTeam: Math.max(1000, Math.min(5000, common.maxMs / 10)) } };
     } else {
       const usual = usualCes(data.ces, ownedCes, rosterCes);
       ceFill = { roster: [], support: null, usual };
-      msg = { type: 'solve', id, payload: { ...common, kind: 'team', team, usual, eventId: quest.eventId, cePool: cePoolFor(data.ces, eventCes, ownedCes, rosterCes), ownKeys: team.filter((m) => m.key.startsWith('r')).map((m) => m.key) } };
+      msg = { type: 'solve', id, payload: { ...common, kind: 'team', team, usual, eventId: quest.eventId, cePool: cePoolFor(data.ces, eventPicks, ownedCes, rosterCes), ownKeys: team.filter((m) => m.key.startsWith('r')).map((m) => m.key) } };
     }
     members.current = map;
     lastRun.current = { common: { mc, mcLv: MC_LV, constants: data.constants, rawQuest: quest.raw }, teams: isAuto ? [] : [team.map((m) => m.key)] };
@@ -517,7 +519,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
       {guide && <Guide servants={owned.length} ces={ownedCes.length} quest={!!quest} onRoster={onRoster} onExample={canExample ? loadExample : undefined} onClose={() => { setGuide(false); hideGuide(); }} />}
       <QuestPicker region={region} wars={data.quests} onChange={setQuest} preset={preset} />
       <TeamBuilder slots={slots} setSlots={setSlots} servants={data.servants} ces={data.ces} mcs={data.mcs} owned={owned}
-        mcId={mcId} setMcId={setMcId} maxS={maxS} setMaxS={setMaxS} isAuto={isAuto} defaultMaxS={DEFAULT_MAX_S} onSaveTeam={saveTeam} onShareTeam={share} ownedCes={ownedCes} eventCes={eventCes} advise={advise} />
+        mcId={mcId} setMcId={setMcId} maxS={maxS} setMaxS={setMaxS} isAuto={isAuto} defaultMaxS={DEFAULT_MAX_S} onSaveTeam={saveTeam} onShareTeam={share} ownedCes={ownedCes} eventCes={eventPicks} advise={advise} />
       {note && <p role="status" className="text-sm text-gold-300">{note}</p>}
       </div>
       <section ref={results} className={`panel scroll-mt-4 space-y-4 ${run || error ? '' : 'hidden lg:block'} ${sorted.length > 0 ? 'border-gold-500 shadow-[0_0_40px_rgba(217,184,108,0.12)]' : ''}`}>

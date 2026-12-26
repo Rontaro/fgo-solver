@@ -1,6 +1,6 @@
 import type { CompactMC, Constants, Skill } from '../data/types';
 import { fireNp } from '../engine/np';
-import { initBattle, useSkill as cast, type Quest, type TeamMember } from '../engine/state';
+import { initBattle, useMc as castMc, useSkill as cast, type BattleState, type Quest, type TeamMember } from '../engine/state';
 import type { CeFillChoice, Slot } from './autocomplete';
 import type { FirePlan } from './solve';
 
@@ -53,18 +53,28 @@ export interface Strike {
   charge: number; refunds: number[];
 }
 
-/** Every wave alone, with every skill of the helpers (two at most: the front line) and its own on the attacker. */
+/** The skill of the Mystic Code that swaps two members, by index (-1: none). */
+const swapOf = (mc: CompactMC) => mc.skills.findIndex((k) => k.effects.some((e) => e.kind === 'orderChange'));
+
+/** Every wave alone, with every skill of the helpers (the front line: two, and a third one that a swap brings in) and its own on the attacker. */
 export function strike(m: TeamMember, helpers: readonly TeamMember[], waves: readonly Wave[], mc: CompactMC, mcLv: number, constants: Constants): Strike | null {
-  const out: Strike = { margins: [], charge: 0, refunds: [] };
+  const out: Strike = { margins: [], charge: 0, refunds: [] }, swap = helpers.length > 2 ? swapOf(mc) : -1;
   try {
     for (const [w, q] of waves.entries()) {
       const ready = (npLv: number) => {
         let s = initBattle([{ ...m, npLv }, ...helpers.map((h, i) => ({ ...h, key: `h${i}` }))], mc, mcLv, q, constants);
-        for (const u of s.front.slice().reverse()) for (const k of u?.svt.skills ?? []) {
-          if (!q.last && lateSleep(k)) continue;
-          // Unusable skill (unsupported, sealed...): the estimate does without.
-          try { s = cast(s, u!.key, k.num as 1 | 2 | 3, m.key); } catch { /* next */ }
-        }
+        const all = (u: BattleState['front'][number]) => {
+          for (const k of u?.svt.skills ?? []) {
+            if (!q.last && lateSleep(k)) continue;
+            // Unusable skill (unsupported, sealed...): the estimate does without.
+            try { s = cast(s, u!.key, k.num as 1 | 2 | 3, m.key); } catch { /* next */ }
+          }
+        };
+        const [hit, ...front] = s.front;
+        for (const u of front.reverse()) all(u);
+        // Who may not leave (stunned by its own skill): the estimate does without the third.
+        if (swap >= 0) try { s = castMc(s, swap, mc, mcLv, undefined, [2, 0]); all(s.front[2]!); } catch { /* two helpers */ }
+        all(hit!);
         return s;
       };
       const s = ready(m.npLv), u = s.front[0];
@@ -108,9 +118,9 @@ export function suggestTeams({ slots, roster, supportPool, usual = [], friendCe,
   const waves = wavesOf(quest);
   const run = (m: TeamMember, helpers: readonly TeamMember[]) => strike(m, helpers, waves, mc, mcLv, constants);
   const lockedHelp = locked.filter(helps);
-  const swaps = mc.skills.some((k) => k.effects.some((e) => e.kind === 'orderChange'));
-  /** Helpers that get to act: an opener that stays on the field keeps a seat, unless the Mystic Code swaps it out. */
-  const seatsOf = (opener: TeamMember | null) => (opener && !leavesField(opener) && !swaps ? 1 : 2);
+  const swaps = swapOf(mc) >= 0;
+  /** Helpers that get to act: two next to the attacker, one more when the Mystic Code swaps; an opener that stays on the field keeps a seat. */
+  const seatsOf = (opener: TeamMember | null) => (swaps ? 3 : 2) - (opener && !leavesField(opener) ? 1 : 0);
 
   /** 0 = everything is there, below = what is missing, a little above for what is more than needed. */
   const rate = (s: Strike, opener: { m: TeamMember; s: Strike } | null, helpers: readonly TeamMember[], hit: TeamMember): number => {

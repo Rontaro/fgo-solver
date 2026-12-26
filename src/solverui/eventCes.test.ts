@@ -5,7 +5,7 @@ import questRaw from '../../test/fixtures/quest-ghost-invention.json';
 import prisonRaw from '../../test/fixtures/quest-prison-ruins.json';
 import { compactCE } from '../data/compact';
 import type { RawQuest } from '../engine/quest';
-import { cePoolFor, ceDropBonus, eventCeFill, eventCesFor } from './eventCes';
+import { cePoolFor, ceDropBonus, eventCeFill, eventCesFor, eventPicksFor } from './eventCes';
 
 const oni = compactCE(oniRaw as any);
 const kscope = compactCE(kscopeRaw as any);
@@ -17,6 +17,14 @@ describe('eventCesFor', () => {
   });
   it('none on a node outside the event', () => {
     expect(eventCesFor([kscope, oni], prisonRaw as unknown as RawQuest, 0)).toEqual([]);
+  });
+});
+
+describe('eventPicksFor', () => {
+  const farm = { ...kscope, id: 950, collectionNo: 950, bonusMlb: [{ eventId: 80494, item: 1, kind: 'point' as const, value: 600 }] };
+  it('the CEs for drops and points come after the ones with an effect here, the others of the game do not', () => {
+    expect(eventPicksFor([kscope, farm, oni], questRaw as unknown as RawQuest, 80494).map((c) => c.collectionNo)).toEqual([oni.collectionNo, 950]);
+    expect(eventPicksFor([kscope, farm, oni], prisonRaw as unknown as RawQuest, 0)).toEqual([]);
   });
 });
 
