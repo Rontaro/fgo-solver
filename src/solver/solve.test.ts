@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { CompactMC, CompactServant, Effect, EffectKind, TargetKind } from '../data/types';
 import type { Enemy, Quest, TeamMember, Buff } from '../engine/state';
 import { altria, castoria as castoriaFull, siegfried, kaleidoscope, mcCombat, prisonRuins, constants, member } from '../engine/test-helpers';
-import { solve, replay, simulate, type Solution, type SolveOptions } from './solve';
+import { Keep, solve, replay, simulate, type Solution, type SolveOptions } from './solve';
 import { bruteMinActions } from './brute-reference';
 import { initBattle, endTurn, nextWave } from '../engine/state';
 import { fireNp } from '../engine/np';
@@ -243,6 +243,33 @@ describe('solve: performance and cancellation', () => {
     expect(r.exhausted).toBe(false);
     expect(performance.now() - t0).toBeLessThan(500);
   });
+});
+
+describe('solve: a search that goes on from where it stopped (Keep)', () => {
+  const team = [altK(), cas('cas'), cas('cas-sup'), member(battery, 'bat')];
+  const wide = [altK(), cas('cas'), cas('cas-sup'), member(siegfried, 'sieg'), member(altria, 'alt2', { npLv: 5 }), member(battery, 'bat')];
+  it.each([['feasible', team, 150000], ['just out of reach', wide, 200000], ['two attackers in the back', wide, 175000]])('%s: stopped again and again, it ends like the whole search', (_, who, hp) => {
+    const q = humanoidQuest([30000, 30000, 30000], [60000, 60000, 60000], [hp]);
+    const whole = run(who, mc3, q, { maxMs: 20_000 });
+    expect(whole.exhausted).toBe(true);
+    const keep = new Keep(), found = new Set<string>();
+    let r = whole, runs = 0, nodes = 0;
+    do {
+      let polls = 0;
+      // Asked once every some hundred nodes: each run is cut after a few (the passes ask too).
+      r = run(who, mc3, q, { keep, cancel: { get cancelled() { return ++polls > 8; } }, onSolution: (s) => found.add(JSON.stringify(s.turns)) });
+      nodes += r.stats.nodes;
+    } while (!r.exhausted && ++runs < 5000);
+    log('resumed:', runs, 'runs', nodes, 'nodes instead of', whole.stats.nodes, 'solutions', found.size, whole.solutions.length);
+    expect(runs).toBeGreaterThan(3);
+    expect(r.exhausted).toBe(true);
+    // Nothing is lost, and a turn walked again may give a few more alternatives.
+    expect(whole.solutions.filter((s) => !found.has(JSON.stringify(s.turns)))).toEqual([]);
+    const turns = [...found].map((x) => JSON.parse(x) as Solution['turns']);
+    expect(turns.every((x) => simulate(who, mc3, 10, q, constants, x).ok)).toBe(true);
+    expect(Math.min(...turns.map((x) => x.flat().filter((s) => s.kind !== 'np').length))).toBe(Math.min(...whole.solutions.map((s) => s.actions)));
+    if (!whole.solutions.length) expect(r.best).toEqual(whole.best);
+  }, 60_000);
 });
 
 // --- brute-force reference -------------------------------------------------

@@ -1,7 +1,7 @@
 import type { CompactCE, CompactMC, Constants, EffectKind } from '../data/types';
 import type { Quest, TeamMember } from '../engine/state';
 import type { Loadout, Suggestion } from './suggest';
-import { further, solve as realSolve, type FirePlan, type Partial, type Solution, type SolveResult } from './solve';
+import { further, Keep, solve as realSolve, type FirePlan, type Partial, type Solution, type SolveResult } from './solve';
 
 /*
  * Team autocomplete: fill the free slots from the roster and the support slots
@@ -157,13 +157,15 @@ export function candidateScore(m: TeamMember, lockedHasDps: boolean): number | n
   return battery + buffs + (!lockedHasDps && isDps(m) ? DPS_BONUS : 0);
 }
 
-/** Suggested teams: a quick look at each, then a deeper one at those it did not settle, every team once before any of its other CE setups. Time per team, the share of the whole time gone when the round ends, and whether the team keeps to its plan (who fires on which waves): most teams are played as they were thought of, and the lines to try are far fewer. */
-const ROUNDS = [[300, 0.15, true], [7000, 0.65, true], [7000, 0.9, false]] as const;
+/** Suggested teams: a quick look at each, then deeper ones at those it did not settle (each goes on from where it stopped, see Keep), every team once before any of its other CE setups. Time per team, the share of the whole time gone when the round ends, and whether the team keeps to its plan (who fires on which waves): most teams are played as they were thought of, and the lines to try are far fewer. */
+const ROUNDS = [[300, 0.1, true], [700, 0.25, true], [4000, 0.8, true], [7000, 0.95, false]] as const;
 /** Lines wanted from one suggested team: more teams are worth more than more lines. */
 const PER_SUGGESTED = 5;
 
 /** States remembered by each worker when several run at once: they share the memory of the page. */
 const PART_MEMO = 1_000_000;
+/** States kept, all the unfinished teams together, to go on from where each stopped: beyond, a team starts again. */
+const KEEP_MAX = 400_000;
 
 interface Cand { m: TeamMember; score: number }
 
@@ -247,6 +249,10 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
   /** How far the best line of a team without a clear got, by partyKey. */
   const close = new Map<string, Partial>();
 
+  /** The unfinished searches of the suggested teams, by partyKey. */
+  const keeps = new Map<string, Keep>();
+  let kept = 0;
+
   const equip = (picked: readonly (TeamMember | null | undefined)[], loadout: Loadout = []): TeamMember[] => {
     let nextCe = 0;
     return slots.flatMap((s, i) => {
@@ -264,7 +270,7 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
   const solvedBy = (team: readonly TeamMember[]) => { const x = seen.get(partyKey(team)); return !!x && results[x.at]!.solutions.length > 0; };
   /** Plans with every line tried. */
   const hopeless = new Set<string>(), planKey = (party: string, fire: FirePlan) => party + JSON.stringify(fire);
-  const attempt = (team: TeamMember[], maxMs: number, maxSolutions?: number, again = false, fire?: FirePlan): void => {
+  const attempt = (team: TeamMember[], maxMs: number, maxSolutions?: number, again?: boolean, fire?: FirePlan): void => {
     const key = teamKey(team), party = partyKey(team), before = seen.get(party);
     if (before?.closed) return;
     const put = (solutions: Solution[], closed: boolean) => {
@@ -278,11 +284,17 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
       return;
     }
     solved = true;
+    const keep = again === undefined ? undefined : keeps.get(party) ?? new Keep(), had = keep?.size ?? 0;
     const r: SolveResult = solve(team, req.mc, req.mcLv, req.quest, req.constants, {
-      maxMs: Math.min(maxMs, left()), cancel: opts.cancel, ...(maxSolutions && { maxSolutions }), ...(again && { noSure: true }), ...(fire && { fire }), ...(req.part && { memoCap: PART_MEMO }),
+      maxMs: Math.min(maxMs, left()), cancel: opts.cancel, ...(maxSolutions && { maxSolutions }), ...(again && { noSure: true }), ...(fire && { fire }), ...(keep && { keep }), ...(req.part && { memoCap: PART_MEMO }),
       onSolution: opts.onSolution && ((s) => opts.onSolution!(s, team)),
     });
     if (r.best) close.set(party, r.best);
+    if (keep) {
+      kept += keep.size - had;
+      // Settled, or no room: the teams before this one are likelier.
+      if (r.solutions.length || (r.exhausted && !fire) || kept > KEEP_MAX) { kept -= keep.size; keeps.delete(party); } else keeps.set(party, keep);
+    }
     // Every line of a plan says nothing about the others.
     if (fire && r.exhausted) { hopeless.add(planKey(party, fire)); if (!r.solutions.length) { put(before ? results[before.at]!.solutions : [], false); return; } }
     if (r.exhausted && !fire) req.cache?.set(key, r.solutions);

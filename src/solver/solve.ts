@@ -117,9 +117,18 @@ export interface SolveOptions {
   maxSolutions?: number;
   /** Memo entries kept before the memo is cleared (default 2M). */
   memoCap?: number;
+  /** Searches of this team that ran out of time: given again, each goes on from where it stopped (what it has tried is not tried again). */
+  keep?: Keep;
   /** Testing only: false turns off the bounds and dominance prunes (the memo stays). */
   prune?: boolean;
 }
+/** The unfinished searches of one team, one for each pass (attackers that count, quest, plan). */
+export class Keep {
+  readonly runs = new Map<string, Search>();
+  /** States remembered. */
+  get size(): number { let n = 0; for (const x of this.runs.values()) n += x.size(); return n; }
+}
+interface Search { run: (opts: SolveOptions) => SolveResult; size: () => number }
 export interface SolveStats {
   nodes: number; memoHits: number; memoSize: number; npFires: number; boundPrunes: number; delayPrunes: number; rawSolutions: number;
   /** Solutions dropped because they did not replay (should stay 0). */
@@ -410,14 +419,21 @@ function solveWide(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
 
 function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
   opts: SolveOptions): SolveResult {
-  const t0 = performance.now();
-  const deadline = t0 + opts.maxMs;
+  if (!opts.keep) return search(team, mc, mcLv, quest, constants, opts).run(opts);
+  const pass = JSON.stringify([opts.fire ?? 0, team.map((m) => [!!m.svt.np, !!m.svt.supportNp, m.svt.skills.map((k) => k.lastTurnOnly?.length ?? 0)]), quest.waves.map((w) => w.map((e) => [e.hp, !!e.noDebuff]))]);
+  let one = opts.keep.runs.get(pass);
+  if (!one) opts.keep.runs.set(pass, one = search(team, mc, mcLv, quest, constants, opts));
+  return one.run(opts);
+}
+
+function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants, opts: SolveOptions): Search {
+  let deadline = 0;
   const memoCap = opts.memoCap ?? 2_000_000;
   const prune = opts.prune ?? true;
   const lastWave = quest.waves.length - 1;
   const mcIdx = mcLv - 1;
-  const stats: SolveStats = { nodes: 0, memoHits: 0, memoSize: 0, npFires: 0, boundPrunes: 0, delayPrunes: 0, rawSolutions: 0, replayFailures: 0, skippedLines: 0, ms: 0 };
-  const solutions: Solution[] = [];
+  let stats: SolveStats = { nodes: 0, memoHits: 0, memoSize: 0, npFires: 0, boundPrunes: 0, delayPrunes: 0, rawSolutions: 0, replayFailures: 0, skippedLines: 0, ms: 0 };
+  let solutions: Solution[] = [];
   const seen = new Set<string>();
   const linesPerStart = new Map<string, number>();
   let best: Partial | null = null;
@@ -708,7 +724,9 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
    * turn start, not only on the node: keys inside the last turn carry the
    * turn start (lastKey).
    * At memoCap the map is cleared, which only costs re-exploration; `seen`
-   * deduplicates the solutions. The memo lives for one solve() call.
+   * deduplicates the solutions. The memo lives as long as the search (see
+   * Keep): a node still open when time runs out is taken out (left), so the
+   * next run goes through it again and skips only what was finished.
    */
   const memo = new Map<string, number>();
   /** Skill/MC steps on the current path (NPs excluded). */
@@ -720,6 +738,8 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
     memo.set(key, acts);
     return true;
   };
+  /** At the end of a visited node: cut short, it counts as not visited. */
+  const leave = (key: string | undefined) => { if (stop && key !== undefined) memo.delete(key); };
   /** Prefix for memo keys inside a turn: the turn start on the last turn (see the memo notes). */
   const lastKey = (s: BattleState) => (s.wave === lastWave ? stateHash(turnStarts[turnStarts.length - 1], true) + '#' : '');
   const tick = () => {
@@ -899,6 +919,8 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
   const turnStarts: BattleState[] = [];
   // Per open turn: end state of each line that cleared it, by its steps (see delayDominated).
   const turnClears: Map<string, BattleState>[] = [];
+  /** The clears of the turns left open when time ran out, by the steps that lead there (Keep). */
+  const openClears = new Map<string, Map<string, BattleState>>(), kept = opts.keep ? true : undefined;
   const cur = () => path[path.length - 1];
 
   function record(p: Partial) { if (further(p, best)) best = p; }
@@ -946,7 +968,10 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
     if (tick()) return;
     if (boundFails(s) || chargeFails(s, false)) return;
     turnStarts.push(s);
-    turnClears.push(new Map());
+    // A turn still open when time ran out finds its clears again (delayDominated compares with them).
+    const line = kept && path.map((x) => stepsKey(x, -1)).join('/'), clears = (line !== undefined && openClears.get(line)) || new Map<string, BattleState>();
+    if (line !== undefined) openClears.delete(line);
+    turnClears.push(clears);
     // A wave with nobody in it (solver/hold.ts: a turn left to the face cards) passes by itself.
     if (!s.enemies.length) { waveCleared(s); turnStarts.pop(); turnClears.pop(); return; }
     moveNode(s, 0);
@@ -956,6 +981,7 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
         for (let bi = 0; bi < s.back.length && !stop; bi++) outNode(s, fi, bi, 0);
       }
     }
+    if (stop && line !== undefined) openClears.set(line, clears);
     turnStarts.pop();
     turnClears.pop();
   }
@@ -973,7 +999,12 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
   function outNode(s: BattleState, fi: number, bi: number, k: number, order = orderFor(s),
     list: readonly Move[] = [...order.filter((m) => m.kind === 'skill' && m.slot === fi), ...(mayReturn(s, fi, bi) ? order.filter((m) => m.kind === 'mc' || m.slot !== fi) : [])]): void {
     if (tick()) return;
-    if (!visit(`${lastKey(s)}O${fi}${bi}${k}${orderMatters ? `o${orderIds.get(order)}` : ''}${stateHash(s, false)}`)) return;
+    const key = `${lastKey(s)}O${fi}${bi}${k}${orderMatters ? `o${orderIds.get(order)}` : ''}${stateHash(s, false)}`;
+    if (!visit(key)) return;
+    outBody(s, fi, bi, k, order, list);
+    leave(key);
+  }
+  function outBody(s: BattleState, fi: number, bi: number, k: number, order: Move[], list: readonly Move[]): void {
     const last = s.wave === lastWave;
     if (k === list.length) {
       for (const o of swapOptions(s, fi, bi, last)) {
@@ -1010,7 +1041,12 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
   /** weigh: the move before may have put a wave out of reach (restFails): this one, or any. */
   function moveNode(s: BattleState, pos: number, order = orderFor(s), weigh: 'now' | 'any' | null = 'any'): void {
     if (tick()) return;
-    if (pos % MEMO_EVERY === 0 && !visit(`${pos === 0 ? (orderMatters ? `o${orderIds.get(order)}` : '') : lastKey(s)}M${pos}|${stateHash(s, pos === 0)}`)) return;
+    const key = pos % MEMO_EVERY === 0 ? `${pos === 0 ? (orderMatters ? `o${orderIds.get(order)}` : '') : lastKey(s)}M${pos}|${stateHash(s, pos === 0)}` : undefined;
+    if (key !== undefined && !visit(key)) return;
+    moveBody(s, pos, order, weigh);
+    leave(key);
+  }
+  function moveBody(s: BattleState, pos: number, order: Move[], weigh: 'now' | 'any' | null): void {
     if (pos === order.length) {
       if (prune && s.wave !== lastWave && wastedCharge(s)) { stats.delayPrunes++; return; }
       if (prune && starsMatter && starsLeftOver(s)) { stats.delayPrunes++; return; }
@@ -1284,7 +1320,12 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
   }
 
   function firePhase(s: BattleState): void {
-    if (!visit(`${lastKey(s)}F${stateHash(s, true)}`)) return;
+    const key = `${lastKey(s)}F${stateHash(s, true)}`;
+    if (!visit(key)) return;
+    fireBody(s);
+    leave(key);
+  }
+  function fireBody(s: BattleState): void {
     const shooters = s.front.filter((u): u is Unit => !!u && u.svt.np !== null && canNp(u) && fires(u.key, s.wave));
     // A charged support NP that charges the others may fill a shooter.
     const fills = s.front.some((u) => !!u && u.gauge >= 10000 && canNp(u) && supportCharge(u) > 0);
@@ -1668,11 +1709,18 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
     if (opts.maxSolutions !== undefined && solutions.length >= opts.maxSolutions) { stop = true; exhausted = false; }
   }
 
-  path.push([]);
-  turnNode(initBattle(team, mc, mcLv, quest, constants));
-
-  solutions.sort(compareSolutions);
-  stats.memoSize = memo.size;
-  stats.ms = performance.now() - t0;
-  return { solutions, best: solutions.length ? null : best, exhausted, stats, closest: null };
+  const run = (o: SolveOptions): SolveResult => {
+    const t0 = performance.now();
+    opts = o; deadline = t0 + o.maxMs;
+    stop = false; exhausted = true; solutions = []; acts = 0;
+    stats = { nodes: 0, memoHits: 0, memoSize: 0, npFires: 0, boundPrunes: 0, delayPrunes: 0, rawSolutions: 0, replayFailures: 0, skippedLines: 0, ms: 0 };
+    path.length = turnStarts.length = turnClears.length = 0;
+    path.push([]);
+    turnNode(initBattle(team, mc, mcLv, quest, constants));
+    solutions.sort(compareSolutions);
+    stats.memoSize = memo.size;
+    stats.ms = performance.now() - t0;
+    return { solutions, best: solutions.length ? null : best, exhausted, stats, closest: null };
+  };
+  return { run, size: () => memo.size };
 }

@@ -28,6 +28,8 @@ const AGAIN = 0.1;
 const HELPER_CE = 0.4;
 /** A friend's attacker comes after the user's own of the same strength. */
 const FRIEND_PENALTY = 0.2;
+/** Measured on twelve 90++ nodes: 6% of those teams had a 3T, a third of the others. */
+const FRIEND_TURNS = 3;
 
 const same = (a: TeamMember, b: TeamMember) => a.key === b.key;
 export const leavesField = (m: TeamMember) => !!m.svt.np?.extra.some((e) => e.kind === 'selfDeath');
@@ -285,9 +287,14 @@ export function suggestTeams({ slots, roster, supportPool, usual = [], friendCe,
   });
   // One attacker with every seat to supports, and two attackers with two supports (for the first wave, or for the single targets): in turn, whatever their marks.
   const byShape = shapes.map((two) => order.filter((x) => x.two === two).sort((a, b) => b.v - a.v)).sort((a, b) => (b[0]?.v ?? -Infinity) - (a[0]?.v ?? -Infinity));
-  return Array.from({ length: Math.max(...byShape.map((l) => l.length)) }, (_, i) => byShape.flatMap((l) => (l[i] ? [l[i]] : [])))
+  // A friend's attacker with the user's supports seldom works where the user's own does not: one turn in FRIEND_TURNS, unless it is the better one.
+  const own = (two: string) => byShape.find((l) => l[0]?.two === two.replace(' friend', ''))?.[0]?.v ?? -Infinity;
+  const turns = byShape.map((l) => ({ l: [...l], every: l[0] && /^(one|opener) friend$/.test(l[0].two) && l[0].v <= own(l[0].two) ? FRIEND_TURNS : 1 }));
+  const mixed: typeof order = [];
+  for (let i = 0; turns.some((x) => x.l.length); i++) for (const x of turns) if (i % x.every === 0 && x.l.length) mixed.push(x.l.shift()!);
+  return mixed
     // The friends without their CE again: autocomplete puts it on, with a key of its own.
-    .flat().map(({ team, loadout, fire }) => ({ fire, team: team.map((m) => (m && isFriend.has(m) ? bare.get(m.key)! : m)), loadout }));
+    .map(({ team, loadout, fire }) => ({ fire, team: team.map((m) => (m && isFriend.has(m) ? bare.get(m.key)! : m)), loadout }));
 }
 
 /** NP charge at the start, from the CE alone. */
