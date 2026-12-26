@@ -1,5 +1,6 @@
 import { ANY_DEBUFF } from '../data/status';
 import { formOf, inForm } from '../data/forms';
+import { typesOf, withNp } from '../data/np-types';
 import type { CompactServant, CompactCE, CompactMC, Constants, Effect, EffectKind, LevelVal, Card, Skill } from '../data/types';
 
 /*
@@ -51,6 +52,8 @@ export interface Unit {
    * the skills (bit num-1) already cut once. Omitted when none.
    */
   readonly reload?: number; readonly reloaded?: number;
+  /** The NP type picked with a skill (data/np-types.ts), while it lasts: svt is the view with that NP. */
+  readonly npPick?: { readonly pick: string; readonly turns: number };
   /** The buffs it casts fail (CompactServant.castBlockTraits of a party member). */
   readonly castBlocked?: true;
   /** HP left, tracked only for servants with lossHp effects (CompactServant.hp, no HP fou). */
@@ -509,7 +512,7 @@ function syncDraft(d: EffectDraft): void {
  * NP's target); without it, soleTarget().
  */
 export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: string | null, targetKey?: string, enemyTarget?: number): void {
-  if (v.value === 0 || e.kind === 'orderChange' || !effectActive(e, d.cond)) return;
+  if (v.value === 0 || e.kind === 'orderChange' || e.kind === 'npType' || !effectActive(e, d.cond)) return;
   // Who of the allies on the field has the traits asked for (Effect.allies).
   const who = e.allies ? d.front.filter((u) => u && !(e.allies!.others && u.key === casterKey) && u.svt.traits.some((t) => e.allies!.traits.includes(t))).length : 0;
   if (e.allies && e.kind !== 'gainNpPerEnemy') {
@@ -756,8 +759,11 @@ export function syncAuras<S extends { front: readonly (Unit | null)[]; back: rea
   return { ...s, front: s.front.map((u) => (u ? fix(u) : null)), back: s.back.map(fix) };
 }
 
-/** opt: also pick the skill's star-cost option (Skill.starOption), spending its stars first. */
-export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, targetKey?: string, opt?: boolean): BattleState {
+/**
+ * opt: also pick the skill's star-cost option (Skill.starOption), spending its stars first.
+ * pick: the NP type, for a skill that asks for it (Skill.npPick; none = the one it starts with).
+ */
+export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, targetKey?: string, opt?: boolean, pick?: string): BattleState {
   const d = draft(state);
   const ui = frontIndex(d.front, unitKey);
   const u = d.front[ui]!;
@@ -775,6 +781,13 @@ export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, ta
   }
   for (const e of skill.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey);
   if (opt) for (const e of skill.starOption!.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey);
+  const type = skill.effects.find((e) => e.kind === 'npType');
+  if (type) {
+    const x = d.front[ui]!, to = pick ?? null;
+    if (to !== null && !typesOf(x.svt).some((y) => y.pick === to)) throw new Error(`${unitKey} has no ${to} NP`);
+    const svt = usableServant(withNp(x.svt, to)), { npPick: _, ...rest } = x;
+    d.front[ui] = svt.npBase ? { ...rest, svt, npPick: { pick: to!, turns: type.lv[idx].turns } } : { ...rest, svt };
+  }
   const after = d.front[ui]!;
   const cd: [number, number, number] = [after.cd[0], after.cd[1], after.cd[2]];
   cd[i] = skill.cooldown[idx];
@@ -854,6 +867,10 @@ function tick(u: Unit): Unit | null {
   // A skill seal / stun active this turn stops the cooldowns (Chaldea
   // canSkillCoolDown; checked before the buffs tick: the conservative side).
   let out: Unit = changed ? { ...u, buffs, cd: canSkill(u) ? sub3(u.cd, 1) : u.cd } : u;
+  if (u.npPick && u.npPick.turns > 0) {
+    const { npPick, ...rest } = out;
+    out = npPick!.turns > 1 ? { ...rest, npPick: { ...npPick!, turns: npPick!.turns - 1 } } : { ...rest, svt: usableServant(withNp(u.svt, null)) };
+  }
   if (u.pending.length) {
     const left: Pending[] = [];
     const due: Pending[] = [];

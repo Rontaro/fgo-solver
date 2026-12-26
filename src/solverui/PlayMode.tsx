@@ -49,7 +49,7 @@ export function PlayMode({ turns, unit, name, enemyAt, hold, mcName, title, onCl
   const face = (k: string | undefined, size = 56) => <FaceIcon face={unit(k)?.svt.face} name={name(k)} size={size} />;
   const row = (it: TurnItem): { icon: React.ReactNode; what: string; about?: string } => {
     switch (it.kind) {
-      case 'skill': return { icon: face(it.unit), what: `${t.skill(it.num)}${it.opt ? ` ${w.starOptShort}` : ''}`, about: who(it, it.unit) };
+      case 'skill': return { icon: face(it.unit), what: `${t.skill(it.num)}${it.opt ? ` ${w.starOptShort}` : ''}${it.pick !== undefined ? ` · ${w.npType(it.pick)}` : ''}`, about: who(it, it.unit) };
       case 'mc': return { icon: <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md bg-violet-900/60 font-bold text-violet-200 ring-1 ring-violet-700">MC</span>, what: t.skill(it.num), about: it.name ?? mcName };
       case 'swap': return { icon: face(it.out), what: w.orderChange, about: who(it, it.out) };
       case 'np': return { icon: face(it.unit), what: 'NP', about: who(it, it.unit) };

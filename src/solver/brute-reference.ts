@@ -1,6 +1,7 @@
 // Brute-force reference for the solver tests (not used by the app). Based on
 // the review's reference: no relevance rules, bounds or dominance, every
 // target, the order change at any point of a turn, exact-state memo.
+import { typesOf } from '../data/np-types';
 import type { CompactMC, Constants } from '../data/types';
 import {
   initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, chooseTarget,
@@ -52,6 +53,8 @@ export function bruteMinActions(team: readonly TeamMember[], mc: CompactMC, mcLv
         if (done.has(id) || u.cd[sk.num - 1] > 0) continue;
         const tg = sk.effects.some((e) => e.target === 'ptOne') ? frontKeys(s) : [undefined];
         const opts = tg.map((t) => (x: BattleState) => castSkill(x, u.key, sk.num, t));
+        // The NP type a skill asks for.
+        if (sk.effects.some((e) => e.kind === 'npType')) opts.push(...typesOf(u.svt).filter((y) => y.np).flatMap((y) => tg.map((t) => (x: BattleState) => castSkill(x, u.key, sk.num, t, false, y.pick))));
         // The star-cost option (castSkill throws without the stars).
         if (sk.starOption) opts.push(...tg.map((t) => (x: BattleState) => castSkill(x, u.key, sk.num, t, true)));
         res.push({ id, opts });

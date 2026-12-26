@@ -1,5 +1,6 @@
 import type { CompactMC, Constants, Effect } from '../data/types';
 import { inForm } from '../data/forms';
+import { typesOf, withNp } from '../data/np-types';
 import { STATUS_TRAITS } from '../data/status';
 import { affKey, affinity, effectActive, isEnemyDebuff, layoutOf, skillEffects, usableServant, type BattleState, type Buff, type Enemy, type Quest, type Unit } from '../engine/state';
 import { npDamage } from '../engine/damage';
@@ -208,7 +209,9 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
   function missingWith(pool0: readonly Unit[], W: number, cut: number): number {
     // A unit with forms may switch: both kits count (optimistic), the other one
     // at its own ATK (a form that is another servant, Aoko).
-    const pool = !pool0.some((u) => u.svt.forms) ? pool0 : pool0.flatMap((u) => {
+    // The same for one whose skill picks the NP's type: any of them.
+    const pool = !pool0.some((u) => u.svt.forms || u.svt.npTypes) ? pool0 : pool0.flatMap((u) => {
+      if (typesOf(u.svt).length) return typesOf(u.svt).map((x) => ({ ...u, svt: withNp(u.svt, x.pick) }));
       if (!u.svt.forms) return [u];
       const svt = usableServant(inForm(u.svt, u.svt.form === 'low' ? 'high' : 'low'));
       return [u, { ...u, svt, atk: u.atk + Math.max(0, svt.atkGrowth[u.lv - 1] - u.svt.atkGrowth[u.lv - 1]) }];

@@ -6,6 +6,8 @@ import type { HoldView } from './hold';
 import type { TurnItem } from './members';
 import { useT } from '../i18n';
 
+const NP_TYPE: Record<string, string> = { quick: 'bg-green-700 text-white', arts: 'bg-blue-700 text-white', buster: 'bg-red-700 text-white' };
+
 type Lookup = (key: string | undefined) => TeamMember | undefined;
 /** Enemy name in a field slot at the start of turn t's wave, when known. */
 type EnemyAt = (turn: number, slot: number) => string | undefined;
@@ -50,10 +52,11 @@ function Item({ it, unit, enemy }: { it: TurnItem; unit: Lookup; enemy: (slot: n
   }
   if (it.kind === 'skill') {
     const target = unit(it.target);
-    const label = t.skill(who(it.unit), it.num) + (it.opt ? t.starOpt : '') + (it.target ? t.on(who(it.target)) : '');
+    const label = t.skill(who(it.unit), it.num) + (it.opt ? t.starOpt : '') + (it.pick !== undefined ? `, ${t.npType(it.pick)}` : '') + (it.target ? t.on(who(it.target)) : '');
     return (
       <span className="flex items-center gap-1" title={label}>
         <Unit m={unit(it.unit)} pos={at(it.unit)} label={`S${it.num}${it.opt ? t.starOptShort : ''}`} />
+        {it.pick !== undefined && <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${NP_TYPE[it.pick] ?? 'bg-night-800 text-night-100'}`}>{t.npType(it.pick)}</span>}
         {it.target && <><Arrow /><Unit m={target} pos={at(it.target)} size={28} /></>}
       </span>
     );

@@ -20,6 +20,10 @@ import type { Solution } from '../solver/solve';
  * game: FGA's special targets [Ch2A] (do not expend) / [Ch2B] (expend), after
  * the skill letter; with an ally target too, both go in a multi-target group
  * "([Ch2X]<ally>)" (FGA SkillMakerChoice2Target: choice first, then the ally).
+ *
+ * A skill that asks for the NP type (Skill.npPick): [Ch3A]-[Ch3C] with three
+ * types (Space Ishtar), 7 / 8 with two (Emiya; FGA wiki, Command Editor), by
+ * their place on the screen. The order is the game's, not checked in FGA.
  */
 export function toFgaCommand(solution: Solution & { hold?: { wave: number } }, team: readonly (Pick<TeamMember, 'key'> & { svt?: CompactServant })[],
   rounds: readonly (boolean | undefined)[] = []): string {
@@ -37,7 +41,9 @@ export function toFgaCommand(solution: Solution & { hold?: { wave: number } }, t
         const p = pos(s.unit);
         if (p < 0) throw new Error(`unit ${s.unit} not on the front line`);
         const svt = team.find((m) => m.key === s.unit)?.svt;
-        const choice = svt?.skills.find((k) => k.num === s.num)?.starOption ? (s.opt ? '[Ch2B]' : '[Ch2A]') : '';
+        const sk = svt?.skills.find((k) => k.num === s.num);
+        const slot = svt?.npTypes?.find((x) => (s.pick === undefined ? !x.np : x.pick === s.pick))?.slot ?? 0;
+        const choice = sk?.npPick ? (sk.npPick > 2 ? `[Ch3${'ABC'[slot]}]` : '78'[slot]!) : sk?.starOption ? (s.opt ? '[Ch2B]' : '[Ch2A]') : '';
         const to = target(s.target);
         out += 'abcdefghi'[p * 3 + (s.num ?? 1) - 1] + (choice && to ? `(${choice}${to})` : choice + to);
       } else if (s.kind === 'mc') {

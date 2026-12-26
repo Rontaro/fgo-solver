@@ -379,6 +379,7 @@ export const en = {
     skill: (name: string, num: number) => `${name} skill ${num}`,
     starOpt: ', expending C. Stars',
     starOptShort: '★',
+    npType: (pick: string) => ({ quick: 'Quick NP', arts: 'Arts NP', buster: 'Buster NP' } as Record<string, string>)[pick] ?? pick,
     mc: (name: string, num: number) => `${name} (MC skill ${num})`,
     orderChange: 'Order change',
     margins: 'Margins per wave',

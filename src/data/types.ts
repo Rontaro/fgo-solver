@@ -61,6 +61,9 @@ export type EffectKind =
   // Ptolemaios, or into its other servant id, Aoko): Effect.toForm, see
   // data/forms.ts.
   | 'transform'
+  // The holder's NP changes type, the one picked with the skill (Atlas
+  // tdTypeChange): CompactServant.npTypes, see data/np-types.ts.
+  | 'npType'
   // A buff that only carries traits (Effect.buffTraits), counted by a
   // damageNpIndividualSum on the holder's own buffs (NoblePhantasm.sum.buffs):
   // Aoko's Magic Bullets (Atlas addIndividuality). At most Effect.stackMax of
@@ -257,6 +260,8 @@ export interface Skill {
    * the skill has no such option.
    */
   starOption?: { cost: number; effects: Effect[] };
+  /** The skill asks for the type of the NP (CompactServant.npTypes): how many the game offers, the ones we leave out included. */
+  npPick?: number;
 }
 
 export interface NoblePhantasm {
@@ -329,6 +334,14 @@ export interface CompactServant {
    * clearer reads np. Not on servants with forms. Omitted when absent.
    */
   supportNp?: NoblePhantasm;
+  /**
+   * The NPs a skill picks among (Skill.npPick), in the order the game shows
+   * them: `slot` its place there, `pick` its name (the card, or the game's own
+   * word). Only the ones that deal damage; without `np` it is the one above.
+   */
+  npTypes?: { pick: string; slot: number; np?: NoblePhantasm }[];
+  /** On a view with a picked NP: the servant as it starts. */
+  npBase?: CompactServant;
   /**
    * Servant-level unhandled effects (passives, append, event passives, form
    * changes): they are always active, so non-empty = the servant is not

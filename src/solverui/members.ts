@@ -51,7 +51,7 @@ export type TurnItem = {
   /** Only for servants the party has more than once: where each of them stands when the step comes, "1" to "3" from the left or "B1" to "B3". */
   pos?: Record<string, string>;
 } & (
-  | { kind: 'skill'; unit: string | undefined; num: number; target?: string; opt?: true }
+  | { kind: 'skill'; unit: string | undefined; num: number; target?: string; opt?: true; pick?: string }
   | { kind: 'mc'; num: number; name?: string; target?: string }
   | { kind: 'swap'; out: string | undefined; inn: string | undefined }
   | { kind: 'np'; unit: string | undefined }
@@ -79,7 +79,7 @@ export function describeTurns(turns: Step[][], front: (string | null)[], back: (
     return [one(s)];
   }
   function one(s: Step): TurnItem {
-    if (s.kind === 'skill') return { kind: 'skill', unit: s.unit, num: s.num ?? 1, ...(s.target && { target: s.target }), ...(s.opt && { opt: true as const }) };
+    if (s.kind === 'skill') return { kind: 'skill', unit: s.unit, num: s.num ?? 1, ...(s.target && { target: s.target }), ...(s.opt && { opt: true as const }), ...(s.pick !== undefined && { pick: s.pick }) };
     if (s.swap) {
       const [i, j] = s.swap;
       const out = f[i], inn = b[j];
@@ -113,7 +113,7 @@ export function formatTurns(turns: Step[][], front: (string | null)[], back: (st
     const to = 'target' in s && s.target ? ` → ${name(s.target)}` : '';
     if (s.kind === 'np') return `NP ${name(s.unit)}`;
     if (s.kind === 'target') return msg.target(s.slot + 1);
-    if (s.kind === 'skill') return `${name(s.unit)} S${s.num}${s.opt ? ` ${msg.starOptShort}` : ''}${to}`;
+    if (s.kind === 'skill') return `${name(s.unit)} S${s.num}${s.opt ? ` ${msg.starOptShort}` : ''}${s.pick !== undefined ? ` (${msg.npType(s.pick)})` : ''}${to}`;
     if (s.kind === 'swap') return `${msg.orderChange}: ${name(s.out)} ↔ ${name(s.inn)}`;
     return `${s.name ?? `MC ${s.num}`}${to}`;
   }).join(' · '));

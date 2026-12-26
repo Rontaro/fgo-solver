@@ -245,7 +245,7 @@ const OC_SVALS = ['svals2', 'svals3', 'svals4', 'svals5'];
 // demerit: a harmful effect on our side, applied as certain (see DEMERIT_BUFF).
 type Class = { cls: 'apply'; kind: EffectKind; demerit?: boolean } | { cls: 'ignore'; drop?: string } | { cls: 'unsupported'; reason: string };
 // Demerit buffs on our side we model (pessimistically: certain, unconditioned).
-const DEMERIT_BUFF: Record<string, EffectKind> = { downAtk: 'atkUp', donotNoble: 'sealNp', donotSkill: 'sealSkill', donotAct: 'stun' };
+const DEMERIT_BUFF: Record<string, EffectKind> = { downAtk: 'atkUp', donotNoble: 'sealNp', donotSkill: 'sealSkill', donotAct: 'stun', downNpdamage: 'npDmgUp' };
 const CONTROL_KINDS = new Set<EffectKind>(['sealNp', 'sealSkill', 'stun']);
 
 const svalSets = (f: any): any[][] => [f.svals ?? [], ...OC_SVALS.map((k) => f[k]).filter(Boolean)];
@@ -527,6 +527,8 @@ interface ConvOpts {
   crossTo?: number;
   /** Field traits the servant's own skills / NP add (addFieldChangeToField): see Effect.whenField. */
   ownFields?: Set<number>;
+  /** The NP types a skill of the servant picks among (npTypesOf). */
+  npTypes?: { of: number; list: NonNullable<CompactServant['npTypes']> };
   /** State traits the servant gives itself and asks for in another skill (ownStatesOf): Draco's Holy Grail. */
   ownStates?: Set<number>;
 }
@@ -1160,7 +1162,9 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     const demerit = !!c.demerit;
     // Helpful effect under a condition we cannot evaluate: dropped (we only lose
     // a bonus). A non-helpful one is unsupported, quest conditions included.
-    if (!isPlain && (!qc || NOT_HELPFUL.has(c.kind) || demerit)) {
+    // A demerit's own tag (funcIndividuality, 3114 on Meltryllis S3): it can only help to avoid it, which we never count on.
+    const tagged = demerit && !isPlain && Object.keys(f.script ?? {}).join() === 'funcIndividuality' && plain({ ...f, script: undefined }, opts.selfTraits);
+    if (!isPlain && !tagged && (!qc || NOT_HELPFUL.has(c.kind) || demerit)) {
       if (NOT_HELPFUL.has(c.kind) || demerit) unsupported.push('cond:' + f.funcType);
       // A mark is no bonus by itself (only what checks it is).
       else if (c.kind !== 'mark') drop('cond:' + c.kind);
@@ -1168,10 +1172,10 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     }
     if (demerit) {
       // Certain whatever its Rate (pessimistic): seals / stun count 1, an ATK
-      // down is a negative atkUp, an NP loss its value. No condition kept.
+      // or NP damage down is a negative atkUp / npDmgUp, an NP loss its value. No condition kept.
       const lvAll = (set: any[]) => set.map((v) => ({
         // removeTraitBuffs without a Value removes them all.
-        value: CONTROL_KINDS.has(c.kind) || c.kind === 'selfDeath' || c.kind === 'clearBuffs' ? 1 : c.kind === 'removeTraitBuffs' && v.Value === undefined ? 99 : c.kind === 'atkUp' ? -Math.abs(v.Value ?? 0) : Math.abs(v.Value ?? 0),
+        value: CONTROL_KINDS.has(c.kind) || c.kind === 'selfDeath' || c.kind === 'clearBuffs' ? 1 : c.kind === 'removeTraitBuffs' && v.Value === undefined ? 99 : c.kind === 'atkUp' || c.kind === 'npDmgUp' ? -Math.abs(v.Value ?? 0) : Math.abs(v.Value ?? 0),
         turns: v.Turn ?? -1, count: v.Count ?? -1,
       }));
       const e: Effect = { kind: c.kind, target: TARGET[f.funcTargetType], lv: lvAll(svals) };
@@ -1315,7 +1319,10 @@ function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
   return [...byNum.values()].sort((a, b) => a.num - b.num).map((s) => {
     // Per skill: what it cannot model makes only this skill unavailable.
     const unsupported: string[] = [], restrict: string[] = [], drops: string[] = [];
-    const effects = convertFunctions(s.functions, unsupported, { ...base, restrict, drops });
+    const pick = base.npTypes && (s.functions as any[]).find(picksNp);
+    const effects = convertFunctions(pick ? s.functions.filter((f: any) => f.funcTargetType !== NP_CARD) : s.functions, unsupported, { ...base, restrict, drops });
+    // Only when there is a choice: with one type it is the NP she has already.
+    if (pick && base.npTypes!.list.length > 1) effects.push({ kind: 'npType', target: 'self', lv: pick.svals.map((v: any) => ({ value: 1, turns: v.Turn ?? -1, count: -1 })) });
     const starOption = starOptionOf(s, base);
     if (drops.length) report?.push({ part: 's' + s.num, drops: uniq(drops) });
     return {
@@ -1323,6 +1330,7 @@ function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
       ...(unsupported.length && { unsupported: uniq(unsupported) }),
       ...(restrict.length && { lastTurnOnly: uniq(restrict) }),
       ...(starOption && { starOption }),
+      ...(pick && { npPick: base.npTypes!.of }),
     };
   });
 }
@@ -1357,8 +1365,7 @@ function supportNpOf(svt: any, base: ConvOpts, report?: PartDrops[]): NoblePhant
 }
 
 /** servantLevel: for what concerns the whole servant (an NP card we cannot read: no NP at all). */
-function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDrops[]): NoblePhantasm | null {
-  const np = currentNp(svt);
+function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDrops[], np = currentNp(svt)): NoblePhantasm | null {
   if (!np) return null;
   // Support NPs (no damage, e.g. Castoria) are not wave clearers: null. One
   // that transforms the servant (Aoko) is fired for that (noDamage).
@@ -1443,6 +1450,35 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
     extra,
     ...(unsupported.length && { unsupported: uniq(unsupported) }),
   };
+}
+
+const NP_CARD = 'commandTypeSelfTreasureDevice';
+const picksNp = (f: any) => f.funcTargetType === NP_CARD && f.funcTargetTeam !== 'enemy' && f.buffs?.[0]?.type === 'tdTypeChange';
+const CARD_ORDER: Card[] = ['quick', 'arts', 'buster'];
+/**
+ * The NPs a skill of the servant picks among (tdTypeChange; the enemy-side
+ * functions beside it are a random pick, not ours). By card, in the game's
+ * order (Quick, Arts, Buster), or as the skill itself lists them
+ * (selectTreasureDeviceInfo: BB Dubai's attack and defense types). Types that
+ * deal no damage are left out, and so are all but the current one when they
+ * differ in more than damage and card. Null: no such skill, or not its shape.
+ */
+function npTypesOf(svt: any, base: ConvOpts, current: NoblePhantasm | null): { of: number; list: NonNullable<CompactServant['npTypes']> } | null {
+  const skill = (svt.skills as any[]).find((s) => s.functions.some(picksNp)), now = currentNp(svt);
+  if (!skill || !current || current.unsupported?.length || !Array.isArray(now?.script?.tdTypeChangeIDs)) return null;
+  const info: any = skill.script?.selectTreasureDeviceInfo, asked = (Array.isArray(info) ? info[0] : info)?.treasureDevices as any[] | undefined;
+  const byId = (id: number) => svt.noblePhantasms.find((n: any) => n.id === id);
+  const all: { pick: string; raw: any }[] = asked ? asked.map((x) => ({ pick: String(x.message), raw: byId(x.id) }))
+    : now.script.tdTypeChangeIDs.map((id: number) => ({ pick: CARD_BY_ID[String(byId(id)?.card)] ?? '', raw: byId(id) }))
+      .sort((a: any, b: any) => CARD_ORDER.indexOf(a.pick) - CARD_ORDER.indexOf(b.pick));
+  if (all.some((x) => !x.raw || !x.pick) || new Set(all.map((x) => x.pick)).size !== all.length || !all.some((x) => x.raw === now)) return null;
+  const kinds = (n: NoblePhantasm) => JSON.stringify([n.aoe, n.extra.map((e) => [e.kind, e.target, e.pre, e.lv, e.oc])]);
+  const list = all.flatMap(({ pick, raw }, slot) => {
+    if (raw === now) return [{ pick, slot }];
+    const np = npOf(svt, [], base, undefined, raw);
+    return np && !np.unsupported?.length && kinds(np) === kinds(current) ? [{ pick, slot, np }] : [];
+  });
+  return { of: all.length, list };
 }
 
 /** Icon URL (Atlas CDN, never re-hosted) from an extraAssets face map:
@@ -1646,6 +1682,8 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     const raw = h ? { ...svt, skills: svt.skills.filter((s: any) => !h.skills.includes(s.id)), noblePhantasms: svt.noblePhantasms.filter((n: any) => !h.tds.includes(n.id)) } : svt;
     return { skills: skillsOf(raw.skills, { ...base, svtId: svt.id }, rep), np: npOf(raw, unsupported, { ...base, svtId: svt.id }, rep) };
   };
+  const types = hides || cross ? null : npTypesOf(svt, { ...base, svtId: svt.id }, npOf(svt, [], { ...base, svtId: svt.id }));
+  if (types) base.npTypes = types;
   const high = kit(hides?.high, report);
   const skills = high.skills;
   const np = high.np;
@@ -1690,6 +1728,7 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     ...(a3ok && { append3 }),
     ...(deck.length === 5 && { cards: deck }),
     np,
+    ...(types && { npTypes: types.list }),
     ...(supportNp && { supportNp }),
     unsupported: uniq(unsupported),
     ...(castBlock.size && { castBlockTraits: [...castBlock] }),

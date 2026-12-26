@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import castoriaRaw from '../../test/fixtures/castoria.json';
+import { endTurn, initBattle, useSkill, type Quest } from '../engine/state';
+import { altria, constants, mcCombat, member } from '../engine/test-helpers';
+import { toFgaCommand } from '../fga/command';
+import { simulate, solve } from '../solver/solve';
+import { compactServant } from './compact';
+import type { CompactServant } from './types';
+
+const foe = { hp: 1000, className: 'assassin', attribute: 'human', traits: [] as number[], tdRate: 900 };
+const waves = (...hp: number[]): Quest => ({ waves: hp.map((h) => [{ ...foe, hp: h }]) });
+const f = (funcType: string, funcTargetType: string, svals: object, over: object = {}) =>
+  ({ funcType, funcTargetType, funcTargetTeam: 'playerAndEnemy', functvals: [], buffs: [], svals: Array(10).fill({ Rate: 1000, ...svals }), ...over });
+const buff = (type: string) => ({ type, ckSelfIndv: [], ckOpIndv: [], script: {}, vals: [] });
+const change = (Turn: number) => [
+  f('addStateShort', 'commandTypeSelfTreasureDevice', { Turn, Count: -1 }, { funcTargetTeam: 'player', buffs: [buff('tdTypeChange')] }),
+  f('addStateShort', 'commandTypeSelfTreasureDevice', { Turn, Count: -1, ActSet: 1, ActSetWeight: 30 }, { funcTargetTeam: 'enemy', buffs: [buff('tdTypeChangeArts')] }),
+];
+const IDS = [901, 997, 998];
+const td = (id: number, card: string, mult: number, over: object = {}) => ({
+  id, num: 1, card, priority: id === 901 ? 101 : 0, npDistribution: [100], npGain: { np: Array(5).fill(50) }, script: { tdTypeChangeIDs: IDS },
+  functions: [{ ...f('damageNp', 'enemyAll', {}), ...Object.fromEntries(['svals', 'svals2', 'svals3', 'svals4', 'svals5'].map((k) => [k, Array(5).fill({ Rate: 1000, Value: mult })])) }], ...over,
+});
+const raw = (Turn = 3, over: object = {}, tds = [td(901, '1', 3000), td(997, '2', 2000), td(998, '3', 6000)]) => compactServant({
+  ...(castoriaRaw as any), id: 9921, collectionNo: 9921, classPassive: [], appendPassive: [], noblePhantasms: tds,
+  skills: [{ id: 2, num: 2, priority: 1, coolDown: Array(10).fill(8), functions: [f('addStateShort', 'self', { Turn: 3, Count: -1, Value: 200 }, { buffs: [buff('upNpdamage')] }), ...change(Turn)], script: {}, ...over }],
+}) as CompactServant;
+const m = (s: CompactServant, key = 'me') => member(s, key, { append2Lv: 0 });
+const start = (s: CompactServant, q = waves(1000, 1000, 1000)) => initBattle([m(s)], mcCombat, 10, q, constants);
+const full = { ...altria, passives: [] } as CompactServant;
+
+describe('the NP type a skill picks', () => {
+  it('reads the types in the order of the game', () => {
+    const s = raw();
+    expect(s.skills[0]).toMatchObject({ npPick: 3, effects: [{ kind: 'npDmgUp' }, { kind: 'npType' }] });
+    expect(s.skills[0]!.unsupported).toBeUndefined();
+    expect(s.npTypes!.map((x) => [x.pick, x.slot, x.np?.card])).toEqual([['quick', 0, 'quick'], ['arts', 1, undefined], ['buster', 2, 'buster']]);
+    expect(s.np!.card).toBe('arts');
+  });
+  it('lasts its turns, then the NP is the one it starts with', () => {
+    let s = useSkill(start(raw(2)), 'me', 2, undefined, false, 'quick');
+    expect(s.front[0]!.svt.np!.card).toBe('quick');
+    s = endTurn({ ...s, enemies: [] });
+    expect(s.front[0]!.svt.np!.card).toBe('quick');
+    s = endTurn(s);
+    expect(s.front[0]!.svt.np!.card).toBe('arts');
+    expect(s.front[0]!.npPick).toBeUndefined();
+    expect(useSkill(start(raw()), 'me', 2, undefined, false, 'arts').front[0]!.svt.np!.card).toBe('arts');
+    expect(() => useSkill(start(raw()), 'me', 2, undefined, false, 'extra')).toThrow();
+  });
+  it('a type that deals no damage is left out, and its place kept (BB Dubai)', () => {
+    const info = { selectTreasureDeviceInfo: [{ treasureDevices: [{ id: 901, message: 'Attack Type' }, { id: 997, message: 'Defense Type' }] }] };
+    const s = raw(3, { script: info }, [td(901, '1', 3000), td(997, '1', 0, { functions: [] })]);
+    expect(s.skills[0]).toMatchObject({ npPick: 2, effects: [{ kind: 'npDmgUp' }] });
+    expect(s.npTypes).toEqual([{ pick: 'Attack Type', slot: 0 }]);
+  });
+  it('the solver finds the type that clears', () => {
+    // The servant alone, full gauge: only the quick NP is strong enough.
+    const svt = { ...raw(), append2: Array(10).fill(10000) } as CompactServant, team = [{ ...m(svt), append2Lv: 10 }];
+    const reach = (pick?: string) => {
+      let lo = 0, hi = 4e6;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        const ok = simulate(team, mcCombat, 10, waves(mid), constants, [[{ kind: 'skill', unit: 'me', num: 2, ...(pick && { pick }) }, { kind: 'np', unit: 'me' }]]).ok;
+        if (ok) lo = mid; else hi = mid;
+      }
+      return lo;
+    };
+    const best = Math.max(reach('quick'), reach('buster'));
+    expect(best).toBeGreaterThan(reach('arts'));
+    const q = waves(best), r = solve(team, mcCombat, 10, q, constants, { maxMs: 5000 });
+    expect(r.solutions[0]!.turns[0]!.find((x) => x.kind === 'skill')!.pick).toBe(reach('quick') === best ? 'quick' : 'buster');
+    expect(solve(team, mcCombat, 10, waves(best * 1.35), constants, { maxMs: 5000 }).solutions).toEqual([]);
+    expect(toFgaCommand(r.solutions[0]!, team)).toMatch(/^b\[Ch3[AC]\]4$/);
+  });
+  it('without a use for the choice the step says the type it has', () => {
+    const r = solve([m(raw()), m(full, 'a')], mcCombat, 10, waves(1), constants, { maxMs: 5000 });
+    for (const x of r.solutions.flatMap((s) => s.turns.flat())) if (x.unit === 'me' && x.kind === 'skill') expect(x.pick).toBeDefined();
+  });
+});
+
+it('an NP damage down for the allies is a cost, not a skill lost (Meltryllis S3)', () => {
+  const s = compactServant({ ...(castoriaRaw as any), id: 9922, collectionNo: 9922, classPassive: [], appendPassive: [],
+    skills: [{ id: 3, num: 3, priority: 1, coolDown: Array(10).fill(8), script: {}, functions: [
+      f('addStateShort', 'self', { Turn: 2, Count: -1, Value: 300 }, { buffs: [buff('upNpdamage')] }), f('addStateShort', 'ptOther', { Turn: 1, Count: -1, Value: 500 }, { buffs: [buff('downNpdamage')], script: { funcIndividuality: [{ id: 3114 }] } })] }] }) as CompactServant;
+  expect(s.skills[0]!.unsupported).toBeUndefined();
+  const b = useSkill(initBattle([m(s), m(full, 'a')], mcCombat, 10, waves(1), constants), 'me', 3);
+  expect(b.front.map((u) => u?.buffs.map((x) => [x.kind, x.value, x.turns]))).toEqual([[['npDmgUp', 300, 2]], [['npDmgUp', -500, 1]]].concat(b.front.length > 2 ? [undefined as never] : []));
+});

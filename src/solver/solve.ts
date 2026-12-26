@@ -1,5 +1,6 @@
 import type { Card, CompactMC, Constants, Effect, Skill } from '../data/types';
 import { inForm } from '../data/forms';
+import { npsOf, typesOf } from '../data/np-types';
 import { ANY_DEBUFF, STATUS_TRAITS } from '../data/status';
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
@@ -94,6 +95,8 @@ export interface Step {
   targetIndex?: number;
   /** Skill steps: the skill's star-cost option is picked (Skill.starOption). */
   opt?: true;
+  /** Skill steps: the NP type picked, for a skill that asks for it (Skill.npPick). */
+  pick?: string;
 }
 export interface Solution { turns: Step[][]; margins: number[]; actions: number; usesSwap: boolean;
   /** How often it works (0-1), when it needs debuffs an enemy may resist (solver/likely.ts); absent = always. */
@@ -175,7 +178,7 @@ function missingShare(s: BattleState, wave: readonly Enemy[]): number {
 const allDead = (s: BattleState) => s.enemies.every((e) => e.hp <= 0);
 
 function applyStep(s: BattleState, st: Step, mc: CompactMC, mcLv: number): BattleState {
-  if (st.kind === 'skill') return castSkill(s, st.unit!, st.num as 1 | 2 | 3, st.target, st.opt);
+  if (st.kind === 'skill') return castSkill(s, st.unit!, st.num as 1 | 2 | 3, st.target, st.opt, st.pick);
   if (st.kind === 'mc') return castMc(s, st.num! - 1, mc, mcLv, st.target, st.swap);
   if (allDead(s)) throw new Error('NP fired at a dead wave');
   return fireNp(s, st.unit!, st.targetIndex).state;
@@ -655,6 +658,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     if (h === undefined) {
       h = `${buildOf.get(u.key)}${u.svt.form === 'low' ? 'L' : ''}:${capCd(u.cd[0], wave, cut)},${capCd(u.cd[1], wave, cut)},${capCd(u.cd[2], wave, cut)}`;
       if ((u.svt.np || u.svt.supportNp) && firesFrom(u.key, wave)) h += `:${u.gauge}:${buffsHash(u, wave)}`;
+      if (u.npPick) h += `:n${u.npPick.pick}${u.npPick.turns < 0 ? -1 : Math.min(u.npPick.turns, left(wave))}`;
       // Seals / stuns and HP matter on any unit (they block its skills / NP).
       const ctl = u.buffs.filter((b) => b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun');
       if (ctl.length) h += `:c${ctl.map((b) => `${b.kind}${b.turns}`).sort().join('.')}`;
@@ -788,7 +792,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     // A support NP: its charge and its overcharge (OC-scaled effects).
     (!!u.svt.supportNp && (e.kind === 'gainNp' || e.kind === 'gainNpPerEnemy' || e.kind === 'gainNpPerBuff' || e.kind === 'multiplyNp' || e.kind === 'regainNp' || e.kind === 'ocUp')) ||
     // A unit with forms: either kit's NP (it may transform before firing).
-    (u.svt.forms ? [u.svt.np, inForm(u.svt, u.svt.form === 'low' ? 'high' : 'low').np] : [u.svt.np]).some((np) => {
+    (u.svt.forms ? [u.svt.np, inForm(u.svt, u.svt.form === 'low' ? 'high' : 'low').np] : npsOf(u.svt)).some((np) => {
       if (!np || np.noDamage) return false;
       if (e.cards && !e.cards.includes(np.card) && !cardAsked(e)) return false;
       if (e.kind === 'npGainUp' && np.card === 'buster') return false;
@@ -802,6 +806,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const v = e.lv[idx];
       if (e.target === 'ptOne') needTarget = true;
       if (e.kind === 'transform' && v?.value) { relevant = true; continue; } // a form change: always worth trying
+      if (e.kind === 'npType') { if (caster !== null && typesOf(s.front.find((u) => u?.key === caster)!.svt).length && firesFrom(caster, s.wave)) relevant = true; continue; }
       // A death at this turn's end brings in the back line next wave (Habetrot S3).
       if ((e.kind === 'selfDeath' || e.kind === 'retreat') && e.deferred && caster !== null) {
         if (!last && s.back.length > 0 && s.wave + (e.deferred.at === 'delay' ? e.deferred.turns : 1) <= lastWave) relevant = true;
@@ -827,7 +832,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         }
         if (!isEnemyDebuff(e.kind)) continue;
         const hit = e.target === 'enemyAll' ? s.field.filter((ei) => ei >= 0 && s.enemies[ei].hp > 0) : [soleTarget(s)].filter((ei) => ei >= 0);
-        if (hit.some((ei) => !s.enemies[ei].noDebuff) && s.front.some((u) => u?.svt.np && (statusChecked.has(ANY_DEBUFF) || !e.cards || e.cards.includes(u.svt.np.card)))) relevant = true;
+        if (hit.some((ei) => !s.enemies[ei].noDebuff) && s.front.some((u) => !!u && npsOf(u.svt).some((np) => statusChecked.has(ANY_DEBUFF) || !e.cards || e.cards.includes(np.card)))) relevant = true;
         continue;
       }
       // A deferred effect runs at the end of turn wave + wait - 1: too late if that is the last turn or later.
@@ -868,10 +873,14 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const sk = u.svt.skills.find((k) => k.num === m.num);
       if (!sk) return out;
       const targets = targetsOf(s, sk.effects, u.skillLv[m.num - 1] - 1, u.key, last);
-      for (const target of targets ?? []) {
+      // The skill asks for the NP type: every type where it can matter, else the one it starts with.
+      const types = sk.npPick ? (u.svt.npBase ?? u.svt).npTypes ?? [] : [], picks = !sk.npPick ? [undefined]
+        : typesOf(u.svt).length && firesFrom(u.key, s.wave) ? types.map((x) => x.pick) : types.filter((x) => !x.np).map((x) => x.pick);
+      for (const target of targets ?? []) for (const pick of picks) {
         try {
           out.push({
-            state: castSkill(s, u.key, m.num, target), step: { kind: 'skill', unit: u.key, num: m.num, ...(target !== undefined && { target }) },
+            state: castSkill(s, u.key, m.num, target, undefined, typesOf(u.svt).length ? pick : undefined),
+            step: { kind: 'skill', unit: u.key, num: m.num, ...(target !== undefined && { target }), ...(pick !== undefined && { pick }) },
             ...(sk.effects.some(isHarmful) && { optional: true }),
           });
         } catch { /* engine refused the move: treat it as unavailable */ }
@@ -1240,7 +1249,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   });
   const soles = [...new Set(sole.filter((k) => k !== null))];
   // Charge that depends on the moment (a multiplier, per trait buff, after an NP) is not counted: no bound then.
-  const plainCharge = !team.some((m) => m.svt.forms || m.svt.supportNp || [...m.svt.passives, ...m.svt.skills.flatMap(skillEffects), ...(m.svt.np?.extra ?? []), ...(m.svt.eventPassives ?? []).flatMap((p) => p.effects), ...(m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : [])]
+  const plainCharge = !team.some((m) => m.svt.forms || m.svt.supportNp || typesOf(m.svt).length > 0 || [...m.svt.passives, ...m.svt.skills.flatMap(skillEffects), ...(m.svt.np?.extra ?? []), ...(m.svt.eventPassives ?? []).flatMap((p) => p.effects), ...(m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : [])]
     .concat(mc.skills.flatMap((k) => k.effects)).some((e) => e.kind === 'multiplyNp' || e.kind === 'gainNpPerBuff' || e.kind === 'afterNp'));
   const unitsOf = (s: BattleState) => [...s.front, ...s.back].filter((u): u is Unit => u !== null);
   const reach = (e: Effect, caster: string | null, u: Unit) => e.target === 'ptAll' || e.target === 'ptOne' || (caster !== null && (e.target === 'self' ? caster === u.key : e.target === 'ptOther' && caster !== u.key));
@@ -1485,7 +1494,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const stepKey = (x: Step) => {
     let k = stepKeys.get(x);
     if (k === undefined) {
-      k = `${x.kind[0]}${x.unit ?? ''},${x.num ?? ''},${x.target ?? ''},${x.swap ?? ''},${x.targetIndex ?? ''}${x.opt ? '*' : ''};`;
+      k = `${x.kind[0]}${x.unit ?? ''},${x.num ?? ''},${x.target ?? ''},${x.swap ?? ''},${x.targetIndex ?? ''}${x.opt ? '*' : ''}${x.pick ?? ''};`;
       stepKeys.set(x, k);
     }
     return k;
