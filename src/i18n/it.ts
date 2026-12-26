@@ -151,6 +151,9 @@ export const it: Messages = {
     opens: (day) => `Apre il ${day}`, opensLikely: (day) => `Dovrebbe aprire il ${day}`,
     wave: (n) => `Wave ${n}`,
     round: 'rinforzi',
+    turn: (n) => `Turno ${n}`,
+    bossTurns: 'In quanti turni:',
+    bossAbout: 'Ogni turno ha la sua parte di HP. Fra un turno e l\'altro il boss attacca e il sito non calcola quei danni: porta qualcuno che regge, o un provoca.',
   },
   team: {
     heading: 'Squadra',

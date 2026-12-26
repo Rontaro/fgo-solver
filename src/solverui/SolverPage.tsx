@@ -495,8 +495,10 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
             {noSolutionKind(exhausted, stoppedByUser) === 'timeLimit' && maxS < LONGEST_S && (
               <button type="button" onClick={longer} className="btn-ghost min-h-11">{t.longer(Math.min(LONGEST_S, maxS * 3))}</button>
             )}
-            <button type="button" onClick={startHold} className="btn-ghost min-h-11">{t.holdTry}</button>
-            <span className="min-w-0 flex-1 basis-56 text-xs text-night-400">{t.holdAbout}</span>
+            {!lastRun.current?.common.rawQuest.boss && <>
+              <button type="button" onClick={startHold} className="btn-ghost min-h-11">{t.holdTry}</button>
+              <span className="min-w-0 flex-1 basis-56 text-xs text-night-400">{t.holdAbout}</span>
+            </>}
           </div>
         )}
         {run && holds && (holds.found.length > 0 || !running) && (

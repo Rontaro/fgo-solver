@@ -152,6 +152,9 @@ export const en = {
     opens: (day: string) => `Opens on ${day}`, opensLikely: (day: string) => `Should open on ${day}`,
     wave: (n: number) => `Wave ${n}`,
     round: 'reinforcements',
+    turn: (n: number) => `Turn ${n}`,
+    bossTurns: 'Turns to win:',
+    bossAbout: 'Each turn has its part of the HP. The boss attacks between turns and the site does not work out that damage: bring someone who survives, or a taunt.',
   },
   team: {
     heading: 'Team',

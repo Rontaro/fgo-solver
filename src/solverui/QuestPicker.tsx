@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { DropList } from '../events/DropList';
 import { readDrops } from '../events/drops';
 import type { QuestWar, Region } from '../data/types';
+import { bossTurns, mostTurns } from '../engine/boss';
 import { questFromAtlas, splitRounds, UnsupportedQuestError, type RawQuest } from '../engine/quest';
 import { loadFavs, loadRecent, pushRecent, saveFavs, saveRecent, type RecentNode } from './questPrefs';
 import { lastPhase, questIndex, searchQuests, type QuestItem } from './questSearch';
@@ -23,14 +24,14 @@ async function fromJp(raw: RawQuest | null, id: number, phase: number): Promise<
   const jp = await load(`https://api.atlasacademy.io/nice/JP/quest/${id}/${phase}?lang=en`).catch(() => null);
   return jp?.stages.some((s) => s.enemies.length) ? { ...jp, jp: true } : raw;
 }
-/** An Atlas quest phase, with next-turn reinforcements as waves of their own (splitRounds). */
+/** An Atlas quest phase, with next-turn reinforcements as waves of their own (splitRounds) and a raid boss cut into turns (bossTurns). */
 export function fetchQuest(region: Region, id: number, phase: number): Promise<RawQuest> {
   const url = `https://api.atlasacademy.io/nice/${region}/quest/${id}/${phase}`;
   let p = cache.get(url);
   if (!p) {
     p = load(url).then((raw) => (region === 'JP' || raw?.stages.some((s) => s.enemies.length) ? raw : fromJp(raw, id, phase))).then((raw) => {
       if (!raw) throw new Error('HTTP 404');
-      return splitRounds(raw);
+      return bossTurns(splitRounds(raw));
     });
     p.catch(() => cache.delete(url));
     cache.set(url, p);
@@ -240,13 +241,25 @@ export function QuestPicker({ region, wars, onChange, preset }: {
           <ul className="list-disc pl-5">{picked.unsupported.map((r, i) => <li key={i}>{r}</li>)}</ul>
         </div>
       )}
+      {picked?.raw.boss && !picked.unsupported && mostTurns(picked.raw) > 1 && (
+        <div className="space-y-1.5">
+          <div role="group" aria-label={t.bossTurns} className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-night-300">{t.bossTurns}</span>
+            {Array.from({ length: mostTurns(picked.raw) }, (_, i) => i + 1).map((n) => (
+              <button key={n} type="button" aria-pressed={picked.raw.stages.length === n} onClick={() => { const p = { ...picked, raw: bossTurns(picked.raw, n) }; setPicked(p); onChange(p); }}
+                className={`min-h-9 min-w-9 rounded border ${picked.raw.stages.length === n ? 'border-gold-500 bg-gold-900/60 font-semibold text-gold-200' : 'border-night-700 bg-night-800 hover:bg-night-700'}`}>{n}</button>
+            ))}
+          </div>
+          {picked.raw.stages.length > 1 && <p className="text-xs text-night-300">{t.bossAbout}</p>}
+        </div>
+      )}
       {picked && (
         <div className="grid gap-2 sm:grid-cols-3">
           {[...picked.raw.stages].sort((a, b) => a.wave - b.wave).map((st) => (
             <div key={st.wave} className="rounded bg-night-800 p-2 text-sm">
-              <p className="font-semibold text-gold-400">{t.wave(st.wave)}{st.round && <span className="font-normal text-night-300"> · {t.round}</span>}</p>
+              <p className="font-semibold text-gold-400">{picked.raw.boss ? t.turn(st.wave) : t.wave(st.wave)}{st.round && !picked.raw.boss && <span className="font-normal text-night-300"> · {t.round}</span>}</p>
               {st.enemies.filter((e) => e.deck === 'enemy').sort((a, b) => a.deckId - b.deckId).map((e) => (
-                <p key={e.deckId}>{e.name} <span className="text-night-400">· {e.svt.className} · {e.hp.toLocaleString(tt.locale)} HP</span></p>
+                <p key={e.deckId}>{e.name} <span className="text-night-400">· {e.svt.className} · {e.hp.toLocaleString(tt.locale)}{e.full && picked.raw.boss && picked.raw.stages.length > 1 ? ` / ${picked.raw.boss.enemies[0]!.hp.toLocaleString(tt.locale)}` : ''} HP</span></p>
               ))}
             </div>
           ))}

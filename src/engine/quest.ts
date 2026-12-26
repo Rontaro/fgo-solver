@@ -16,6 +16,8 @@ export interface RawEnemy {
   svt: { className: string; attribute: string; rarity?: number };
   traits: readonly { id: number }[];
   serverMod: { tdRate: number };
+  /** Set by bossTurns: hp is what to take off this turn, of all this; and what its own skills may have added to its defence by then. */
+  full?: number; grown?: { defUp: number; dmgCut: number };
   /** Active skills: never used in a 3T (enemies never act), read by enemy-turn.ts only. */
   skills?: { skill1?: RawSkill | null; skill2?: RawSkill | null; skill3?: RawSkill | null };
   noblePhantasm?: { noblePhantasm?: RawSkill | null } | null;
@@ -27,7 +29,7 @@ export interface RawStage {
   NoEntryIds?: readonly number[] | null;
   originalScript?: { enemyEntryOrder?: readonly number[]; enemyAutoTargetOrder?: readonly number[] } | null;
   enemies: readonly RawEnemy[];
-  /** Set by splitRounds: the reinforcements of the wave before, which enter when all of its enemies are dead. */
+  /** Set by splitRounds: the reinforcements of the wave before, which enter when all of its enemies are dead; by bossTurns: one more turn on the same boss. */
   round?: true;
 }
 type Traits = readonly { id: number }[];
@@ -40,6 +42,8 @@ export interface RawQuest {
    * warId: the caller sets it from the war index. 0 / absent = no event.
    */
   eventId?: number;
+  /** The wave as it is, when bossTurns has cut it in turns. */
+  boss?: RawStage;
   /** Enemies and drops are the ones JP had: nobody has played it in this region yet. */
   jp?: true;
 }
@@ -312,9 +316,9 @@ export function questFromAtlas(atlas: RawQuest): Quest {
     return { enemies, own, side };
   });
   const waves = read.map(({ enemies, own, side }) => enemies.map((e, i): Enemy => {
-      const defUp = own[i].defUp + side.defUp, dmgCut = own[i].dmgCut + side.dmgCut;
+      const defUp = own[i].defUp + side.defUp + (e.grown?.defUp ?? 0), dmgCut = own[i].dmgCut + side.dmgCut + (e.grown?.dmgCut ?? 0);
       return {
-        hp: e.hp + own[i].heal * NPS_A_TURN, className: e.svt.className, attribute: e.svt.attribute,
+        hp: e.hp + own[i].heal * NPS_A_TURN, ...(e.full && { full: e.full }), className: e.svt.className, attribute: e.svt.attribute,
         traits: e.traits.map((t) => t.id), tdRate: e.serverMod.tdRate,
         ...(typeof e.svt.rarity === 'number' && { rarity: e.svt.rarity }),
         ...(defUp > 0 && { defUp }), ...(dmgCut > 0 && { dmgCut }), ...(Object.keys(own[i].rel).length && { rel: own[i].rel }),

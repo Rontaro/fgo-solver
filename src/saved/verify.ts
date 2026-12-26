@@ -13,6 +13,7 @@ import { simulateHold } from '../solver/hold';
 import { chanceOf, MIN_CHANCE } from '../solver/likely';
 import { shortfall, simulate } from '../solver/solve';
 import { ownedToMember } from '../solverui/members';
+import { bossTurns } from '../engine/boss';
 import { fetchQuest } from '../solverui/QuestPicker';
 import type { SavedMember, SavedResult } from './store';
 
@@ -58,7 +59,8 @@ export async function verifyResult(r: SavedResult, data: RegionData, region: Reg
   const ordered = [...r.front, ...r.back].map((k) => team.find((m) => m.key === k)).filter((m): m is TeamMember => !!m);
   let quest, holds;
   try {
-    const raw = await fetchQuest(region, r.quest.id, r.quest.phase);
+    // a raid boss: over the turns the line was found for
+    const raw = bossTurns(await fetchQuest(region, r.quest.id, r.quest.phase), r.kind === 'solution' && r.hold ? 1 : r.turns.length);
     holds = waveHolds(raw);
     quest = questFromAtlas(r.quest.eventId ? { ...raw, eventId: r.quest.eventId } : raw);
   } catch (e) {

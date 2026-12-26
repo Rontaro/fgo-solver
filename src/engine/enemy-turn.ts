@@ -31,7 +31,7 @@ const HARMLESS = new Set([
 ]);
 const HARMLESS_FUNCS = new Set(['none', 'gainStar', 'gainNp', 'hastenNpturn', 'delayNpturn', 'lossHp', 'lossHpSafe', 'lossNp', 'subState']);
 /** Checked by hand when the quest is read (SAFE_ENEMY_TRIGGERS in quest.ts): only passives get here with them. */
-const CHECKED_PASSIVE = new Set(['deadFunction', 'entryFunction', 'damageFunction']);
+const CHECKED_PASSIVE = new Set(['deadFunction', 'entryFunction', 'damageFunction', 'overwriteClassRelation']);
 const OWN_SIDE = new Set(['self', 'ptAll', 'ptOne', 'ptOther', 'ptFull', 'ptOtherFull', 'ptAnother', 'ptRandom', 'ptOneOther']);
 const RISK: Record<string, Risk> = {
   subState: 'strip', donotAct: 'stun', donotSkill: 'stun', donotNoble: 'stun', donotActCommandtype: 'stun', lossNp: 'drain', absorbNpturn: 'drain',
