@@ -249,6 +249,7 @@ export const it: Messages = {
     ceMore: (n) => `Altri ${n}: affina la ricerca.`,
     ceNoMatch: 'Nessuna CE corrisponde alla ricerca.',
     ceFilters: 'Filtri per effetto',
+    ceFarm: 'Per portare a casa di più:',
     ceGroups: {
       np: 'NP iniziale', atk: 'ATK', card: 'Carte', npDmg: 'Danno NP', npGain: 'Ricarica NP',
       power: 'Danno / speciale', stars: 'Stelle', oc: 'Overcharge', flat: 'Danno fisso', classRel: 'Affinità di classe',

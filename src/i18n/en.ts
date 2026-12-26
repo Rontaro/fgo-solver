@@ -250,6 +250,7 @@ export const en = {
     ceMore: (n: number) => `${n} more: refine the search.`,
     ceNoMatch: 'No CEs match the search.',
     ceFilters: 'Effect filters',
+    ceFarm: 'Bring home more:',
     ceGroups: {
       np: 'Starting NP', atk: 'ATK up', card: 'Card up', npDmg: 'NP damage up', npGain: 'NP gain up',
       power: 'Damage up / special', stars: 'Stars', oc: 'Overcharge up', flat: 'Flat damage', classRel: 'Class affinity',

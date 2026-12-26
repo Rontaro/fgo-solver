@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { NumberInput } from '../app/NumberInput';
 import { FaceIcon } from '../app/ServantIcon';
-import type { CompactCE } from '../data/types';
+import { FARM_KINDS } from '../app/settings';
+import type { CompactCE, FarmKind } from '../data/types';
 import { useT } from '../i18n';
 import { applyCeFilter, CE_GROUPS, describeCe, emptyCeFilter, type CeGroup } from '../solverui/ceFilter';
 import { filterCes } from '../solverui/picker';
@@ -17,15 +18,16 @@ export function CeRoster({ ces, owned, onChange }: { ces: readonly CompactCE[]; 
   const tt = useT(), t = tt.roster;
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState<CeGroup | null>(null);
+  const [farm, setFarm] = useState<FarmKind | null>(null);
   const [mine, setMine] = useState(false);
   const [max, setMax] = useState(PAGE);
   // The order follows the copies as they were when the list was made: a tile must not move under the finger that ticks it.
   const [first, setFirst] = useState(() => new Set(owned.map((o) => o.collectionNo)));
   const again = () => { setFirst(new Set(owned.map((o) => o.collectionNo))); setMax(PAGE); };
   const found = useMemo(() => {
-    const list = applyCeFilter(filterCes(ces, query), { ...emptyCeFilter(), groups: group ? [group] : [], sort: 'value', owned: mine }, true, first);
+    const list = applyCeFilter(filterCes(ces, query), { ...emptyCeFilter(), groups: group ? [group] : [], sort: 'value', farm, owned: mine }, true, first);
     return list.sort((a, b) => Number(first.has(b.collectionNo)) - Number(first.has(a.collectionNo)));
-  }, [ces, query, group, mine, first]);
+  }, [ces, query, group, farm, mine, first]);
   return (
     <div className="space-y-3">
       <p className="text-xs text-night-300">{t.cesAbout}</p>
@@ -35,6 +37,12 @@ export function CeRoster({ ces, owned, onChange }: { ces: readonly CompactCE[]; 
         <button type="button" aria-pressed={mine} className={chip(mine)} onClick={() => { setMine(!mine); again(); }}>{t.cesMine}</button>
         {CE_GROUPS.map((g) => (
           <button key={g} type="button" aria-pressed={group === g} className={chip(group === g)} onClick={() => { setGroup(group === g ? null : g); again(); }}>{tt.picker.ceGroups[g]}</button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={tt.picker.ceFarm}>
+        <span className="text-xs text-night-400">{tt.picker.ceFarm}</span>
+        {FARM_KINDS.map((k) => (
+          <button key={k} type="button" aria-pressed={farm === k} className={chip(farm === k)} onClick={() => { setFarm(farm === k ? null : k); again(); }}>{tt.solver.farmKinds[k]}</button>
         ))}
       </div>
       <p className="text-xs text-night-400">{tt.picker.ceFound(found.length)} · {t.cesHave(first.size)}</p>
@@ -47,7 +55,7 @@ export function CeRoster({ ces, owned, onChange }: { ces: readonly CompactCE[]; 
               <FaceIcon face={c.face} name={c.name} size={48} />
               <div className="min-w-0 flex-1 space-y-1">
                 <p className="text-sm">{c.name}</p>
-                <p className="text-xs text-night-300">{c.unsupported.length ? t.unsupportedBadge : describeCe(c, !n.plain || n.mlb > 0, tt.picker)}</p>
+                <p className="text-xs text-night-300">{c.unsupported.length ? t.unsupportedBadge : describeCe(c, !n.plain || n.mlb > 0, tt.picker, tt.solver.farmKinds)}</p>
                 <Stepper ce={c.name} label="MLB" value={n.mlb} onChange={(v) => onChange(setCopies(owned, c, true, v))} />
                 <Stepper ce={c.name} label={t.notMlb} value={n.plain} onChange={(v) => onChange(setCopies(owned, c, false, v))} />
                 {have > 0 && (

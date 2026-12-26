@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { CompactCE, Effect } from '../data/types';
-import { applyCeFilter, emptyCeFilter, fmtValue, groupValue, isFilterEmpty, type CeFilter } from './ceFilter';
+import { applyCeFilter, describeCe, emptyCeFilter, fmtValue, groupValue, isFilterEmpty, type CeFilter } from './ceFilter';
 
 const eff = (kind: Effect['kind'], value: number, extra: Partial<Effect> = {}): Effect =>
   ({ kind, target: 'self', lv: [{ value, turns: -1, count: -1 }], ...extra });
@@ -63,5 +63,23 @@ describe('values', () => {
     expect(fmtValue('np', 100)).toBe('100%');
     expect(fmtValue('npDmg', 80)).toBe('+80%');
     expect(fmtValue('stars', 3)).toBe('3');
+  });
+});
+
+describe('what a CE brings home', () => {
+  const give = (collectionNo: number, farm: CompactCE['farm']) => ({ collectionNo, effects: [], effectsMlb: [], farm, farmMlb: farm } as unknown as CompactCE);
+  const list = [give(1, [{ kind: 'bond', value: 20 }]), give(2, [{ kind: 'bond', value: 100 }]), give(3, [{ kind: 'qp', value: 100 }]),
+    give(4, [{ kind: 'bond', value: 500, eventId: 7 }]), give(5, undefined)];
+  it('shows only the ones for bond, the best that always works first', () => {
+    expect(applyCeFilter(list, { ...emptyCeFilter(), farm: 'bond' }, true).map((c) => c.collectionNo)).toEqual([2, 1, 4]);
+    expect(isFilterEmpty({ ...emptyCeFilter(), farm: 'bond' })).toBe(false);
+  });
+  it('is written on the CE', () => {
+    const t = { ceCards: {}, ceGroups: {}, ceTargets: {}, ceCond: 'cond', ceNoEffects: 'none' } as never;
+    const kinds = { bond: 'Bond', qp: 'QP', fp: 'FP', mc: 'MC', exp: 'EXP' };
+    expect(describeCe(list[1]!, true, t, kinds)).toBe('Bond +10%');
+    expect(describeCe(list[3]!, true, t, kinds)).toBe('Bond +50% [cond]');
+    expect(describeCe(give(6, [{ kind: 'fp', value: 75, flat: true }]), true, t, kinds)).toBe('FP +75');
+    expect(describeCe(list[4]!, true, t, kinds)).toBe('none');
   });
 });

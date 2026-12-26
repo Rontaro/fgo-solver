@@ -1,3 +1,4 @@
+import { FARM_KINDS } from '../app/settings';
 import { NumberInput } from '../app/NumberInput';
 import { useMemo, useState } from 'react';
 import { FaceIcon } from '../app/ServantIcon';
@@ -51,7 +52,7 @@ export function CePicker({ title, ces, value, onChange, onClose, ownedCes = [], 
     .sort((a, b) => Number(a.unsupported.length > 0) - Number(b.unsupported.length > 0)), [ces, query, filter, value.ceMlb, ownedNos]);
   const first = filter.groups[0];
   // Tooltip: the effects the solver models, at this MLB state.
-  const describe = (c: CompactCE) => describeCe(c, value.ceMlb, t);
+  const describe = (c: CompactCE) => describeCe(c, value.ceMlb, t, tt.solver.farmKinds);
   const shown = found.slice(0, MAX_SHOWN);
 
   const pick = (no: number | null) => {
@@ -111,6 +112,14 @@ export function CePicker({ title, ces, value, onChange, onClose, ownedCes = [], 
             {CE_GROUPS.map((g) => (
               <button key={g} type="button" aria-pressed={filter.groups.includes(g)} onClick={() => toggleGroup(g)} className={chip(filter.groups.includes(g))}>
                 {t.ceGroups[g]}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t.ceFarm}>
+            <span className="text-xs text-night-400">{t.ceFarm}</span>
+            {FARM_KINDS.map((k) => (
+              <button key={k} type="button" aria-pressed={filter.farm === k} onClick={() => patchFilter({ farm: filter.farm === k ? null : k })} className={chip(filter.farm === k)}>
+                {tt.solver.farmKinds[k]}
               </button>
             ))}
           </div>

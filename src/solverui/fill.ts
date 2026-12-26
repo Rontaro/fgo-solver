@@ -3,6 +3,7 @@ import type { CompactCE, CompactServant, Farm, FarmKind } from '../data/types';
 import type { TeamMember } from '../engine/state';
 import type { OwnedCE, OwnedServant } from '../roster/types';
 import type { Solution } from '../solver/solve';
+import { farmWorth } from './ceFilter';
 import { ownedToMember, supportMember, type CeChoice } from './members';
 import { isUsable } from './picker';
 import { stillWorks, type Fight } from './spare';
@@ -20,9 +21,6 @@ export interface Pin { no?: number; ce?: CeChoice | null }
 
 export const farmIn = (ce: CompactCE, mlb: boolean, eventId: number): Farm[] => ((mlb ? ce.farmMlb : ce.farm) ?? []).filter((f) => !f.eventId || f.eventId === eventId);
 
-/** Points are little next to a share of what a node gives, bond aside (50 points are about 5% of a 90+ node). */
-const worth = (f: Farm) => (!f.flat || f.kind === 'fp' ? f.value : f.kind === 'bond' ? f.value * 0.9 : f.value / 1e5);
-
 /** What a CE gives, one number per thing in order of preference: the event's items, then bond, QP... or what the user wants first. */
 function gains(ce: CompactCE, mlb: boolean, eventId: number, first: FarmKind | null, party: readonly TeamMember[]): number[] {
   const farm = farmIn(ce, mlb, eventId);
@@ -30,7 +28,7 @@ function gains(ce: CompactCE, mlb: boolean, eventId: number, first: FarmKind | n
     if (f.kind !== k) return n;
     // Bond for some traits only: as many of the party as have one.
     const part = f.traits && party.length ? party.filter((m) => m.svt.traits.some((t) => f.traits!.includes(t))).length / party.length : f.traits ? 0 : 1;
-    return n + worth(f) * part;
+    return n + farmWorth(f) * part;
   }, 0);
   const event = eventId ? ((mlb ? ce.bonusMlb : ce.bonus) ?? []).reduce((n, b) => (b.eventId === eventId ? n + b.value * (b.kind === 'drop' ? 1 : 1e-4) : n), 0) : 0;
   const rest = FARM_KINDS.filter((k) => k !== first).map(of);
