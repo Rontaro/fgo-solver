@@ -28,9 +28,11 @@ import { shareTeam } from '../saved/share';
 import { addResult, addTeam, type SavedQuest } from '../saved/store';
 import { dataVersionOf, toSavedMember } from '../saved/verify';
 import { EXAMPLE } from './example';
-import { emptySlot, TeamBuilder, type SlotState } from './TeamBuilder';
+import { autoFilled, emptySlot, TeamBuilder, type SlotState } from './TeamBuilder';
 import type { Tab } from './ServantPicker';
 import { DEFAULT_MAX_S, isUsable, noSolutionKind, oneSupport, takesSupport } from './picker';
+import { Guide, guideShown, hideGuide } from './Guide';
+import { PlayMode } from './PlayMode';
 import { MarginBars, TurnSteps } from './TurnSteps';
 import { FaceIcon } from '../app/ServantIcon';
 import { toFgaCommand } from '../fga/command';
@@ -38,12 +40,13 @@ import { toFgaConfig } from '../fga/config';
 import { saveFga } from '../fga/save';
 import { FGA_ENABLED } from '../fga/enabled';
 import { useT } from '../i18n';
+import type { Messages } from '../i18n';
 
 const store = new IdbRosterStore();
 const MC_LV = 10;
 /** Team solves kept between autocomplete runs (see solveCache). */
 const SOLVE_CACHE_CAP = 20_000;
-const MAX_SHOWN = 50, MAX_HOLDS = 10;
+const MAX_SHOWN = 50, MAX_HOLDS = 10, LIST_STEP = 8;
 /** The 4-turn search has more to try than a 3T one: at least this long. */
 const HOLD_MIN_S = 60;
 /** The most "Search longer" goes up to. */
@@ -59,7 +62,13 @@ interface Run { kind: 'team' | 'autocomplete'; front: string[]; back: string[]; 
 export interface SolverLoad { n: number; slots?: SlotState[]; mcId?: number | null; quest?: { id: number; phase: number };
   /** It comes from someone else's link. */ shared?: true }
 
-export function SolverPage({ load }: { load?: SolverLoad | null }) {
+/** Runs something once the page around it has been drawn with the new values. */
+function Once({ run }: { run: () => void }) {
+  useEffect(run, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
+export function SolverPage({ load, active = true, onRoster = () => {} }: { /** Goes to the roster: servants, or CEs. */ onRoster?: (ces: boolean) => void; load?: SolverLoad | null; /** The page is on screen: it stays alive behind the others. */ active?: boolean }) {
   const { region, data } = useRegionData();
   const tt = useT();
   const t = tt.solver;
@@ -90,6 +99,14 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const lastRun = useRef<{ common: { mc: CompactMC; mcLv: number; constants: Constants; rawQuest: PickedQuest['raw'] }; teams: string[][] } | null>(null);
   const [showText, setShowText] = useState(false);
   const [byBonus, setByBonus] = useState(false);
+  /** Cards opened or closed by hand, by id; the first one is open on its own. */
+  const [opened, setOpened] = useState<Map<string, boolean>>(new Map());
+  const [playing, setPlaying] = useState<Omit<Parameters<typeof PlayMode>[0], 'onClose'> | null>(null);
+  const [guideOn, setGuide] = useState(guideShown), [loaded, setLoaded] = useState(false);
+  /** Start asked while the team was being filled in: it goes as soon as the slots are there. */
+  const [asked, setAsked] = useState(false);
+  const [limit, setLimit] = useState(LIST_STEP);
+  const results = useRef<HTMLElement>(null);
   const worker = useRef<{ terminate(): void; postMessage(m: InMsg): void } | null>(null);
   /** Complete autocomplete solves of this session, by scope (data, quest, MC) then teamKey. */
   const solveCache = useRef<{ scope: string; entries: Map<string, Solution[]> }>({ scope: '', entries: new Map() });
@@ -107,7 +124,9 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   };
   const [preset, setPreset] = useState<QuestPreset | null>(null);
   const [savedKeys, setSavedKeys] = useState<Set<string>>(new Set());
-  const [note, setNote] = useState('');
+  /** A message over the results, by name: it follows the language. */
+  const [noteOf, setNote] = useState<((m: Messages) => string) | null>(null);
+  const note = noteOf?.(tt);
 
   useEffect(() => {
     if (!load) return;
@@ -115,14 +134,15 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     if (load.slots) setSlots(oneSupport(load.slots, new Set(owned.map((o) => o.collectionNo))));
     if (load.mcId !== undefined && load.mcId !== null) setMcId(load.mcId);
     if (load.quest) setPreset({ ...load.quest, n: load.n });
-    setNote(load.shared ? tt.saved.sharedOpened : '');
+    setNote(load.shared ? () => (m: Messages) => m.saved.sharedOpened : null);
   }, [load?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let alive = true;
-    store.load(region).then((d) => { if (alive) { setOwned(d.servants); setOwnedCes(d.ces); } });
+    // Again each time it comes back: the roster may have changed meanwhile.
+    if (active) store.load(region).then((d) => { if (alive) { setOwned(d.servants); setOwnedCes(d.ces); setLoaded(true); } });
     return () => { alive = false; };
-  }, [region]);
+  }, [region, active]);
   // Asked again inside: a link opened with the page has just set its own.
   useEffect(() => { if (data && mcId === null) setMcId((cur) => cur ?? defaultMc(data.mcs)?.id ?? null); }, [data, mcId]);
   useEffect(() => () => worker.current?.terminate(), []);
@@ -161,9 +181,12 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const keys = locked.flatMap((m) => (m ? [m.key] : []));
   const isAuto = slots.some((s) => s.kind === 'free' || s.kind === 'supportAuto' || s.kind === 'list');
   const maxS = maxSOverride ?? DEFAULT_MAX_S;
+  /** Nothing chosen: the button leaves the whole team to the solver. */
+  const blank = owned.length > 0 && slots.every((s) => s.kind === 'empty');
   const problem = !quest ? t.noQuest
     : quest.unsupported ? t.unsupportedNode
     : !mc ? t.noMc
+    : blank ? null
     : slots.filter(takesSupport).length > 1 ? t.oneSupport
     : new Set(keys).size !== keys.length ? t.dupServant
     : slots.some((s, i) => (s.kind === 'roster' || s.kind === 'support') && !locked[i]) ? t.incomplete
@@ -188,6 +211,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const start = (seconds = maxS, swapTo?: CompactMC) => {
     const mc = swapTo ?? chosenMc;
     if (problem || !quest || !mc) return;
+    if (blank) { setSlots(autoFilled(slots)); setAsked(true); return; }
     setTriedMcs((l) => [...(swapTo ? l : []), mc.id]);
     worker.current?.terminate();
     const w = new SolverPool(() => new SolverWorker(), isAuto ? poolSize(navigator) : 1);
@@ -203,6 +227,8 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     if (isAuto) {
       const ok = (cn: number) => data.servants.get(cn)?.unsupported.length === 0;
       const roster = owned.filter((o) => ok(o.collectionNo)).map((o) => add(ownedToMember(o, data.servants.get(o.collectionNo)!, `r${o.collectionNo}`)));
+      // The chosen ones keep their own CE and levels under their key.
+      team.forEach(add);
       const supportPool = [...data.servants.values()].filter((s) => s.unsupported.length === 0).slice(0, SUPPORT_POOL_CAP)
         .map((s) => add(supportMember(s, `p${s.collectionNo}`)));
       // A list slot: its servants, each as a member (roster stats or support defaults), with the slot's CE and form.
@@ -239,7 +265,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     const k = team.map((m) => m.key);
     setRun({ kind: isAuto ? 'autocomplete' : 'team', front: k.slice(0, 3), back: k.slice(3), mc, quest: quest.label,
       q: { id: quest.id, phase: quest.phase, label: quest.label, eventId: quest.eventId }, slotNames: slotEnemyNames(quest.raw) });
-    setSavedKeys(new Set());
+    setSavedKeys(new Set()); setOpened(new Map()); setLimit(LIST_STEP);
     setFound([]); setHolds(null); setStats(null); setBest(undefined); setClosest(null); setCeHints([]); setHinting(false); setUpgrades(null); setExhausted(null); setStoppedByUser(false); setError(null); setRunning(true);
 
     let weighed = 0;
@@ -338,8 +364,10 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const saveTeam = () => {
     const name = window.prompt(tt.saved.teamNamePrompt, quest?.label ?? '');
     if (name === null) return;
-    void addTeam(region, { name: name.trim() || tt.saved.untitled, slots: slots.map((s) => ({ ...s })), mcId }).then(() => setNote(tt.saved.teamSaved));
+    void addTeam(region, { name: name.trim() || tt.saved.untitled, slots: slots.map((s) => ({ ...s })), mcId }).then(() => setNote(() => (m: Messages) => m.saved.teamSaved));
   };
+  // For who has not put anything in yet; whoever has servants and CEs never sees it.
+  const guide = guideOn && loaded && (!owned.length || !ownedCes.length) && !run && !holds;
   const canExample = !quest && !preset && slots.every((s) => s.kind === 'empty')
     && EXAMPLE.slots.every((s) => s.collectionNo === null || data.servants.has(s.collectionNo))
     && data.quests.some((w) => w.quests.some((q) => q.id === EXAMPLE.quest.id));
@@ -347,11 +375,11 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     setSlots(EXAMPLE.slots.map((s) => ({ ...s })));
     setMcId(EXAMPLE.mcId);
     setPreset({ ...EXAMPLE.quest, n: Date.now() });
-    setNote(t.exampleLoaded);
+    setNote(() => (m: Messages) => m.solver.exampleLoaded);
   };
   const share = () => {
     void shareTeam({ region, mcId, quest: quest && { id: quest.id, phase: quest.phase }, slots }, quest?.label ?? tt.saved.untitled)
-      .then((copied) => setNote(copied ? tt.saved.linkCopied : ''), () => setNote(tt.saved.linkFailed));
+      .then((copied) => setNote(copied ? () => (m: Messages) => m.saved.linkCopied : null), () => setNote(() => (m: Messages) => m.saved.linkFailed));
   };
   const viewOf = (s: Found['solution']) => (s.hold && lastRun.current ? holdView(s.hold, lastRun.current.common.rawQuest, waveHolds(lastRun.current.common.rawQuest)) : undefined);
   /** Saves a found solution or the closest line (Results tab). */
@@ -365,11 +393,11 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
       ? { ...base, kind: 'solution' as const, turns: x.s.turns, margins: x.s.margins, actions: x.s.actions, usesSwap: x.s.usesSwap, ...(x.s.chance !== undefined && x.s.chance < 1 && { chance: x.s.chance }), ...(viewOf(x.s) && { hold: viewOf(x.s) }) }
       : { ...base, kind: 'closest' as const, turns: x.c.turns, missingPct: x.c.missingPct,
         actions: x.c.turns.flat().filter((st) => st.kind !== 'np').length, usesSwap: x.c.turns.flat().some((st) => !!st.swap) };
-    void addResult(region, rec).then(() => { setSavedKeys((p) => new Set(p).add(id)); setNote(tt.saved.resultSaved); });
+    void addResult(region, rec).then(() => { setSavedKeys((p) => new Set(p).add(id)); setNote(() => (m: Messages) => m.saved.resultSaved); });
   };
   const saveBtn = (id: string, onClick: () => void) => (
     <button type="button" onClick={onClick} disabled={savedKeys.has(id)}
-      className="rounded-md border border-gold-500/40 px-2.5 py-1 text-xs text-gold-300 hover:border-gold-400 disabled:opacity-50">
+      className="min-h-9 rounded-md border border-gold-500/40 px-3 text-xs text-gold-300 hover:border-gold-400 disabled:opacity-50">
       {savedKeys.has(id) ? tt.saved.saved : tt.saved.saveResult}
     </button>
   );
@@ -379,25 +407,41 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     .map((n) => (l.some((c) => c.ce.name === n && !c.mlb) ? `${n} (${t.notMlbToo})` : `${n} MLB`)).join(t.or);
   /** Every 3T found hangs on the friend's CE: the ones that do. */
   const onlyWith = found.length > 0 && found.every((f) => Array.isArray(f.need)) ? found.flatMap((f) => f.need as CeFillChoice[]) : null;
-  const solutionCard = (f: Found, i: number, bonus: ReturnType<typeof teamBonus>) => {
+  const solutionCard = (f: Found, i: number, bonus: ReturnType<typeof teamBonus>, first = false) => {
     if (!run) return null;
     const hold = viewOf(f.solution), id = hold ? `h${JSON.stringify(f.solution.turns)}` : `s${i}`;
     const tk = f.team ?? [...run.front, ...run.back];
-    const useTeam = f.team && <button type="button" disabled={running} onClick={() => putTeam(f.team!)} className="rounded-md border border-gold-500/40 px-2.5 py-1 text-xs text-gold-300 hover:border-gold-400 disabled:opacity-40">{t.ceUseTeam}</button>;
+    const useTeam = f.team && <button type="button" disabled={running} onClick={() => putTeam(f.team!)} className="min-h-9 rounded-md border border-gold-500/40 px-3 text-xs text-gold-300 hover:border-gold-400 disabled:opacity-40">{t.ceUseTeam}</button>;
     const front = f.team ? tk.slice(0, 3) : run.front, back = f.team ? tk.slice(3) : run.back;
+    const open = opened.get(id) ?? first, sure = f.solution.chance === undefined || f.solution.chance >= 1;
+    const steps = () => describeTurns(f.solution.turns, front, back, run.mc, (k) => unit(k)?.svt.collectionNo);
+    const enemyAt = (tn: number, slot: number) => holdNames(run.slotNames, hold, tn, slot);
     return (
-      <div key={id} className="space-y-3 rounded-lg border border-gold-500/25 bg-night-950/60 p-4 text-sm">
+      <div key={id} className={`rounded-lg border bg-night-950/60 text-sm ${open ? 'border-gold-500/50' : 'border-gold-500/20'}`}>
+        <button type="button" aria-expanded={open} onClick={() => setOpened((m) => new Map(m).set(id, !open))} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-night-800/50">
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">
+            <span className="flex">
+              {tk.map((k) => (
+                <span key={k} className="relative mr-1.5">
+                  <FaceIcon face={unit(k)?.svt.face} name={name(k)} size={34} className={isSupportKey(k) ? 'ring-1 ring-emerald-400' : ''} />
+                  {f.team && unit(k)?.ce && <FaceIcon face={unit(k)!.ce!.face} name={unit(k)!.ce!.name} size={18} className="absolute -bottom-1 -right-1 ring-1 ring-night-950" />}
+                </span>
+              ))}
+            </span>
+            <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${sure ? 'bg-emerald-900/70 text-emerald-200' : 'bg-amber-900/60 text-amber-200'}`}>{sure ? t.sure : `${Math.floor(f.solution.chance! * 100)}%`}</span>
+            <span className="text-xs text-night-300">{t.actions(f.solution.actions)}{f.solution.usesSwap ? t.orderChange : ''}</span>
+          </span>
+          <span aria-hidden className={`shrink-0 text-gold-300 transition-transform ${open ? 'rotate-180' : ''}`}>▾</span>
+        </button>
+        {open && <div className="space-y-3 border-t border-night-800 p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-night-400">
-          <span className="flex flex-wrap items-center gap-2">
-            <span>{t.actions(f.solution.actions)}{f.solution.usesSwap ? t.orderChange : ''}</span>
-            {f.solution.chance !== undefined && f.solution.chance < 1 && <span className="rounded border border-amber-400/60 px-1.5 py-0.5 text-amber-200">{t.chance(Math.floor(f.solution.chance * 100), f.solution.luck)}</span>}
-            <BonusChips lines={bonus} items={data.items} />
-          </span>
-          <span className="flex items-center gap-3">
-            <MarginBars margins={f.solution.margins} />
-            {saveBtn(id, () => saveResult(id, tk, [...front], [...back], { kind: 'solution', s: f.solution }))}
-          </span>
+          <MarginBars margins={f.solution.margins} />
+          {saveBtn(id, () => saveResult(id, tk, [...front], [...back], { kind: 'solution', s: f.solution }))}
         </div>
+        {(!sure || bonus.length > 0) && <div className="flex flex-wrap items-center gap-2 text-xs">
+          {!sure && <span className="rounded border border-amber-400/60 px-1.5 py-0.5 text-amber-200">{t.chance(Math.floor(f.solution.chance! * 100), f.solution.luck)}</span>}
+          <BonusChips lines={bonus} items={data.items} />
+        </div>}
         {f.team && (
           <div className="space-y-1.5">
             <p className="text-xs uppercase tracking-wider text-gold-300">{t.team}</p>
@@ -422,8 +466,8 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
         {f.need && (f.need === true
           ? <p className="text-xs text-emerald-300">{t.friendAny}</p>
           : <p className="rounded border border-amber-400/50 bg-amber-950/30 px-2 py-1 text-xs text-amber-200">{t.friendNeeds(name(tk.find(isSupportKey)), ceList(f.need))}</p>)}
-        <TurnSteps turns={describeTurns(f.solution.turns, front, back, run.mc, (k) => unit(k)?.svt.collectionNo)} unit={unit}
-          enemyAt={(t, slot) => holdNames(run.slotNames, hold, t, slot)} hold={hold} />
+        <TurnSteps turns={steps()} unit={unit} enemyAt={enemyAt} hold={hold} />
+        <button type="button" onClick={() => setPlaying({ turns: steps(), unit, name, enemyAt, hold, mcName: run.mc.name, title: run.quest })} className="btn-primary min-h-11 w-full py-1.5 text-sm">▶ {tt.play.open}</button>
         {showText && (
           <div className="border-t border-night-700 pt-1 text-xs text-night-300">
             {formatTurns(f.solution.turns, front, back, name, run.mc, tt.turns, (k) => unit(k)?.svt.collectionNo).map((l, j) => <p key={j}>{l}</p>)}
@@ -433,13 +477,14 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
         {FGA_ENABLED && (
           <div className="pt-1">
             <div className="flex flex-wrap gap-2">
-              <button onClick={() => downloadFga(f, tk, i + 1)} className="rounded-md border border-gold-500/40 px-2.5 py-1 text-xs text-gold-300 hover:border-gold-400">{t.downloadFga}</button>
-              <button onClick={() => copyFga(f, tk)} className="rounded-md border border-gold-500/40 px-2.5 py-1 text-xs text-gold-300 hover:border-gold-400">{t.copyCommand}</button>
+              <button onClick={() => downloadFga(f, tk, i + 1)} className="min-h-9 rounded-md border border-gold-500/40 px-3 text-xs text-gold-300 hover:border-gold-400">{t.downloadFga}</button>
+              <button onClick={() => copyFga(f, tk)} className="min-h-9 rounded-md border border-gold-500/40 px-3 text-xs text-gold-300 hover:border-gold-400">{t.copyCommand}</button>
               {useTeam}
             </div>
             <p className="mt-1 text-xs text-night-500">{t.fgaWarning}</p>
           </div>
         )}
+        </div>}
       </div>
     );
   };
@@ -455,26 +500,25 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     }, 1000);
   };
 
+  const doing = holds ? t.holdRunning : hinting ? t.runningHints : t.running;
   return (
-    <div className="space-y-4">
-      {canExample && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-gold-500/40 bg-night-950/60 px-4 py-3 text-sm">
-          <p className="min-w-0 flex-1 basis-64 text-night-200">{t.exampleIntro}</p>
-          <button type="button" onClick={loadExample} className="btn-ghost min-h-10 px-4">{t.exampleLoad}</button>
-        </div>
-      )}
+    <div className="space-y-4 pb-20 lg:grid lg:grid-cols-[minmax(0,9fr)_minmax(0,11fr)] lg:items-start lg:gap-5 lg:space-y-0 lg:pb-0">
+      <div className="space-y-4">
+      {guide && <Guide servants={owned.length} ces={ownedCes.length} quest={!!quest} onRoster={onRoster} onExample={canExample ? loadExample : undefined} onClose={() => { setGuide(false); hideGuide(); }} />}
       <QuestPicker region={region} wars={data.quests} onChange={setQuest} preset={preset} />
       <TeamBuilder slots={slots} setSlots={setSlots} servants={data.servants} ces={data.ces} mcs={data.mcs} owned={owned}
         mcId={mcId} setMcId={setMcId} maxS={maxS} setMaxS={setMaxS} isAuto={isAuto} defaultMaxS={DEFAULT_MAX_S} onSaveTeam={saveTeam} onShareTeam={share} ownedCes={ownedCes} eventCes={eventCes} advise={advise} />
       {note && <p role="status" className="text-sm text-gold-300">{note}</p>}
-      <section className={`panel space-y-4 ${sorted.length > 0 ? 'border-gold-500 shadow-[0_0_40px_rgba(217,184,108,0.12)]' : ''}`}>
+      </div>
+      <section ref={results} className={`panel scroll-mt-4 space-y-4 ${run || error ? '' : 'hidden lg:block'} ${sorted.length > 0 ? 'border-gold-500 shadow-[0_0_40px_rgba(217,184,108,0.12)]' : ''}`}>
         <h2 className="flex items-baseline gap-3"><span className="panel-num" aria-hidden="true">III</span><span className="panel-title">{t.heading}</span></h2>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="hidden flex-wrap items-center gap-3 lg:sticky lg:top-0 lg:z-20 lg:-mx-5 lg:flex lg:bg-night-900/95 lg:px-5 lg:py-3">
           <button onClick={() => start()} disabled={running || !!problem} className="btn-primary min-h-11 px-8 font-display text-base font-bold tracking-widest">{t.start}</button>
           <button onClick={stop} disabled={!running} className="btn-ghost min-h-11 disabled:opacity-40">{t.stop}</button>
           {problem && <span className="text-sm text-night-400">{problem}</span>}
-          {running && <span className="text-sm text-gold-400">{holds ? t.holdRunning : hinting ? t.runningHints : t.running}</span>}
+          {running && <span className="text-sm text-gold-400">{doing}</span>}
         </div>
+        {!run && !error && <p className="text-sm text-night-300">{t.resultsHere}</p>}
         {stats && (
           <p className="text-xs text-night-400">
             {(stats.ms / 1000).toFixed(1)} s
@@ -523,7 +567,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
                 <h3 className="font-display text-base font-bold text-gold-200">{t.holdTitle}</h3>
                 <p className="text-xs text-amber-200">{t.holdWarn}</p>
                 {[...holds.found].sort((a, b) => compareHolds(a.solution, b.solution)).slice(0, MAX_HOLDS)
-                  .map((f, i) => solutionCard({ solution: f.solution, ...(run.kind === 'autocomplete' && { team: f.team }) }, i, []))}
+                  .map((f, i) => solutionCard({ solution: f.solution, ...(run.kind === 'autocomplete' && { team: f.team }) }, i, [], i === 0))}
               </>
             ) : (
               <div className="space-y-1 text-sm text-amber-300">
@@ -621,8 +665,23 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
             )}
           </div>
         )}
-        {run && shown.map(({ f, i, bonus }) => solutionCard(f, i, bonus))}
+        {run && shown.length > 0 && <div className="space-y-2">{shown.slice(0, limit).map(({ f, i, bonus }, n) => solutionCard(f, i, bonus, n === 0))}</div>}
+        {run && shown.length > limit && <button type="button" onClick={() => setLimit(limit + LIST_STEP)} className="btn-ghost min-h-11 w-full py-1.5 text-sm">{t.moreResults(shown.length - limit)}</button>}
       </section>
+      {/* On phones the button is always at hand, over the menu. */}
+      <div className="fixed inset-x-0 bottom-[var(--nav-h)] z-30 !m-0 border-t border-gold-500/30 bg-night-950/95 px-4 py-2 lg:hidden">
+        <div className="mx-auto flex max-w-2xl items-center gap-2">
+          <p role="status" className="min-w-0 flex-1 text-xs leading-tight text-night-200">
+            {running ? <><span className="block text-gold-300">{doing}</span>{stats && <span className="block tabular-nums">{Math.round(stats.ms / 1000)} s{'triedTeams' in stats ? t.statsTeams(stats.triedTeams) : ''}</span>}</>
+              : problem ?? (run ? (found.length || holds?.found.length ? t.foundN(found.length || holds!.found.length) : t.foundNone) : quest?.label)}
+          </p>
+          {run && (!running || found.length > 0) && <button type="button" onClick={() => results.current?.scrollIntoView({ behavior: 'smooth' })} className="btn-ghost min-h-11 px-3 py-1 text-sm">{running ? t.see(found.length) : t.seeAll}</button>}
+          {running ? <button type="button" onClick={stop} className="btn-ghost min-h-11 px-4 py-1">{t.stop}</button>
+            : <button type="button" onClick={() => start()} disabled={!!problem} className="btn-primary min-h-11 px-5 py-1 font-display font-bold tracking-wider">{t.start}</button>}
+        </div>
+      </div>
+      {asked && !blank && <Once run={() => { setAsked(false); start(); }} />}
+      {playing && <PlayMode {...playing} onClose={() => setPlaying(null)} />}
     </div>
   );
 }

@@ -6,7 +6,8 @@ import type { SlotStats } from './slotStats';
 const box = 'min-h-11 w-full rounded border border-night-700 bg-night-800 px-2 text-center text-base';
 
 /** Level, NP, skills and appends of one servant of the team, typed by hand. */
-export function StatsEditor({ name, stats, maxLv, custom, onChange, onReset, onClose }: {
+export function StatsEditor({ name, stats, maxLv, custom, onChange, onReset, onClose, roster }: {
+  /** Editing the roster itself: the button on the left removes the servant. */ roster?: { remove: string };
   name: string; stats: SlotStats; maxLv: number; custom: boolean; onChange: (s: SlotStats) => void; onReset: () => void; onClose: () => void;
 }) {
   const t = useT().team.stats;
@@ -16,13 +17,13 @@ export function StatsEditor({ name, stats, maxLv, custom, onChange, onReset, onC
     </label>
   );
   return (
-    <Modal title={t.title(name)} onClose={onClose} footer={(
+    <Modal title={roster ? name : t.title(name)} onClose={onClose} small footer={(
       <div className="flex justify-between gap-2">
-        <button type="button" className="btn-ghost min-h-11 disabled:opacity-40" disabled={!custom} onClick={onReset}>{t.reset}</button>
+        <button type="button" className="btn-ghost min-h-11 disabled:opacity-40" disabled={!custom && !roster} onClick={onReset}>{roster?.remove ?? t.reset}</button>
         <button type="button" className="btn-primary min-h-11" onClick={onClose}>{t.done}</button>
       </div>
     )}>
-      <p className="text-xs text-night-400">{t.about}</p>
+      {!roster && <p className="text-xs text-night-400">{t.about}</p>}
       <div className="space-y-1 text-xs text-night-300">{t.np}
         <div className="flex gap-2">
           {[1, 2, 3, 4, 5].map((n) => (

@@ -5,6 +5,7 @@ import type { TeamMember } from '../engine/state';
 import { describeTurns } from '../solverui/members';
 import type { SolverLoad } from '../solverui/SolverPage';
 import { emptySlot, type SlotState } from '../solverui/TeamBuilder';
+import { PlayMode } from '../solverui/PlayMode';
 import { MarginBars, TurnSteps } from '../solverui/TurnSteps';
 import { BonusChips, teamBonus } from '../solverui/eventBonus';
 import { clearName } from '../catalog/catalog';
@@ -32,13 +33,14 @@ function ResultCard({ r, onLoad, onRename, onDelete }: {
 }) {
   const { region, data } = useRegionData();
   const tt = useT(), t = tt.saved;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false), [playing, setPlaying] = useState(false);
   const [verdict, setVerdict] = useState<Verdict | 'running' | null>(null);
   const team = useMemo(() => (data ? membersOf(r, data) : null), [r, data]);
   if (!data) return null;
   const mc = data.mcs.find((m) => m.id === r.mcId);
   const unit = (k: string | undefined): TeamMember | undefined => (k ? team?.find((m) => m.key === k) : undefined);
   const outdated = r.dataVersion !== dataVersionOf(data);
+  const steps = () => describeTurns(r.turns, r.front, r.back, mc, (k) => unit(k)?.svt.collectionNo);
   const check = async () => { setVerdict('running'); setVerdict(await verifyResult(r, data, region)); };
 
   return (
@@ -86,11 +88,13 @@ function ResultCard({ r, onLoad, onRename, onDelete }: {
             : t.broken(verdict.reason)}
         </p>
       )}
-      {open && team && <TurnSteps turns={describeTurns(r.turns, r.front, r.back, mc, (k) => unit(k)?.svt.collectionNo)} unit={unit} hold={r.hold} />}
+      {open && team && <TurnSteps turns={steps()} unit={unit} hold={r.hold} />}
+      {playing && <PlayMode turns={steps()} unit={unit} name={(k) => { const m = unit(k); return m ? clearName(m.svt, data.servants) : '?'; }} enemyAt={() => undefined} hold={r.hold} mcName={mc?.name ?? ''} title={r.name} onClose={() => setPlaying(false)} />}
       {open && !team && <p className="text-xs text-red-300">{t.missingData}</p>}
       <div className="flex flex-wrap gap-2">
+        {team && <button type="button" className="btn-primary min-h-10 px-3 py-1.5 text-xs" onClick={() => setPlaying(true)}>▶ {tt.play.open}</button>}
         <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setOpen(!open)}>{open ? t.hideSteps : t.showSteps}</button>
-        <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={onLoad}>{t.loadResult}</button>
+        <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={onLoad}>{t.loadResult}</button>
         <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={onRename}>{t.renameBtn}</button>
         <button type="button" className="rounded-lg border border-red-500/40 px-3 py-1.5 text-xs text-red-300 hover:border-red-400" onClick={onDelete}>{t.delete}</button>
       </div>

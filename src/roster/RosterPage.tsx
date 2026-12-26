@@ -1,4 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { classLabel, classesOf, compareServants, toggle } from '../catalog/catalog';
+import { ClassIcon } from '../app/ClassIcon';
+import { useWide } from '../app/useWide';
+import { StatsEditor } from '../solverui/StatsEditor';
+import { statsOf } from '../solverui/slotStats';
 import { NumberInput } from '../app/NumberInput';
 import { useRegionData } from '../app/RegionData';
 import { FaceIcon } from '../app/ServantIcon';
@@ -37,7 +42,7 @@ function UnsupportedBadge({ s }: { s: CompactServant | undefined }) {
   );
 }
 
-export function RosterPage() {
+export function RosterPage({ start = 'servants' }: { start?: 'servants' | 'ces' }) {
   const { region, data } = useRegionData();
   const t = useT();
   const [doc, setDoc] = useState<RosterDoc | null>(null);
@@ -80,7 +85,11 @@ export function RosterPage() {
     timer.current = setTimeout(flush, SAVE_DELAY_MS);
   };
 
-  const [view, setView] = useState<'servants' | 'ces'>('servants');
+  const [classes, setClasses] = useState<string[]>([]);
+  const [rarities, setRarities] = useState<number[]>([]);
+  const [editing, setEditing] = useState<number | null>(null);
+  const wide = useWide();
+  const [view, setView] = useState<'servants' | 'ces'>(start);
   const servants = data?.servants;
   const owned = useMemo(() => new Set(doc?.servants.map((s) => s.collectionNo)), [doc]);
 
@@ -90,9 +99,14 @@ export function RosterPage() {
   if (!doc) return <p className="text-night-400">{t.roster.loading}</p>;
 
   const words = queryWords(filter);
-  const rows = doc.servants.filter((o) => {
-    if (!words.length) return true;
+  const mine = doc.servants.flatMap((o) => servants?.get(o.collectionNo) ?? []);
+  const edited = editing === null ? undefined : doc.servants.find((o) => o.collectionNo === editing);
+  const rank = (o: OwnedServant) => servants?.get(o.collectionNo);
+  const rows = [...doc.servants].sort((a, b) => { const x = rank(a), y = rank(b); return x && y ? compareServants(x, y) : Number(!x) - Number(!y); }).filter((o) => {
     const s = servants?.get(o.collectionNo);
+    if (classes.length && !(s && classes.includes(s.className))) return false;
+    if (rarities.length && !(s && rarities.includes(s.rarity))) return false;
+    if (!words.length) return true;
     return !!s && servantScore(s, words, s.className) !== null;
   });
 
@@ -104,7 +118,8 @@ export function RosterPage() {
     setServant(o.collectionNo, { skillLv });
   };
   const remove = (no: number) => update({ ...doc, servants: doc.servants.filter((s) => s.collectionNo !== no) });
-  const add = (no: number) => update({ ...doc, servants: [...doc.servants, newServant(no)] });
+  /** Added with the usual levels, and opened to put in the real ones. */
+  const add = (no: number) => { update({ ...doc, servants: [...doc.servants, newServant(no)] }); setEditing(no); };
 
   const doExport = () => {
     const blob = new Blob([exportJson(doc)], { type: 'application/json' });
@@ -161,7 +176,7 @@ export function RosterPage() {
     }
   };
 
-  const btn = 'rounded bg-night-800 px-3 py-1.5 text-sm hover:bg-night-700';
+  const btn = 'min-h-9 rounded bg-night-800 px-3 py-1.5 text-sm hover:bg-night-700';
   const input = 'w-full rounded bg-night-800 px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-gold-500';
 
   return (
@@ -175,7 +190,7 @@ export function RosterPage() {
           className={`${input} sm:w-48`}
         />
         </>}
-        <div className="flex gap-2 sm:ml-auto">
+        <div className="flex flex-wrap gap-2 sm:ml-auto">
           <button onClick={doExport} className={btn}>{t.roster.exportJson}</button>
           <button onClick={() => fileInput.current?.click()} className={btn}>{t.roster.importJson}</button>
           <input ref={fileInput} type="file" accept="application/json,.json" className="hidden"
@@ -212,12 +227,41 @@ export function RosterPage() {
 
       {view === 'servants' && <>
 
-      <div className="overflow-x-auto rounded-xl border border-gold-500/25 bg-night-900">
+      <div className="space-y-2">
+        <div className="flex flex-wrap gap-1.5">
+          {classesOf(mine).map((c) => <button key={c} type="button" aria-pressed={classes.includes(c)} aria-label={classLabel(c)} onClick={() => setClasses(toggle(classes, c))}
+            className={`flex h-10 w-10 items-center justify-center rounded-lg border ${classes.includes(c) ? 'border-gold-400 bg-gold-900/70' : 'border-night-700 bg-night-800/60 hover:border-night-500'}`}><ClassIcon name={c} size={24} /></button>)}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[5, 4, 3, 2, 1, 0].filter((n) => mine.some((s) => s.rarity === n)).map((n) => <button key={n} type="button" aria-pressed={rarities.includes(n)} onClick={() => setRarities(toggle(rarities, n))}
+            className={`min-h-9 rounded-lg border px-3 text-sm ${rarities.includes(n) ? 'border-gold-400 bg-gold-900/70 text-gold-200' : 'border-night-700 bg-night-800/60 text-night-300 hover:border-night-500'}`}>{n}★</button>)}
+          {(classes.length > 0 || rarities.length > 0) && <button type="button" onClick={() => { setClasses([]); setRarities([]); }} className="min-h-9 px-2 text-sm text-gold-300 underline">{t.roster.allOf(doc.servants.length)}</button>}
+          <span className="ml-auto text-xs text-night-400">{rows.length < doc.servants.length && `${t.roster.count(rows.length)} · `}{saving ? t.roster.saving : t.roster.saved}</span>
+        </div>
+      </div>
+
+      {!wide && <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+        {rows.map((o) => {
+          const s = servants?.get(o.collectionNo);
+          return (
+            <li key={o.collectionNo} className="min-w-0">
+              <button type="button" onClick={() => setEditing(o.collectionNo)} aria-label={s?.name ?? t.roster.unknown(o.collectionNo)}
+                className={`flex h-full w-full flex-col items-center gap-1 rounded-lg border bg-night-900 px-1 py-2 text-center ${s?.unsupported.length ? 'border-amber-800/70' : 'border-night-700'}`}>
+                <FaceIcon face={s?.face} name={s?.name ?? `#${o.collectionNo}`} size={60} />
+                <span className="line-clamp-2 w-full break-words text-xs leading-tight text-night-50">{s?.name ?? t.roster.unknown(o.collectionNo)}</span>
+                <span className="mt-auto text-[11px] leading-tight text-night-300">lv {o.lv} · <b className="text-gold-300">NP{o.npLv}</b><br />{o.skillLv.join('/')}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>}
+      {!wide && rows.length === 0 && <p className="py-6 text-center text-sm text-night-500">{doc.servants.length === 0 ? t.roster.empty : t.roster.noMatch}</p>}
+
+      {wide && <div className="overflow-x-auto rounded-xl border border-gold-500/25 bg-night-900">
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase text-night-500">
             <tr className="border-b border-night-800">
               <th className="px-3 py-2">{t.roster.colServant}</th>
-              <th className="px-3 py-2">{t.roster.colClass}</th>
               <th className="px-2 py-2">Lv</th>
               <th className="px-2 py-2">NP</th>
               <th className="px-2 py-2">S1</th>
@@ -238,6 +282,7 @@ export function RosterPage() {
                 <tr key={no} className="border-b border-night-800/60 last:border-0">
                   <td className="px-3 py-1.5">
                     <div className="flex items-center gap-2">
+                      {s && <ClassIcon name={s.className} />}
                       <FaceIcon face={s?.face} name={s?.name ?? `#${no}`} />
                       <span>
                         {s ? s.name : <span className="text-night-500">{t.roster.unknown(no)}</span>}
@@ -245,7 +290,6 @@ export function RosterPage() {
                       </span>
                     </div>
                   </td>
-                  <td className="px-3 py-1.5 capitalize text-night-400">{s?.className ?? '—'}</td>
                   <td className="px-2 py-1.5"><NumberCell label={t.roster.level} value={o.lv} min={1} max={120} onChange={(v) => setServant(no, { lv: v })} /></td>
                   <td className="px-2 py-1.5"><NumberCell label={t.roster.npLevel} value={o.npLv} min={1} max={5} onChange={(v) => setServant(no, { npLv: v })} /></td>
                   {[0, 1, 2].map((i) => (
@@ -262,17 +306,17 @@ export function RosterPage() {
               );
             })}
             {rows.length === 0 && (
-              <tr><td colSpan={10} className="px-3 py-6 text-center text-night-500">
+              <tr><td colSpan={11} className="px-3 py-6 text-center text-night-500">
                 {doc.servants.length === 0 ? t.roster.empty : t.roster.noMatch}
               </td></tr>
             )}
           </tbody>
         </table>
-      </div>
-      <p className="text-xs text-night-500">
-        {t.roster.count(doc.servants.length)} · {saving ? t.roster.saving : t.roster.saved}
-      </p>
+      </div>}
       </>}
+
+      {edited && <StatsEditor name={servants?.get(edited.collectionNo)?.name ?? t.roster.unknown(edited.collectionNo)} stats={statsOf(edited)} maxLv={120} custom roster={{ remove: t.roster.remove }}
+        onChange={(s) => setServant(edited.collectionNo, s)} onReset={() => { remove(edited.collectionNo); setEditing(null); }} onClose={() => setEditing(null)} />}
 
       {chaldeaPick && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true">

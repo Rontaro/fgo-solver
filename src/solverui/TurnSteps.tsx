@@ -82,7 +82,7 @@ function Item({ it, unit, enemy }: { it: TurnItem; unit: Lookup; enemy: (slot: n
 }
 
 /** Between the two turns of a held wave: who is still standing, and what it means. */
-function Held({ hold }: { hold: HoldView }) {
+export function Held({ hold }: { hold: HoldView }) {
   const tt = useT(), t = tt.turns, n = (x: number) => x.toLocaleString(tt.locale);
   return (
     <li className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-950/20 px-3 py-2.5 text-xs text-amber-100">

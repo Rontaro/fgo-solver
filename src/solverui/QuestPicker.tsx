@@ -6,6 +6,7 @@ import { bossTurns, mostTurns } from '../engine/boss';
 import { questFromAtlas, splitRounds, UnsupportedQuestError, type RawQuest } from '../engine/quest';
 import { loadFavs, loadRecent, pushRecent, saveFavs, saveRecent, type RecentNode } from './questPrefs';
 import { lastPhase, questIndex, searchQuests, type QuestItem } from './questSearch';
+import { ClassIcon } from '../app/ClassIcon';
 import { LevelBadge } from '../app/LevelBadge';
 import { useT } from '../i18n';
 
@@ -81,6 +82,7 @@ export function QuestPicker({ region, wars, onChange, preset }: {
   const tt = useT();
   const t = tt.quest;
   const [query, setQuery] = useState('');
+  const [typing, setTyping] = useState(false);
   const [active, setActive] = useState(0);
   const [sel, setSel] = useState<RecentNode | null>(null);
   const [recent, setRecent] = useState<RecentNode[]>(() => loadRecent(region));
@@ -149,7 +151,7 @@ export function QuestPicker({ region, wars, onChange, preset }: {
   const recentItems = recent.flatMap((r) => { const it = byId.get(r.id); return it ? [{ it, phase: r.phase }] : []; });
   const chip = (it: QuestItem, ph: number | undefined, key: string, star: boolean) => (
     <button key={key} type="button" onClick={() => choose(it, ph)} title={`${it.quest.name} · ${where(it)}`}
-      className="flex max-w-xs items-center gap-1 rounded-full border border-night-700 bg-night-800 px-2.5 py-0.5 text-xs hover:border-gold-600 hover:bg-night-700">
+      className="flex min-h-8 max-w-full items-center gap-1 rounded-full border border-night-700 bg-night-800 px-2.5 text-xs sm:max-w-xs hover:border-gold-600 hover:bg-night-700">
       {star && <span aria-hidden className="text-amber-400">★</span>}
       <span className="truncate">{it.quest.name}</span>
       {ph !== undefined && it.quest.phases.length > 1 && <span className="text-night-500">({ph})</span>}
@@ -157,13 +159,13 @@ export function QuestPicker({ region, wars, onChange, preset }: {
   );
 
   return (
-    <section className="panel space-y-3">
+    <section id="quest" className="panel space-y-3">
       <h2 className="flex items-baseline gap-3"><span className="panel-num" aria-hidden="true">I</span><span className="panel-title">{t.heading}</span></h2>
       {item && phase !== null && (
-        <div className="flex flex-wrap items-center gap-2 rounded bg-night-800/60 px-3 py-2">
+        <div className="flex items-center gap-2 rounded bg-night-800/60 px-3 py-2">
           <Star on={favs.includes(item.quest.id)} onToggle={() => toggleFav(item.quest.id)} name={item.quest.name} />
           <span className="min-w-0 flex-1">
-            <span className="block truncate font-medium">{item.quest.name}</span>
+            <span className="line-clamp-2 font-medium leading-snug">{item.quest.name}</span>
             <span className="block truncate text-xs text-night-400">{where(item)}</span>
           </span>
           {picked?.raw.jp && <Likely />}
@@ -180,7 +182,7 @@ export function QuestPicker({ region, wars, onChange, preset }: {
         </div>
       )}
       <input
-        className={inp} placeholder={t.searchPlaceholder} value={query} aria-label={t.searchLabel}
+        className={`${inp} min-h-10`} placeholder={item ? t.change : t.searchPlaceholder} value={query} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} aria-label={t.searchLabel}
         role="combobox" aria-expanded={results.length > 0} aria-controls={listId} aria-autocomplete="list"
         aria-activedescendant={results[active] ? `${listId}-${active}` : undefined}
         onChange={(e) => { setQuery(e.target.value); setActive(0); }}
@@ -191,8 +193,8 @@ export function QuestPicker({ region, wars, onChange, preset }: {
           else if (e.key === 'Escape') setQuery('');
         }}
       />
-      {!query.trim() && (favItems.length > 0 || recentItems.length > 0) && (
-        <div className="space-y-1">
+      {!query.trim() && (!item || typing) && (favItems.length > 0 || recentItems.length > 0) && (
+        <div className="space-y-1.5" onMouseDown={(e) => e.preventDefault()}>
           {favItems.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs text-night-500">{t.favorites}</span>
@@ -254,13 +256,16 @@ export function QuestPicker({ region, wars, onChange, preset }: {
         </div>
       )}
       {picked && (
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="divide-y divide-night-700 rounded bg-night-800/70">
           {[...picked.raw.stages].sort((a, b) => a.wave - b.wave).map((st) => (
-            <div key={st.wave} className="rounded bg-night-800 p-2 text-sm">
-              <p className="font-semibold text-gold-400">{picked.raw.boss ? t.turn(st.wave) : t.wave(st.wave)}{st.round && !picked.raw.boss && <span className="font-normal text-night-300"> · {t.round}</span>}</p>
+            <div key={st.wave} className="flex gap-3 px-3 py-1.5 text-sm">
+              <p title={picked.raw.boss ? t.turn(st.wave) : t.wave(st.wave)} className="w-7 shrink-0 font-semibold text-gold-400">{picked.raw.boss ? 'T' : 'W'}{st.wave}</p>
+              <div className="min-w-0 flex-1">
               {st.enemies.filter((e) => e.deck === 'enemy').sort((a, b) => a.deckId - b.deckId).map((e) => (
-                <p key={e.deckId}>{e.name} <span className="text-night-400">· {e.svt.className} · {e.hp.toLocaleString(tt.locale)}{e.full && picked.raw.boss && picked.raw.stages.length > 1 ? ` / ${picked.raw.boss.enemies[0]!.hp.toLocaleString(tt.locale)}` : ''} HP</span></p>
+                <p key={e.deckId} className="flex min-h-6 items-center gap-2"><ClassIcon name={e.svt.className} /><span title={e.name} className="min-w-0 flex-1 truncate">{e.name}</span> <span className="shrink-0 tabular-nums text-night-300">{e.hp.toLocaleString(tt.locale)}{e.full && picked.raw.boss && picked.raw.stages.length > 1 ? ` / ${picked.raw.boss.enemies[0]!.hp.toLocaleString(tt.locale)}` : ''} HP</span></p>
               ))}
+              {st.round && !picked.raw.boss && <p className="text-xs text-night-400">{t.round}</p>}
+              </div>
             </div>
           ))}
         </div>

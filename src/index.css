@@ -6,6 +6,10 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Height of the bottom menu on phones: none from lg up. */
+:root { --nav-h: calc(3.5rem + env(safe-area-inset-bottom)); }
+@media (min-width: 1024px) { :root { --nav-h: 0px; } }
+
 body {
   @apply bg-night-950 font-sans text-night-100;
   background-image: radial-gradient(1200px 520px at 50% -160px, #1c2a63 0%, transparent 65%);

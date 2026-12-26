@@ -167,7 +167,7 @@ export function CatalogPage() {
       </div>
 
       {panel && (
-        <div className="fixed inset-0 z-30 flex justify-end bg-black/50" onClick={() => setPanel(false)}>
+        <div className="fixed inset-0 z-40 flex justify-end bg-black/50" onClick={() => setPanel(false)}>
           <aside role="dialog" aria-label={t.filters} onClick={(e) => e.stopPropagation()}
             className="flex h-full w-full flex-col border-l border-night-800 bg-night-900 sm:w-96">
             <div className="flex items-center justify-between border-b border-night-800 px-4 py-3">

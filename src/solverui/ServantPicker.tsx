@@ -1,5 +1,5 @@
 import { getSettings } from '../app/settings';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { CompactServant } from '../data/types';
 import { EMPTY_FILTERS, classLabel, classesOf, filterServants, toggle, type SvtType } from '../catalog/catalog';
 import { Chip, Corner, ServantTile, TYPE_LABEL } from '../catalog/ServantTile';
@@ -16,7 +16,8 @@ export type PickerTab = 'roster' | 'support';
 export type Tab = PickerTab | 'guest';
 
 /** Servant grid with roster / not owned / support tabs, search and class / type chips. */
-export function ServantPicker({ title, initialTab, servants, owned, usedRoster, supportTaken, onPick, onClose, selected, advise }: {
+export function ServantPicker({ title, initialTab, servants, owned, usedRoster, supportTaken, onPick, onClose, selected, advise, other }: {
+  /** What else the slot can be (left to the solver, a list...), as buttons. */ other?: ReactNode;
   title: string; initialTab: Tab; servants: ReadonlyMap<number, CompactServant>; owned: readonly OwnedServant[];
   /** Roster servants already in another slot (one copy each). */
   usedRoster: ReadonlySet<number>;
@@ -108,6 +109,7 @@ export function ServantPicker({ title, initialTab, servants, owned, usedRoster, 
           <button type="button" onClick={onClose} className="btn-primary ml-auto px-3 py-1 text-xs">{t.done}</button>
         </div>
       )}
+      {other && <div className="flex gap-2 overflow-x-auto pb-1 [&>*]:shrink-0">{other}</div>}
       <div className="flex rounded bg-night-800 p-0.5 text-sm" role="tablist">
         {(['roster', 'support', 'guest'] as const).map((k) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
