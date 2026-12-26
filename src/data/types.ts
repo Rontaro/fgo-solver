@@ -212,6 +212,14 @@ export interface Deferred { at: 'delay' | 'turnEnd'; turns: number; }
  */
 export interface EventBonus { eventId: number; item: number; kind: 'drop' | 'dropRate' | 'point' | 'pointRate'; value: number }
 
+/**
+ * What a CE brings home, whoever wears it: bond, QP, friend points, Mystic Code
+ * and Master EXP. value in permille, or points when `flat`. traits: only for the
+ * members with one of them (bond). eventId: only on that event's nodes.
+ */
+export type FarmKind = 'bond' | 'qp' | 'fp' | 'mc' | 'exp';
+export interface Farm { kind: FarmKind; value: number; flat?: true; traits?: number[]; eventId?: number }
+
 /** Event bonus passive (Atlas extraPassive): active only in quests of these events. */
 export interface EventPassive { eventIds: number[]; effects: Effect[]; }
 
@@ -370,6 +378,9 @@ export interface CompactCE {
   /** Event drop / point bonuses (base / MLB), omitted when none. */
   bonus?: EventBonus[];
   bonusMlb?: EventBonus[];
+  /** What it brings home (base / MLB), omitted when nothing. */
+  farm?: Farm[];
+  farmMlb?: Farm[];
 }
 
 /** Name and icon of the event items referenced by EventBonus.item (items.json, by trait). */

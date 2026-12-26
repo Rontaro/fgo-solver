@@ -12,22 +12,22 @@ const anybody = (m: TeamMember): TeamMember => ({
   },
 });
 
+export interface Fight { mc: CompactMC; mcLv: number; quest: Quest; constants: Constants }
+
+/** Whether the turns still work, as often, with this team. */
+export const stillWorks = (team: TeamMember[], { mc, mcLv, quest, constants }: Fight, { turns, chance = 1 }: Solution): boolean =>
+  (chance >= 1 ? simulate(team, mc, mcLv, quest, constants, turns).ok : oddsOf(team, mc, mcLv, quest, constants, turns).chance >= chance - 0.005);
+
 /**
  * The members a solution does without: the same turns still work, as often,
  * with anybody at all in their place. Two on the back line and one Order
  * Change: one of them never comes in. `keep`: a member never to be given up
  * (the friend, whose place costs nothing).
  */
-export function spareMembers(team: readonly TeamMember[], keep: (key: string) => boolean,
-  { mc, mcLv, quest, constants }: { mc: CompactMC; mcLv: number; quest: Quest; constants: Constants }, solution: Solution): string[] {
-  const chance = solution.chance ?? 1;
+export function spareMembers(team: readonly TeamMember[], keep: (key: string) => boolean, fight: Fight, solution: Solution): string[] {
   const does = new Set(solution.turns.flat().map((st) => st.unit));
   const idle = team.map((m) => m.key).filter((k) => !keep(k) && !does.has(k));
-  const without = (keys: readonly string[]) => {
-    const t = team.map((x) => (keys.includes(x.key) ? anybody(x) : x));
-    return chance >= 1 ? simulate(t, mc, mcLv, quest, constants, solution.turns).ok
-      : oddsOf(t, mc, mcLv, quest, constants, solution.turns).chance >= chance - 0.005;
-  };
+  const without = (keys: readonly string[]) => stillWorks(team.map((x) => (keys.includes(x.key) ? anybody(x) : x)), fight, solution);
   // Nearly always all of them at once.
   if (!idle.length || without(idle)) return idle;
   let out: string[] = [];

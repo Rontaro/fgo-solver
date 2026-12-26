@@ -26,7 +26,7 @@ export function SettingsPage() {
   const { region, data } = useRegionData();
   const [s, setS] = useState<Settings>(getSettings);
   const [note, setNote] = useState('');
-  const update = (next: Settings) => { setS(saveSettings(next)); setNote(t.saved); };
+  const update = (next: Settings) => { setS(saveSettings({ ...next, farm: getSettings().farm })); setNote(t.saved); };
   const sup = s.support;
   const setSup = (patch: Partial<Settings['support']>) => update({ ...s, support: { ...sup, ...patch } });
 

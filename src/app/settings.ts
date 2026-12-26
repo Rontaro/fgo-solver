@@ -3,6 +3,8 @@
  * storage can be missing or blocked (private mode), and then the defaults
  * apply. Read at use time (getSettings), so a change counts from the next run.
  */
+import type { FarmKind } from '../data/types';
+
 export interface SupportDefaults { lv: number; npLv: number; skillLv: [number, number, number]; fou: number; }
 export interface Settings {
   /** Default search time limit in seconds; null = the built-in default. */
@@ -11,14 +13,19 @@ export interface Settings {
   mcId: number | null;
   /** The most a party may cost, from the game's party screen; null = not said. */
   maxCost: number | null;
+  /** What the CEs of the free places should bring home first; null = the event's items, then bond. */
+  farm: FarmKind | null;
   /** Stats assumed for support servants (friend supports). */
   support: SupportDefaults;
 }
+
+export const FARM_KINDS: readonly FarmKind[] = ['bond', 'qp', 'fp', 'mc', 'exp'];
 
 export const DEFAULT_SETTINGS: Settings = {
   maxTimeS: null,
   mcId: null,
   maxCost: null,
+  farm: null,
   support: { lv: 90, npLv: 1, skillLv: [10, 10, 10], fou: 1000 },
 };
 
@@ -36,6 +43,7 @@ export function normalize(raw: unknown): Settings {
     maxTimeS: r.maxTimeS === null || r.maxTimeS === undefined ? null : int(r.maxTimeS, 1, 600, 20),
     mcId: typeof r.mcId === 'number' && Number.isInteger(r.mcId) && r.mcId > 0 ? r.mcId : null,
     maxCost: typeof r.maxCost === 'number' && Number.isInteger(r.maxCost) && r.maxCost >= 20 && r.maxCost <= 200 ? r.maxCost : null,
+    farm: FARM_KINDS.find((k) => k === r.farm) ?? null,
     support: {
       lv: int(s.lv, 1, 120, d.lv), npLv: int(s.npLv, 1, 5, d.npLv), fou: int(s.fou, 0, 2000, d.fou),
       skillLv: [0, 1, 2].map((i) => int(sk[i], 1, 10, d.skillLv[i])) as [number, number, number],

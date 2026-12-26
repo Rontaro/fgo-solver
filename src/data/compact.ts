@@ -3,8 +3,7 @@ import { FORM_HIDES, formOfLimit, type FormHides } from './forms.ts';
 import { STATUS_TRAITS } from './status.ts';
 import type {
   EventBonus, Card, Effect, EffectKind, TargetKind, Skill, NoblePhantasm,
-  CompactServant, CompactCE, CompactMC, LevelVal, EventPassive, Deferred, PartUnsupported,
-} from './types';
+  CompactServant, CompactCE, CompactMC, LevelVal, EventPassive, Deferred, PartUnsupported, Farm, FarmKind } from './types';
 
 // Raw Atlas Academy input is untyped JSON: `any` on the input side only.
 //
@@ -1426,6 +1425,19 @@ export function bonusesOf(funcs: readonly any[]): EventBonus[] {
   return out;
 }
 
+const FARM_KIND: Record<string, FarmKind> = {
+  servantFriendshipUp: 'bond', qpUp: 'qp', qpDropUp: 'qp', friendPointUp: 'fp', friendPointUpDuplicate: 'fp', userEquipExpUp: 'mc', expUp: 'exp',
+};
+/** Bond, QP, friend points and EXP of a CE's functions; bond for its wearer alone is left out. */
+export function farmOf(funcs: readonly any[]): Farm[] {
+  return funcs.flatMap((f): Farm[] => {
+    const kind = FARM_KIND[f.funcType], v = f.svals?.[0], value = v?.RateCount ?? v?.AddCount ?? 0;
+    if (!kind || !(value > 0) || (kind === 'bond' && f.funcTargetType !== 'ptFull')) return [];
+    const traits = (f.functvals ?? []).map((t: any) => t.id as number);
+    return [{ kind, value, ...(v.RateCount === undefined && { flat: true as const }), ...(traits.length && { traits }), ...(v.EventId && { eventId: v.EventId }) }];
+  });
+}
+
 /** Event bonuses of a servant's unconditioned event passives (same groups as eventPassivesOf). */
 function servantBonusesOf(svt: any): EventBonus[] {
   const byEvent = new Map<number, { skills: any[]; ok: boolean }>();
@@ -1699,6 +1711,10 @@ export function compactCE(ce: any, triggers?: TriggerLookup, report?: PartDrops[
   const bonus = bonusOf(false), bonusMlb = bonusOf(true);
   if (bonus.length) out.bonus = bonus;
   if (bonusMlb.length) out.bonusMlb = bonusMlb;
+  const farm = (mlb: boolean) => farmOf(nums.flatMap((num) => group(num, mlb).flatMap((s: any) => s.functions)));
+  const f0 = farm(false), f4 = farm(true);
+  if (f0.length) out.farm = f0;
+  if (f4.length) out.farmMlb = f4;
   if (dropsBase.length) report?.push({ part: 'ce', drops: uniq(dropsBase) });
   if (dropsMlb.length) report?.push({ part: 'ceMlb', drops: uniq(dropsMlb) });
   return out;

@@ -24,7 +24,8 @@ export interface CeValue { ceNo: number | null; ceLv: number; ceMlb: boolean }
  * CE grid with search and a "commonly used" row; level and MLB are set here
  * too. A CE of the roster (ownedCes) comes with its saved level and MLB.
  */
-export function CePicker({ title, ces, value, onChange, onClose, ownedCes = [], eventCes = [], auto = false }: {
+export function CePicker({ title, ces, value, onChange, onClose, ownedCes = [], eventCes = [], homeCes = [], auto = false }: {
+  /** The user's CEs for bond, QP, friend points: first of all, for a place nobody needs. */ homeCes?: readonly CompactCE[];
   /** Without a CE the solver puts one of the user's. */ auto?: boolean;
   title: string; ces: readonly CompactCE[]; value: CeValue;
   onChange: (patch: Partial<CeValue>) => void; onClose: () => void; ownedCes?: readonly OwnedCE[];
@@ -165,6 +166,12 @@ export function CePicker({ title, ces, value, onChange, onClose, ownedCes = [], 
             <span>{t.ceFound(found.length)} · {value.ceMlb ? t.ceMlbNote : t.ceBaseNote}</span>
             {filtered && <button type="button" onClick={() => setFilter(emptyCeFilter())} className="ml-auto text-gold-400 hover:text-gold-300">{t.ceReset}</button>}
           </div>
+        </div>
+      )}
+      {!query && !filtered && homeCes.length > 0 && (
+        <div>
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-gold-400">{t.homeCes}</p>
+          <div className="flex gap-1 overflow-x-auto pb-1">{homeCes.map(tile)}</div>
         </div>
       )}
       {!query && !filtered && eventCes.length > 0 && (

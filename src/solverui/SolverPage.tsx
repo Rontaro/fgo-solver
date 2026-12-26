@@ -1,8 +1,8 @@
 import SolverWorker from '../solver/worker?worker&inline';
-import { getSettings } from '../app/settings';
+import { FARM_KINDS, getSettings, saveSettings } from '../app/settings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRegionData } from '../app/RegionData';
-import type { CompactMC, Constants } from '../data/types';
+import type { CompactMC, Constants, FarmKind } from '../data/types';
 import type { TeamMember } from '../engine/state';
 import { IdbRosterStore } from '../roster/store';
 import type { OwnedCE, OwnedServant } from '../roster/types';
@@ -23,6 +23,9 @@ import { cePoolFor, dropCes, eventCeFill, withFriendCes, usualCes, eventCesFor, 
 import { compareFound, spreadTeams } from './order';
 import { clearName } from '../catalog/catalog';
 import { friendNeed, type FriendNeed } from './friendNeed';
+import { farmIn, fillPlaces, homeCes, USUAL_COST, type Filled, type Pin } from './fill';
+import { CePicker } from './CePicker';
+import { ServantPicker } from './ServantPicker';
 import { lineKey, partyCost, spareMembers } from './spare';
 import { BonusChips, dropTotal, teamBonus } from './eventBonus';
 import { shareTeam } from '../saved/share';
@@ -104,6 +107,12 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
   /** What the last run was about: the quest and the teams (keys) that came closest. */
   const lastRun = useRef<{ common: { mc: CompactMC; mcLv: number; constants: Constants; rawQuest: PickedQuest['raw'] }; teams: string[][] } | null>(null);
   const [showText, setShowText] = useState(false);
+  /** What the CEs of the free places bring home first (kept in the settings), and the places filled so far, by solution. */
+  const [farm, setFarm] = useState<FarmKind | null>(() => getSettings().farm);
+  /** What the user picked for the free places of a solution, by the key of the member whose place it is; and the picker open now. */
+  const [pins, setPins] = useState<ReadonlyMap<Found, ReadonlyMap<string, Pin>>>(new Map());
+  const [filling, setFilling] = useState<{ f: Found; place: string; what: 'servant' | 'ce' } | null>(null);
+  const fills = useRef(new WeakMap<Found, { with: readonly unknown[]; fill: Filled | null }>());
   const [byBonus, setByBonus] = useState(false), [byCost, setByCost] = useState(false);
   /** Cards opened or closed by hand, by id; the first one is open on its own. */
   const [opened, setOpened] = useState<Map<string, boolean>>(new Map());
@@ -228,6 +237,32 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
   const name = (k: string | undefined) => { const s = k && memberAt(k)?.svt; return s ? clearName(s, data.servants) : k ?? '?'; };
   const unit = (k: string | undefined) => (k ? memberAt(k) : undefined);
 
+  /** The free places of a solution taken by the user's own servants, with CEs that bring something home. */
+  const fillOf = (f: Found): Filled | null => {
+    const l = lastRun.current;
+    const mine = pins.get(f);
+    if (!run || !l || f.solution.hold || (!owned.length && !mine)) return null;
+    const deps = [mine, farm, maxCost, owned, ownedCes, data], had = fills.current.get(f);
+    if (had && had.with.every((x, i) => x === deps[i])) return had.fill;
+    const ms = (f.team ?? [...run.front, ...run.back]).flatMap((k) => { const m = memberAt(k); return m ? [m] : []; });
+    // Somebody put there by hand with a CE is there on purpose.
+    const spare = (f.spare ?? []).filter((k) => f.team || !memberAt(k)?.ce);
+    let fill: Filled | null = null;
+    try {
+      fill = fillPlaces(ms, spare, isSupportKey, { servants: data.servants, owned, ces: new Map(data.ces.map((c) => [c.collectionNo, c])), ownedCes },
+        { maxCost: maxCost ?? USUAL_COST, eventId: run.q.eventId, first: farm }, { ...l.common, quest: questFromAtlas(l.common.rawQuest) }, f.solution, mine);
+    } catch { /* only a suggestion */ }
+    fills.current.set(f, { with: deps, fill });
+    return fill;
+  };
+  const pin = (f: Found, place: string, p: Pin) => setPins((all) => new Map(all).set(f, new Map(all.get(f)).set(place, { ...all.get(f)?.get(place), ...p })));
+  /** "bond +10%, QP +2%": what a CE brings home on this node. */
+  const farmText = (m: TeamMember) => {
+    if (!m.ce || !run) return '';
+    const drops = ((m.ceMlb ? m.ce.bonusMlb : m.ce.bonus) ?? []).filter((b) => b.eventId === run.q.eventId && run.q.eventId > 0);
+    return [...(drops.length ? [t.farmEvent] : []), ...farmIn(m.ce, m.ceMlb, run.q.eventId).map((x) => `${t.farmKinds[x.kind]} +${x.flat ? x.value : `${x.value / 10}%`}`)].join(', ');
+  };
+
   const start = (seconds = maxS, swapTo?: CompactMC) => {
     const mc = swapTo ?? chosenMc;
     if (problem || !quest || !mc) return;
@@ -285,7 +320,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
     const k = team.map((m) => m.key);
     setRun({ kind: isAuto ? 'autocomplete' : 'team', front: k.slice(0, 3), back: k.slice(3), mc, quest: quest.label,
       q: { id: quest.id, phase: quest.phase, label: quest.label, eventId: quest.eventId }, slotNames: slotEnemyNames(quest.raw) });
-    setSavedKeys(new Set()); setOpened(new Map()); setLimit(LIST_STEP);
+    setSavedKeys(new Set()); setPins(new Map()); setFilling(null); setOpened(new Map()); setLimit(LIST_STEP);
     setFound([]); setHolds(null); setStats(null); setBest(undefined); setClosest(null); setNearTeam(null); setCeHints([]); setHinting(false); setUpgrades(null); setExhausted(null); setStoppedByUser(false); setError(null); setRunning(true);
 
     let weighed = 0, looked = 0;
@@ -299,7 +334,10 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
       const l = lastRun.current;
       if (!l || ++looked > SPARE_MAX) return [];
       const ms = keysOf.flatMap((x) => { const y = memberAt(x); return y ? [y] : []; });
-      try { return spareMembers(ms, isSupportKey, { ...l.common, quest: nodeQuest }, solution); } catch { return []; }
+      // In a team chosen by hand, whoever wears a CE for bond, QP or the event's items is there for that.
+      const forGain = (y: TeamMember) => !isAuto && !!y.ce && (farmIn(y.ce, y.ceMlb, quest.eventId).length > 0 || teamBonus([{ ...y, svt: { ...y.svt, eventBonus: undefined } }], quest.eventId).length > 0);
+      const stay = new Set(ms.filter((y) => isSupportKey(y.key) || forGain(y)).map((y) => y.key));
+      try { return spareMembers(ms, (x) => stay.has(x), { ...l.common, quest: nodeQuest }, solution); } catch { return []; }
     };
     w.onmessage = ({ data: m }) => {
       if (m.id !== jobId.current) return;
@@ -358,13 +396,13 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
 
   const ceOn = (h: CeHint, key: string | undefined) => [h, ...(h.and ? [h.and] : [])].find((x) => x.key === key);
   /** Puts a team found by autocomplete in the slots it was tried in, with a suggested CE where there is one. */
-  const putTeam = (team: readonly string[], h?: CeHint) => {
+  const putTeam = (team: readonly string[], h?: CeHint, at: (k: string) => TeamMember | undefined = memberAt) => {
     const keys = [...team];
     setSlots(slots.map((s, i) => {
       if (s.kind === 'empty') return s;
-      const key = keys.shift(), m = key !== undefined ? memberAt(key) : undefined;
+      const key = keys.shift(), m = key !== undefined ? at(key) : undefined;
       if (key === undefined || !m) return emptySlot();
-      if (locked[i]?.key === key) return putCe(s, h, key);
+      if (locked[i]?.key === key) return putCe(m.ce && !locked[i]!.ce ? { ...s, ceNo: m.ce.collectionNo, ceLv: m.ceLv, ceMlb: m.ceMlb } : s, h, key);
       return putCe({ kind: isSupportKey(key) ? 'support' : 'roster', collectionNo: m.svt.collectionNo, ceNo: m.ce?.collectionNo ?? null, ceLv: m.ceLv, ceMlb: m.ceMlb, ...(s.form && { form: s.form }) }, h, key);
     }));
   };
@@ -377,19 +415,19 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
   const ceFrom = (h: CeHint) => (h.from === 'own' ? t.ceOwn : isSupportKey(h.key) ? t.ceFriend
     : ownedCes.some((o) => o.collectionNo === h.ceNo) ? t.ceUpgrade : t.ceMissing);
 
-  const fgaTeam = (keys: string[]) => keys.flatMap((k) => { const m = memberAt(k); return m ? [m] : []; });
+  const fgaTeam = (keys: string[], at: (k: string) => TeamMember | undefined = memberAt) => keys.flatMap((k) => { const m = at(k); return m ? [m] : []; });
   const fgaRounds = () => lastRun.current?.common.rawQuest.stages.map((s) => s.round);
-  const downloadFga = (f: Found, keys: string[], n: number) => {
+  const downloadFga = (f: Found, keys: string[], n: number, at?: (k: string) => TeamMember | undefined) => {
     if (!run) return;
-    const team = fgaTeam(keys);
+    const team = fgaTeam(keys, at);
     // Support keys: s<slot> (locked support slot), p<collectionNo> (autocomplete pool) or l<slot>-<collectionNo> (list).
     const sup = team.find((m) => /^[spl]\d/.test(m.key));
     const json = toFgaConfig(f.solution, team, run.quest,
       sup ? { collectionNo: sup.svt.collectionNo, ceCollectionNo: sup.ce?.collectionNo, ceMlb: sup.ceMlb } : null, fgaRounds(), { region, mc: run.mc, drops: dropCes(data.ces, run.q.eventId) });
     void saveFga(json, `${f.solution.hold ? '4T' : '3T'}-${run.quest.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_')}-${n}.fga`);
   };
-  const copyFga = (f: Found, keys: string[]) => {
-    void navigator.clipboard?.writeText(toFgaCommand(f.solution, fgaTeam(keys), fgaRounds()));
+  const copyFga = (f: Found, keys: string[], at?: (k: string) => TeamMember | undefined) => {
+    void navigator.clipboard?.writeText(toFgaCommand(f.solution, fgaTeam(keys, at), fgaRounds()));
   };
 
   const saveTeam = () => {
@@ -414,9 +452,9 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
   };
   const viewOf = (s: Found['solution']) => (s.hold && lastRun.current ? holdView(s.hold, lastRun.current.common.rawQuest, waveHolds(lastRun.current.common.rawQuest)) : undefined);
   /** Saves a found solution or the closest line (Results tab). */
-  const saveResult = (id: string, keys: string[], front: string[], back: string[], x: { kind: 'solution'; s: Found['solution'] } | { kind: 'closest'; c: NearMiss }) => {
+  const saveResult = (id: string, keys: string[], front: string[], back: string[], x: { kind: 'solution'; s: Found['solution'] } | { kind: 'closest'; c: NearMiss }, at: (k: string) => TeamMember | undefined = memberAt) => {
     if (!run) return;
-    const ms = keys.flatMap((k) => { const m = memberAt(k); return m ? [toSavedMember(m, /^[spl]\d/.test(k))] : []; });
+    const ms = keys.flatMap((k) => { const m = at(k); return m ? [toSavedMember(m, /^[spl]\d/.test(k))] : []; });
     const base = {
       name: run.quest, quest: run.q, members: ms, front, back, mcId: run.mc.id, dataVersion: dataVersionOf(data),
     };
@@ -439,25 +477,38 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
   /** Every 3T found hangs on the friend's CE: the ones that do. */
   const onlyWith = found.length > 0 && found.every((f) => Array.isArray(f.need)) ? found.flatMap((f) => f.need as CeFillChoice[]) : null;
   /** The members with what they wear. friendAny: the friend does without the CE it was tried with. */
-  const memberTiles = (team: readonly string[], friendAny = false, spare: readonly string[] = []) => (
+  const memberTiles = (team: readonly string[], friendAny = false, spare: readonly string[] = [], fill: Filled | null = null,
+    /** Opens the picker for a place; canSeat: anybody can sit there, else only its CE is free. */ edit?: { open: (k: string, what: 'servant' | 'ce') => void; canSeat: (k: string) => boolean }) => (
     <ul className="grid gap-1.5 sm:grid-cols-2">
       {team.map((k) => {
-        if (spare.includes(k)) return (
+        if (spare.includes(k)) return edit ? (
+          <li key={k}>
+            <button type="button" onClick={() => edit.open(k, 'servant')} className="flex w-full min-w-0 items-center gap-2 rounded-md text-left hover:bg-night-800/60">
+              <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-dashed border-sky-400/70 text-sky-300">+</span>
+              <span className="min-w-0 flex-1 text-xs"><span className="block text-night-50">{t.spare}</span><span className="block text-sky-300">{t.spareTap}</span></span>
+            </button>
+          </li>
+        ) : (
           <li key={k} className="flex min-w-0 items-center gap-2">
             <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-dashed border-night-500 text-night-300">+</span>
             <span className="min-w-0 flex-1 text-xs"><span className="block text-night-50">{t.spare}</span><span className="block text-night-400">{t.spareNote}</span></span>
           </li>
         );
-        const m = unit(k), ce = friendAny && isSupportKey(k) ? null : m?.ce;
+        const m = fill?.members.get(k) ?? unit(k), ce = friendAny && isSupportKey(k) ? null : m?.ce, farms = m && fill?.changed.includes(k) ? farmText(m) : '';
+        const seat = edit?.canSeat(k), ceFree = !!edit && !isSupportKey(k) && (seat || !unit(k)?.ce);
+        const who = m ? clearName(m.svt, data.servants) : name(k);
         return (
           <li key={k} className="flex min-w-0 items-center gap-2">
-            <FaceIcon face={m?.svt.face} name={name(k)} size={36} className={`shrink-0 ${isSupportKey(k) ? 'ring-1 ring-emerald-400' : ''}`} />
-            {ce && <FaceIcon face={ce.face} name={ce.name} size={28} className="shrink-0" />}
+            {seat ? <button type="button" onClick={() => edit!.open(k, 'servant')} aria-label={t.changeWho(who)} className="shrink-0 rounded-md ring-1 ring-sky-400/70"><FaceIcon face={m?.svt.face} name={who} size={36} /></button>
+              : <FaceIcon face={m?.svt.face} name={who} size={36} className={`shrink-0 ${isSupportKey(k) ? 'ring-1 ring-emerald-400' : ''}`} />}
+            {ceFree ? <button type="button" onClick={() => edit!.open(k, 'ce')} aria-label={t.changeCe(who)} className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-sky-300 ring-1 ring-sky-400/70">{ce ? <FaceIcon face={ce.face} name={ce.name} size={36} /> : '+'}</button>
+              : ce && <FaceIcon face={ce.face} name={ce.name} size={28} className="shrink-0" />}
             <span className="min-w-0 flex-1 text-xs">
-              <span className="block text-night-50">{name(k)}{isSupportKey(k) && <span className="text-emerald-300"> · {t.friendTag}</span>}</span>
+              <span className="block text-night-50">{who}{fill?.seated.includes(k) && <span className="text-sky-300"> · {t.filler}</span>}{isSupportKey(k) && <span className="text-emerald-300"> · {t.friendTag}</span>}</span>
               {ce ? <span className="block text-night-300">{ce.name} <b className={`whitespace-nowrap ${m?.ceMlb ? 'text-gold-300' : 'text-night-200'}`}>{m?.ceMlb ? 'MLB' : t.notMlb}</b></span>
                 : friendAny && isSupportKey(k) ? <span className="block text-emerald-300">{t.friendAny}</span>
                 : <span className="block text-night-500">{t.anyCe}</span>}
+              {farms && <span className="block text-sky-300">{farms}</span>}
             </span>
           </li>
         );
@@ -467,8 +518,14 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
   const solutionCard = (f: Found, i: number, bonus: ReturnType<typeof teamBonus>, first = false, cost: number | null = null) => {
     if (!run) return null;
     const hold = viewOf(f.solution), id = hold ? `h${JSON.stringify(f.solution.turns)}` : `s${i}`;
-    const tk = f.team ?? [...run.front, ...run.back];
-    const useTeam = f.team && <button type="button" disabled={running} onClick={() => putTeam(f.team!)} className="min-h-9 rounded-md border border-gold-500/40 px-3 text-xs text-gold-300 hover:border-gold-400 disabled:opacity-40">{t.ceUseTeam}</button>;
+    const full = fillOf(f), fill = f.team ? full : null;
+    /** The card shows the party with its free places taken; a team chosen by hand stays as it is, with the proposal below. */
+    const unit = (k: string | undefined) => (k ? fill?.members.get(k) ?? memberAt(k) : undefined);
+    const tk = fill?.team ?? f.team ?? [...run.front, ...run.back], put = full?.team ?? f.team;
+    const name = (k: string | undefined) => { const s = unit(k)?.svt; return s ? clearName(s, data.servants) : k ?? '?'; };
+    const orig = f.team ?? [...run.front, ...run.back], placeOf = (k: string) => orig[(full?.team ?? orig).indexOf(k)] ?? k;
+    const edit = hold ? undefined : { open: (k: string, what: 'servant' | 'ce') => setFilling({ f, place: placeOf(k), what }), canSeat: (k: string) => !!f.spare?.includes(placeOf(k)) };
+    const useTeam = put && <button type="button" disabled={running} onClick={() => putTeam(put, undefined, (k) => full?.members.get(k) ?? memberAt(k))} className="min-h-9 rounded-md border border-gold-500/40 px-3 text-xs text-gold-300 hover:border-gold-400 disabled:opacity-40">{t.ceUseTeam}</button>;
     const front = f.team ? tk.slice(0, 3) : run.front, back = f.team ? tk.slice(3) : run.back;
     const open = opened.get(id) ?? first, sure = f.solution.chance === undefined || f.solution.chance >= 1;
     /** The CE worth showing: a friend that does without the one it was tried with shows none. */
@@ -483,7 +540,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
               {tk.map((k) => (f.spare?.includes(k)
                 ? <span key={k} title={t.spare} className="mr-1.5 grid h-[34px] w-[34px] place-items-center rounded-md border border-dashed border-night-500 text-sm text-night-300">+</span>
                 : <span key={k} className="relative mr-1.5">
-                  <FaceIcon face={unit(k)?.svt.face} name={name(k)} size={34} className={isSupportKey(k) ? 'ring-1 ring-emerald-400' : ''} />
+                  <FaceIcon face={unit(k)?.svt.face} name={name(k)} size={34} className={isSupportKey(k) ? 'ring-1 ring-emerald-400' : fill?.seated.includes(k) ? 'opacity-60' : ''} />
                   {f.team && worn(k) && <FaceIcon face={worn(k)!.face} name={worn(k)!.name} size={18} className="absolute -bottom-1 -right-1 ring-1 ring-night-950" />}
                 </span>
               ))}
@@ -497,7 +554,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
         {open && <div className="space-y-3 border-t border-night-800 p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-night-400">
           <MarginBars margins={f.solution.margins} />
-          {saveBtn(id, () => saveResult(id, tk, [...front], [...back], { kind: 'solution', s: f.solution }))}
+          {saveBtn(id, () => saveResult(id, tk, [...front], [...back], { kind: 'solution', s: f.solution }, unit))}
         </div>
         {(!sure || bonus.length > 0) && <div className="flex flex-wrap items-center gap-2 text-xs">
           {!sure && <span className="rounded border border-amber-400/60 px-1.5 py-0.5 text-amber-200">{t.chance(Math.floor(f.solution.chance! * 100), f.solution.luck)}</span>}
@@ -506,11 +563,22 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
         {f.team && (
           <div className="space-y-1.5">
             <p className="text-xs uppercase tracking-wider text-gold-300">{t.team}</p>
-            {memberTiles(f.team, f.need === true, f.spare)}
+            {memberTiles(tk, f.need === true, f.spare, fill, edit)}
           </div>
         )}
         {!f.team && !!f.spare?.length && <p className="text-xs text-emerald-300">{t.spareAre(f.spare.map(name).join(', '))}</p>}
-        {cost !== null && !hold && <p className="text-xs text-night-300">{maxCost === null ? t.costAbout(cost) : over(cost) ? t.costTooMuch(cost - maxCost) : t.costLeft(maxCost - cost)}</p>}
+        {!f.team && full && (
+          <div className="space-y-1.5">
+            <p className="text-xs uppercase tracking-wider text-gold-300">{t.fillTitle}</p>
+            {memberTiles(full.changed, false, [], full, edit)}
+          </div>
+        )}
+        {edit && (full || (f.team && !!f.spare?.length)) && (
+          <p className="text-xs text-sky-300">{t.fillHint}{pins.has(f) && <button type="button" onClick={() => setPins((all) => { const n = new Map(all); n.delete(f); return n; })} className="ml-2 min-h-9 underline">{t.fillReset}</button>}</p>
+        )}
+        {full?.broken && <p role="status" className="rounded border border-red-400/50 bg-red-950/30 px-2 py-1 text-xs text-red-200">{t.fillBroken}</p>}
+        {full && <p className={`text-xs ${full.cost > (maxCost ?? USUAL_COST) ? 'text-red-300' : 'text-night-300'}`}>{maxCost === null ? t.fillCostAbout(full.cost, USUAL_COST) : t.fillCost(full.cost, maxCost, cost)}</p>}
+        {!full && cost !== null && !hold && <p className="text-xs text-night-300">{maxCost === null ? t.costAbout(cost) : over(cost) ? t.costTooMuch(cost - maxCost) : t.costLeft(maxCost - cost)}</p>}
         {f.need === true && !f.team && <p className="text-xs text-emerald-300">{name(tk.find(isSupportKey))}: {t.friendAny}</p>}
         {f.need && f.need !== true && (
           <p className="rounded border border-amber-400/50 bg-amber-950/30 px-2 py-1 text-xs text-amber-200">{t.friendNeeds(name(tk.find(isSupportKey)), ceList(f.need))}</p>)}
@@ -525,8 +593,8 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
         {FGA_ENABLED && (
           <div className="pt-1">
             <div className="flex flex-wrap gap-2">
-              <button onClick={() => downloadFga(f, tk, i + 1)} className="min-h-9 rounded-md border border-gold-500/40 px-3 text-xs text-gold-300 hover:border-gold-400">{t.downloadFga}</button>
-              <button onClick={() => copyFga(f, tk)} className="min-h-9 rounded-md border border-gold-500/40 px-3 text-xs text-gold-300 hover:border-gold-400">{t.copyCommand}</button>
+              <button onClick={() => downloadFga(f, tk, i + 1, unit)} className="min-h-9 rounded-md border border-gold-500/40 px-3 text-xs text-gold-300 hover:border-gold-400">{t.downloadFga}</button>
+              <button onClick={() => copyFga(f, tk, unit)} className="min-h-9 rounded-md border border-gold-500/40 px-3 text-xs text-gold-300 hover:border-gold-400">{t.copyCommand}</button>
               {useTeam}
             </div>
             <p className="mt-1 text-xs text-night-500">{t.fgaWarning}</p>
@@ -534,6 +602,23 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
         )}
         </div>}
       </div>
+    );
+  };
+
+  /** The picker of a free place, over the page. */
+  const fillPicker = () => {
+    if (!filling || !run) return null;
+    const { f, place, what } = filling, full = fillOf(f), orig = f.team ?? [...run.front, ...run.back], keys = full?.team ?? orig;
+    const at = (k: string) => full?.members.get(k) ?? memberAt(k), here = at(keys[orig.indexOf(place)] ?? place), shut = () => setFilling(null);
+    const others = keys.filter((k, i) => orig[i] !== place && !isSupportKey(k) && (full?.seated.includes(k) || !f.spare?.includes(orig[i]!)));
+    const cur = pins.get(f)?.get(place)?.ce;
+    const value = cur !== undefined ? { ceNo: cur?.ce?.collectionNo ?? null, ceLv: cur?.lv ?? 1, ceMlb: cur?.mlb ?? false } : { ceNo: here?.ce?.collectionNo ?? null, ceLv: here?.ceLv ?? 1, ceMlb: here?.ceMlb ?? false };
+    return what === 'servant' ? (
+      <ServantPicker title={t.spare} servants={data.servants} owned={owned} usedRoster={new Set(others.flatMap((k) => at(k)?.svt.collectionNo ?? []))} supportTaken
+        initialTab={owned.length ? 'roster' : 'guest'} onPick={(_, no) => { pin(f, place, { no }); shut(); }} onClose={shut} />
+    ) : (
+      <CePicker title={here ? clearName(here.svt, data.servants) : t.spare} ces={data.ces} value={value} ownedCes={ownedCes} homeCes={homeCes(data.ces, ownedCes, run.q.eventId, farm)} eventCes={eventPicks} onClose={shut}
+        onChange={(patch) => { const v = { ...value, ...patch }, ce = data.ces.find((c) => c.collectionNo === v.ceNo); pin(f, place, { ce: ce ? { ce, lv: v.ceLv, mlb: v.ceMlb } : null }); }} />
     );
   };
 
@@ -725,6 +810,15 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
                 <input type="checkbox" checked={byCost} onChange={(e) => { setByCost(e.target.checked); setByBonus(false); }} /> {t.sortByCost}
               </label>
             )}
+            {owned.length > 0 && (
+              <label className="flex items-center gap-2">{t.farmFirst}
+                <select value={farm ?? ''} onChange={(e) => { const k = FARM_KINDS.find((x) => x === e.target.value) ?? null; setFarm(k); saveSettings({ ...getSettings(), farm: k }); }}
+                  className="rounded border border-gold-500/30 bg-night-950 px-2 py-1 text-xs text-night-50">
+                  <option value="">{t.farmAuto}</option>
+                  {FARM_KINDS.map((k) => <option key={k} value={k}>{t.farmKinds[k]}</option>)}
+                </select>
+              </label>
+            )}
           </div>
         )}
         {run && shown.length > 0 && <div className="space-y-2">{shown.slice(0, limit).map(({ f, i, bonus, cost }, n) => solutionCard(f, i, bonus, n === 0, cost))}</div>}
@@ -743,6 +837,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
         </div>
       </div>
       {asked && !blank && <Once run={() => { setAsked(false); start(); }} />}
+      {fillPicker()}
       {playing && <PlayMode {...playing} onClose={() => setPlaying(null)} />}
     </div>
   );
