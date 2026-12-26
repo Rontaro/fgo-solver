@@ -4,7 +4,9 @@ import type { Enemy, Quest, WaveLayout } from './state';
 // Typed subset of an Atlas Academy quest phase (nice/{region}/quest/{id}/{phase}).
 export interface RawFunc {
   funcType: string; funcTargetType: string; funcTargetTeam?: string;
-  buffs?: readonly { type: string; ckOpIndv?: readonly { id: number }[] }[];
+  buffs?: readonly { type: string; ckOpIndv?: readonly { id: number }[];
+    /** overwriteClassRelation: attacker class -> defender class, for its holder's attacks (atkSide) and the ones it takes (defSide). */
+    script?: { relationId?: { defSide?: Readonly<Record<string, Readonly<Record<string, { damageRate: number; type: string }>>>> } } | null }[];
   /** Per skill level. */
   svals?: readonly { Value?: number }[];
 }
@@ -38,6 +40,8 @@ export interface RawQuest {
    * warId: the caller sets it from the war index. 0 / absent = no event.
    */
   eventId?: number;
+  /** Enemies and drops are the ones JP had: nobody has played it in this region yet. */
+  jp?: true;
 }
 
 export class UnsupportedQuestError extends Error {
@@ -77,8 +81,11 @@ export class UnsupportedQuestError extends Error {
  * defence only lowers our damage). One aimed at its side (not self) is given
  * to every enemy of the wave.
  *
+ * A class relation it overwrites on itself (Enemy.rel) counts too, and so does a
+ * known heal when hit (more HP).
+ *
  * Anything else (special defence, invincible, evade, guts, max HP, card
- * resist, class relation changes, death / damage / entry / wave start
+ * resist, other class relation changes, death / damage / entry / wave start
  * triggers, unknown) makes the quest unsupported.
  */
 const ENEMY_SELF_BUFFS_OK = new Set([
@@ -103,12 +110,17 @@ const SAFE_ENEMY_TRIGGERS: Record<number, string> = {
   970391: 'SHARK PIRATES entry: text only',
   966523: 'Mors death: DoT on us',
   966524: 'Mors on damage: DoT on us',
+  94138999: 'Neko 108 entry: nothing',
 };
+/** Damage triggers that only heal it: HP back after each of our NPs, checked by hand like the ones above. They also charge our NP, which is not counted. */
+const HEAL_WHEN_HIT: Record<number, number> = { 94138940: 2024 }; // Neko 108
+/** NPs in one turn at most: how often such a heal can run in the turn it dies. */
+const NPS_A_TURN = 3;
 const TRIGGER_TYPES = new Set(['deadFunction', 'entryFunction', 'damageFunction']);
 /** Buffs that enter our damage formula (see Enemy.defUp / dmgCut). */
 const MODELLED: Record<string, 'defUp' | 'dmgCut'> = { upDefence: 'defUp', subSelfdamage: 'dmgCut' };
-interface Defence { defUp: number; dmgCut: number; noDebuff: boolean; resist: number; immune: number[]; }
-const noDefence = (): Defence => ({ defUp: 0, dmgCut: 0, noDebuff: false, resist: 0, immune: [] });
+interface Defence { defUp: number; dmgCut: number; noDebuff: boolean; resist: number; immune: number[]; heal: number; rel: Record<string, number>; }
+const noDefence = (): Defence => ({ defUp: 0, dmgCut: 0, noDebuff: false, resist: 0, immune: [], heal: 0, rel: {} });
 /**
  * Buffs that can make our debuffs fail on it: the enemy gets Enemy.noDebuff,
  * except for immunity to a few statuses only (Enemy.immune: "Pigify Immune"
@@ -128,6 +140,12 @@ const ENEMY_SELF_FUNCS_OK = new Set(['none', 'gainStar', 'gainNp', 'hastenNpturn
 const OWN_SIDE = new Set(['self', 'ptAll', 'ptOne', 'ptOther', 'ptFull', 'ptOtherFull', 'ptAnother', 'ptRandom', 'ptOneOther']);
 const OTHER_SIDE = /^enemy/;
 
+/** The class relation of our attacks on its holder (attacker class -> permille), null when it is not a plain overwrite. */
+function classTaken(f: RawFunc): Record<string, number> | null {
+  const rows = Object.entries(f.buffs![0]!.script?.relationId?.defSide ?? {}).map(([atk, m]) => [atk, Object.values(m)] as const);
+  return rows.length && rows.every(([, m]) => m.length === 1 && m[0]!.type === 'overwriteForce') ? Object.fromEntries(rows.map(([atk, m]) => [atk, m[0]!.damageRate])) : null;
+}
+
 /** self / side: defence the passive gives its holder / every enemy of the wave. */
 function checkPassive(where: string, funcs: readonly RawFunc[], out: string[], self: Defence, side: Defence): void {
   for (const f of funcs) {
@@ -146,6 +164,10 @@ function checkPassive(where: string, funcs: readonly RawFunc[], out: string[], s
         const vs = (f.svals ?? []).map((x) => x.Value ?? 0);
         if (vs.some((v) => v < 0)) out.push(`${where}: buff ${t} with a negative value`);
         else (f.funcTargetType === 'self' ? self : side)[k] += Math.max(0, ...vs);
+      } else if (t === 'overwriteClassRelation' && f.funcTargetType === 'self' && classTaken(f)) {
+        Object.assign(self.rel, classTaken(f));
+      } else if (t === 'damageFunction' && f.funcTargetType === 'self' && (f.svals ?? []).length && f.svals!.every((v) => HEAL_WHEN_HIT[v.Value ?? 0])) {
+        self.heal += Math.max(...f.svals!.map((v) => HEAL_WHEN_HIT[v.Value!]!));
       } else if (TRIGGER_TYPES.has(t) && (f.svals ?? []).length && f.svals!.every((v) => v.Value !== undefined && SAFE_ENEMY_TRIGGERS[v.Value])) {
         // a known harmless trigger
       } else if (!ENEMY_SELF_BUFFS_OK.has(t)) out.push(`${where}: buff ${t}`);
@@ -292,10 +314,10 @@ export function questFromAtlas(atlas: RawQuest): Quest {
   const waves = read.map(({ enemies, own, side }) => enemies.map((e, i): Enemy => {
       const defUp = own[i].defUp + side.defUp, dmgCut = own[i].dmgCut + side.dmgCut;
       return {
-        hp: e.hp, className: e.svt.className, attribute: e.svt.attribute,
+        hp: e.hp + own[i].heal * NPS_A_TURN, className: e.svt.className, attribute: e.svt.attribute,
         traits: e.traits.map((t) => t.id), tdRate: e.serverMod.tdRate,
         ...(typeof e.svt.rarity === 'number' && { rarity: e.svt.rarity }),
-        ...(defUp > 0 && { defUp }), ...(dmgCut > 0 && { dmgCut }),
+        ...(defUp > 0 && { defUp }), ...(dmgCut > 0 && { dmgCut }), ...(Object.keys(own[i].rel).length && { rel: own[i].rel }),
         ...((own[i].noDebuff || side.noDebuff) && { noDebuff: true as const }),
         ...(own[i].resist + side.resist > 0 && own[i].resist + side.resist < 1000 && { resist: own[i].resist + side.resist }),
         ...((own[i].immune.length || side.immune.length) && { immune: [...new Set([...own[i].immune, ...side.immune])] }),

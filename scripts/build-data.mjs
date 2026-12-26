@@ -10,6 +10,8 @@ const BASE = 'https://api.atlasacademy.io';
 const REGIONS = ['NA', 'JP'];
 const HEADERS = { 'User-Agent': 'fgo-solver-build' };
 const QUEST_TYPES = new Set(['free', 'event']);
+/** Field traits made for one event start here. */
+const EVENT_TRAITS = 94_000_000;
 const SERVANT_LIMIT = 4 * 1024 * 1024;
 
 // Sequential by construction: every call is awaited before the next one.
@@ -151,6 +153,40 @@ function questIndex(wars) {
   return out;
 }
 
+/*
+ * The events of a region that are on or about to be. Each gets the field traits its nodes share (war.traits: the CEs that
+ * work there name one of them, not the event), and an NA one the nodes only JP has so far: Atlas Academy knows a node's
+ * enemies once somebody has played it, and some nodes (raids) are not even in the NA data before their day. They are marked
+ * jp (the site then takes the enemies, or the whole node, from JP) and open when JP opened them, moved like the last node both have.
+ */
+async function openEvents(region, quests, wars, jpWars) {
+  const now = Date.now() / 1000, all = (list, id) => (list.find((w) => w.id === id)?.spots ?? []).flatMap((s) => s.quests ?? []).filter((q) => QUEST_TYPES.has(q.type) && q.afterClear === 'repeatLast' && q.phases.length);
+  const known = (q) => (q.phasesWithEnemies ?? []).includes(q.phases.at(-1));
+  let added = 0, borrowed = 0;
+  for (const war of quests) {
+    const here = all(wars, war.warId).filter((q) => q.closedAt > now && q.closedAt < now + 90 * DAY);
+    if (!war.eventId || !here.length) continue;
+    try {
+      const raw = await get(`/nice/${region}/quest/${here[0].id}/${here[0].phases.at(-1)}`);
+      const traits = (raw.phaseIndividuality ?? []).map((t) => t.id).filter((id) => id >= EVENT_TRAITS);
+      if (traits.length) war.traits = traits;
+      if (region !== 'NA') continue;
+      const there = all(jpWars, war.warId).filter(known), byId = new Map(here.map((q) => [q.id, q]));
+      for (const q of here) if (!known(q) && there.some((x) => x.id === q.id)) { war.quests.find((x) => x.id === q.id).jp = 'enemies'; borrowed++; }
+      const both = there.filter((q) => byId.has(q.id)).sort((a, b) => a.openedAt - b.openedAt).at(-1);
+      if (!both) continue;
+      const moved = byId.get(both.id).openedAt - both.openedAt, end = Math.max(...here.map((q) => q.closedAt));
+      for (const q of there.filter((x) => !war.quests.some((y) => y.id === x.id))) {
+        // JP names stay in Japanese: the last enemy says more
+        const jp = await get(`/nice/JP/quest/${q.id}/${q.phases.at(-1)}?lang=en`), boss = jp.stages?.at(-1)?.enemies?.at(-1)?.name;
+        war.quests.push({ id: q.id, name: `${q.flags?.includes('raid') ? 'Raid: ' : ''}${boss ?? q.name}`, type: q.type, phases: q.phases, ...(q.recommendLv && { lv: String(q.recommendLv) }), openedAt: q.openedAt + moved, closedAt: end, jp: 'node' });
+        added++;
+      }
+    } catch (e) { console.warn(`[${region}] event ${war.warName}: ${e.message}`); } // the site just lacks these
+  }
+  console.log(`[${region}] open events: ${borrowed} nodes with JP enemies, ${added} nodes only JP has`);
+}
+
 function topUnsupported(servants, n) {
   const counts = new Map();
   for (const s of servants) for (const u of new Set(s.unsupported)) counts.set(u, (counts.get(u) ?? 0) + 1);
@@ -263,6 +299,7 @@ async function buildRegion(region) {
   console.log(`[${region}] quests`);
   const wars = await get(`/export/${region}/nice_war.json`);
   const quests = questIndex(wars);
+  await openEvents(region, quests, wars, region === 'NA' ? await get('/export/JP/nice_war.json') : wars);
   await write('quests.json', quests);
   await writeDrops(region, wars, write);
 

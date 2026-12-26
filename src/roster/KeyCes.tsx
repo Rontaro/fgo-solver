@@ -3,7 +3,7 @@ import { FaceIcon } from '../app/ServantIcon';
 import type { CompactCE, QuestWar } from '../data/types';
 import { useT } from '../i18n';
 import { commonCes } from '../solverui/picker';
-import { copiesOf, eventCesNow, setCopies } from './ceCopies';
+import { copiesOf, eventCesNow, eventGain, setCopies } from './ceCopies';
 import type { OwnedCE } from './types';
 
 function Stepper({ label, value, onChange, ce }: { label: string; value: number; onChange: (n: number) => void; ce: string }) {
@@ -25,7 +25,7 @@ export function KeyCes({ ces, wars, owned, onChange }: { ces: readonly CompactCE
   const [open] = useState(() => !commonCes(ces).some((c) => owned.some((o) => o.collectionNo === c.collectionNo)));
   const [now] = useState(() => Date.now() / 1000);
   const events = eventCesNow(ces, wars, now);
-  const list = (shown: readonly CompactCE[]) => (
+  const list = (shown: readonly CompactCE[], about?: (c: CompactCE) => string) => (
     <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
       {shown.map((c) => {
         const n = copiesOf(owned, c.collectionNo);
@@ -34,6 +34,7 @@ export function KeyCes({ ces, wars, owned, onChange }: { ces: readonly CompactCE
             <FaceIcon face={c.face} name={c.name} size={48} />
             <div className="min-w-0 flex-1 space-y-1">
               <p className="truncate text-sm">{c.name}</p>
+              {about && <p className="text-xs text-gold-300">{about(c)}</p>}
               <Stepper ce={c.name} label="MLB" value={n.mlb} onChange={(v) => onChange(setCopies(owned, c, true, v))} />
               <Stepper ce={c.name} label={t.notMlb} value={n.plain} onChange={(v) => onChange(setCopies(owned, c, false, v))} />
             </div>
@@ -51,7 +52,7 @@ export function KeyCes({ ces, wars, owned, onChange }: { ces: readonly CompactCE
         {events.map((e) => (
           <section key={e.eventId} className="space-y-2">
             <h3 className="text-sm font-semibold text-gold-300">{t.keyCesEvent(e.name)}</h3>
-            {list(e.ces)}
+            {list(e.ces, (c) => { const g = eventGain(c, e); return [g.power > 0 && t.eventPower(g.power), g.drops > 0 && t.eventDrops(g.drops)].filter(Boolean).join(' · '); })}
           </section>
         ))}
       </div>

@@ -11,15 +11,27 @@ import { useT } from '../i18n';
 export interface PickedQuest { raw: RawQuest; label: string; unsupported: readonly string[] | null; id: number; phase: number; eventId: number }
 
 const cache = new Map<string, Promise<RawQuest>>();
+/** A quest phase of Atlas Academy, null when the region does not have it. */
+const load = async (url: string): Promise<RawQuest | null> => {
+  const r = await fetch(url);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json() as Promise<RawQuest>;
+};
+/** A node nobody has played in NA yet (or that NA does not list yet), with what it had in Japan; as it is when JP has nothing either. */
+async function fromJp(raw: RawQuest | null, id: number, phase: number): Promise<RawQuest | null> {
+  const jp = await load(`https://api.atlasacademy.io/nice/JP/quest/${id}/${phase}?lang=en`).catch(() => null);
+  return jp?.stages.some((s) => s.enemies.length) ? { ...jp, jp: true } : raw;
+}
 /** An Atlas quest phase, with next-turn reinforcements as waves of their own (splitRounds). */
 export function fetchQuest(region: Region, id: number, phase: number): Promise<RawQuest> {
   const url = `https://api.atlasacademy.io/nice/${region}/quest/${id}/${phase}`;
   let p = cache.get(url);
   if (!p) {
-    p = fetch(url).then((r) => {
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return r.json() as Promise<RawQuest>;
-    }).then(splitRounds);
+    p = load(url).then((raw) => (region === 'JP' || raw?.stages.some((s) => s.enemies.length) ? raw : fromJp(raw, id, phase))).then((raw) => {
+      if (!raw) throw new Error('HTTP 404');
+      return splitRounds(raw);
+    });
     p.catch(() => cache.delete(url));
     cache.set(url, p);
   }
@@ -36,6 +48,11 @@ function TypeBadge({ type }: { type: string }) {
       {free ? 'free' : 'event'}
     </span>
   );
+}
+
+/** Its data come from JP. */
+function Likely() {
+  return <span className="shrink-0 rounded border border-dashed border-amber-400/70 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-300">{useT().quest.likely}</span>;
 }
 
 function Star({ on, onToggle, name, tabIndex }: { on: boolean; onToggle: () => void; name: string; tabIndex?: number }) {
@@ -70,6 +87,7 @@ export function QuestPicker({ region, wars, onChange, preset }: {
   const [picked, setPicked] = useState<PickedQuest | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const listId = useId();
+  const [now] = useState(() => Date.now() / 1000);
 
   const index = useMemo(() => questIndex(wars), [wars]);
   const byId = useMemo(() => new Map(index.map((it) => [it.quest.id, it])), [index]);
@@ -147,8 +165,9 @@ export function QuestPicker({ region, wars, onChange, preset }: {
             <span className="block truncate font-medium">{item.quest.name}</span>
             <span className="block truncate text-xs text-night-400">{where(item)}</span>
           </span>
+          {picked?.raw.jp && <Likely />}
           <LevelBadge lv={item.quest.lv} />
-          <TypeBadge type={item.quest.type} />
+          {!picked?.raw.jp && <TypeBadge type={item.quest.type} />}
           {item.quest.phases.length > 1 && (
             <details className="text-xs text-night-400">
               <summary className="cursor-pointer select-none">{t.phase(phase)}</summary>
@@ -200,14 +219,21 @@ export function QuestPicker({ region, wars, onChange, preset }: {
                   <span className="block truncate">{it.quest.name}</span>
                   <span className="block truncate text-xs text-night-500">{where(it)}</span>
                 </span>
+                {it.quest.jp && <Likely />}
                 <LevelBadge lv={it.quest.lv} />
-                <TypeBadge type={it.quest.type} />
+                {!it.quest.jp && <TypeBadge type={it.quest.type} />}
               </li>
             ))}
           </ul>
         ))}
       {err && <p className="text-sm text-red-400">{t.loadError(err)}</p>}
       {quest && phase !== null && !picked && !err && <p className="text-sm text-night-400">{t.loading}</p>}
+      {item && (picked?.raw.jp || item.quest.openedAt > now) && (
+        <div className="rounded border border-amber-900 bg-amber-950/50 px-3 py-2 text-sm text-amber-200">
+          {item.quest.openedAt > now && <p className="font-semibold">{(item.quest.jp === 'node' ? t.opensLikely : t.opens)(new Date(item.quest.openedAt * 1000).toLocaleDateString(tt.locale, { day: 'numeric', month: 'long' }))}</p>}
+          {picked?.raw.jp && <p>{t.likelyAbout}</p>}
+        </div>
+      )}
       {picked?.unsupported && (
         <div className="rounded border border-amber-900 bg-amber-950/50 px-3 py-2 text-sm text-amber-300">
           <p className="font-semibold">{t.unsupported}</p>

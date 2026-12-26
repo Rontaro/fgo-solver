@@ -384,8 +384,12 @@ export interface QuestEntry {
   spot?: string;           // map spot name, when the war has one
   lv?: string;             // recommended level as the game writes it: "84", "90+", "90++"
   openedAt: number; closedAt: number;
+  /** Not played yet in this region: its enemies come from JP, or the whole node, when this region does not list it yet (openedAt is then a guess). */
+  jp?: 'enemies' | 'node';
 }
 
-export interface QuestWar { warId: number; warName: string; eventId: number; quests: QuestEntry[]; }
+export interface QuestWar { warId: number; warName: string; eventId: number; quests: QuestEntry[];
+  /** Field traits of an event that is on: the CEs made for it name one of them. */
+  traits?: number[]; }
 
 export interface DataVersion { hash: string; timestamp: number; build?: string; }

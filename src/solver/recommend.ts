@@ -29,7 +29,7 @@ const damages = (m: TeamMember) => !m.svt.unsupported.length && !!m.svt.np && !m
 
 export function classAdvantage(className: string, quest: Quest, constants: Constants): number {
   const enemies = quest.waves.flat(), hp = enemies.reduce((a, e) => a + e.hp, 0);
-  return hp ? enemies.reduce((a, e) => a + e.hp * (constants.classRel[className]?.[e.className] ?? 1000), 0) / hp / 1000 : 1;
+  return hp ? enemies.reduce((a, e) => a + e.hp * (e.rel?.[className] ?? constants.classRel[className]?.[e.className] ?? 1000), 0) / hp / 1000 : 1;
 }
 
 export function recommend({ pool, team, mc, mcLv, quest, constants }: {

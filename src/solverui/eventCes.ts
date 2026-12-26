@@ -6,7 +6,7 @@ import { canHelp, type CePool } from '../solver/ces';
 import { commonCes } from './picker';
 
 /** An effect conditioned on this quest (its event, or a field trait it has). */
-const tiedTo = (e: Effect, eventId: number, fieldTraits: readonly number[]) =>
+export const tiedTo = (e: Effect, eventId: number, fieldTraits: readonly number[]) =>
   (!!e.eventId && e.eventId === eventId) || (!!e.fieldTraits && e.fieldTraits.some((t) => fieldTraits.includes(t)));
 
 /**

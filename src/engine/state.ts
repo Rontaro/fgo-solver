@@ -71,6 +71,8 @@ export interface Enemy {
   readonly rarity?: number;
   /** Defence up from its passives (permille, upDefence), and flat damage cut (subSelfdamage). */
   readonly defUp?: number; readonly dmgCut?: number;
+  /** Class relation it overwrites for the attacks it takes: attacker class -> permille. */
+  readonly rel?: Readonly<Record<string, number>>;
   /**
    * A passive of it (or of its wave) gives debuff immunity or resistance
    * (avoidState, upTolerance...): our debuffs are never applied to it
@@ -358,7 +360,7 @@ function lookup(table: Record<string, number> | undefined, key: string, what: st
 export function affinity(c: Constants, svt: CompactServant, e: Enemy): Affinity {
   return {
     classAtk: lookup(c.classAtk, svt.className, `classAtk[${svt.className}]`),
-    triangle: lookup(c.classRel[svt.className], e.className, `classRel[${svt.className}][${e.className}]`),
+    triangle: e.rel?.[svt.className] ?? lookup(c.classRel[svt.className], e.className, `classRel[${svt.className}][${e.className}]`),
     attribute: lookup(c.attrRel[svt.attribute], e.attribute, `attrRel[${svt.attribute}][${e.attribute}]`),
   };
 }
