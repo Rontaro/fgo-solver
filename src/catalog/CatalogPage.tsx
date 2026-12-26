@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useRegionData } from '../app/RegionData';
-import { FaceIcon } from '../app/ServantIcon';
-import type { CompactServant } from '../data/types';
+import type { CompactServant, Region } from '../data/types';
+import { artOf } from '../events/atlas';
+import { ServantCard } from '../events/ServantCard';
 import { IdbRosterStore } from '../roster/store';
 import { useT } from '../i18n';
 import { newOwned } from '../roster/defaults';
@@ -9,7 +10,7 @@ import {
   EMPTY_FILTERS, activeFilterCount, classLabel, classesOf, filterServants, groupServants, loadPrefs, savePrefs,
   servantType, toggle, type CatalogFilters, type GroupBy, type Ownership,
 } from './catalog';
-import { CARD_LABEL, Chip, Corner, ServantTile, TYPE_LABEL, starStr } from './ServantTile';
+import { CARD_LABEL, Chip, Corner, ServantTile, TYPE_LABEL } from './ServantTile';
 
 const store = new IdbRosterStore();
 
@@ -24,7 +25,7 @@ function FilterGroup({ title, children }: { title: string; children: ReactNode }
   );
 }
 
-function ServantCard({ s, owned, onOpen }: { s: CompactServant; owned: boolean; onOpen: () => void }) {
+function CatalogTile({ s, owned, onOpen }: { s: CompactServant; owned: boolean; onOpen: () => void }) {
   const t = useT().catalog;
   const unsupported = s.unsupported.length > 0;
   return (
@@ -35,8 +36,8 @@ function ServantCard({ s, owned, onOpen }: { s: CompactServant; owned: boolean; 
   );
 }
 
-function Detail({ s, owned, busy, onAdd, onClose }: {
-  s: CompactServant; owned: boolean; busy: boolean; onAdd: () => void; onClose: () => void;
+function Detail({ s, region, owned, busy, onAdd, onClose }: {
+  s: CompactServant; region: Region; owned: boolean; busy: boolean; onAdd: () => void; onClose: () => void;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -44,22 +45,13 @@ function Detail({ s, owned, busy, onAdd, onClose }: {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   const tt = useT();
-  const t = servantType(s);
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 sm:items-center" onClick={onClose}>
-      <div role="dialog" aria-label={s.name} onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm space-y-3 rounded-t-lg border border-night-700 bg-night-900 p-4 sm:rounded-lg">
-        <div className="flex items-start gap-3">
-          <FaceIcon face={s.face} name={s.name} size={64} />
-          <div className="min-w-0 flex-1">
-            <h3 className="font-semibold text-night-100">{s.name}</h3>
-            <p className="text-sm text-night-400">{classLabel(s.className)} · <span className="text-amber-400">{starStr(s.rarity)}</span></p>
-            <p className="text-sm text-night-400">
-              NP: {s.np ? `${CARD_LABEL[s.np.card]} ${TYPE_LABEL[t]}` : tt.catalog.supportNoNp}
-            </p>
-          </div>
-          <button type="button" onClick={onClose} aria-label={tt.common.close} className="text-night-400 hover:text-night-100">✕</button>
-        </div>
+      <div role="dialog" aria-modal="true" aria-label={s.name} onClick={(e) => e.stopPropagation()}
+        className="max-h-[90dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-lg border border-night-700 bg-night-900 p-4 sm:rounded-lg">
+        <button type="button" onClick={onClose} aria-label={tt.common.close} className="ml-auto block px-2 text-night-400 hover:text-night-100">✕</button>
+        <ServantCard region={region} npId={s.npId} known={{ card: s.np?.card ?? s.supportNp?.card ?? null, target: servantType(s) }}
+          servant={{ id: s.id, name: s.name, className: s.className, rarity: s.rarity, attribute: s.attribute, atk: s.atkMax ?? 0, hp: s.hpMax ?? 0, art: artOf(region, s.id) }} />
         {s.unsupported.length > 0 && (
           <div className="rounded border border-amber-900 bg-amber-950/40 p-2 text-xs text-amber-300">
             <p className="mb-1 font-semibold">{tt.catalog.unsupportedHeading}</p>
@@ -164,7 +156,7 @@ export function CatalogPage() {
             </div>
             <div className="flex min-w-0 flex-1 flex-wrap gap-1 p-2">
               {g.servants.map((s) => (
-                <ServantCard key={s.collectionNo} s={s} owned={owned.has(s.collectionNo)} onOpen={() => setOpen(s.collectionNo)} />
+                <CatalogTile key={s.collectionNo} s={s} owned={owned.has(s.collectionNo)} onOpen={() => setOpen(s.collectionNo)} />
               ))}
             </div>
           </div>
@@ -225,7 +217,7 @@ export function CatalogPage() {
       )}
 
       {selected && (
-        <Detail s={selected} owned={owned.has(selected.collectionNo)} busy={busy}
+        <Detail s={selected} region={region} owned={owned.has(selected.collectionNo)} busy={busy}
           onAdd={() => void add(selected.collectionNo)} onClose={() => setOpen(null)} />
       )}
     </section>

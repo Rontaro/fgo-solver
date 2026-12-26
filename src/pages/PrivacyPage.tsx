@@ -18,7 +18,7 @@ const TEXTS: Record<'it' | 'en', { title: string; updated: string; privacy: stri
     p: [
       { heading: 'Se usi il sito senza account', text: [
         'Roster, team, risultati, impostazioni, servant ed eventi seguiti e piano di quartz, materiali e shop restano nel tuo browser (IndexedDB e localStorage) e non ci vengono inviati.',
-        "Come per ogni sito, chi fornisce le pagine e le immagini riceve il tuo indirizzo IP e i dati tecnici del browser: Cloudflare (che ospita il sito), Atlas Academy (dati di gioco e immagini) e wsrv.nl (copie ridotte delle immagini degli eventi). Il motivo è mostrarti il sito e tenerlo sicuro (legittimo interesse, art. 6.1.f GDPR).",
+        "Come per ogni sito, chi fornisce le pagine e le immagini riceve il tuo indirizzo IP e i dati tecnici del browser: Cloudflare (che ospita il sito), Atlas Academy (dati di gioco e immagini) e wsrv.nl (copie ridotte delle immagini di eventi e servant). Il motivo è mostrarti il sito e tenerlo sicuro (legittimo interesse, art. 6.1.f GDPR).",
       ] },
       { heading: 'Se crei un account', text: [
         "Salviamo: nome utente, password e codice di recupero (solo in forma cifrata, non leggibili), data di creazione, giorno dell'ultimo accesso, versione dei termini mostrata all'iscrizione, roster (con i materiali che hai segnato), team e risultati che decidi tu di caricare, e i servant e rate-up che segui nella pagina Eventi mentre sei dentro l'account. Non chiediamo email né nome vero: per il nome utente scegline uno che non ti identifichi.",
@@ -73,7 +73,7 @@ const TEXTS: Record<'it' | 'en', { title: string; updated: string; privacy: stri
     p: [
       { heading: 'If you use the site without an account', text: [
         'Your roster, teams, results, settings, followed servants and events and quartz, material and shop plan stay in your browser (IndexedDB and localStorage) and are not sent to us.',
-        "As with any site, whoever serves the pages and pictures receives your IP address and your browser's technical data: Cloudflare (which hosts the site), Atlas Academy (game data and pictures) and wsrv.nl (small copies of the event pictures). The purpose is to show you the site and keep it safe (legitimate interest, art. 6.1.f GDPR).",
+        "As with any site, whoever serves the pages and pictures receives your IP address and your browser's technical data: Cloudflare (which hosts the site), Atlas Academy (game data and pictures) and wsrv.nl (small copies of the event and servant pictures). The purpose is to show you the site and keep it safe (legitimate interest, art. 6.1.f GDPR).",
       ] },
       { heading: 'If you create an account', text: [
         'We store: username, password and recovery code (only as hashes, which cannot be read back), creation date, day of last use, version of the terms shown at sign-up, the roster (with the materials you noted down), teams and results you choose to upload, and the servants and rate-ups you follow on the Events page while logged in. We ask for no email and no real name: pick a username that does not identify you.',

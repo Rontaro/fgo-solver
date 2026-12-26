@@ -1265,10 +1265,16 @@ function effectsOnlyNp(np: any, card: Card, base: ConvOpts, report?: PartDrops[]
   };
 }
 
-/** The current NP when it deals no damage (Castoria, Oberon...): CompactServant.supportNp. */
-function supportNpOf(svt: any, base: ConvOpts, report?: PartDrops[]): NoblePhantasm | undefined {
+/** The highest priority NP is the current one (last wins ties). */
+function currentNp(svt: any): any {
   let np: any = null;
   for (const n of svt.noblePhantasms) if (!np || n.priority >= np.priority) np = n;
+  return np;
+}
+
+/** The current NP when it deals no damage (Castoria, Oberon...): CompactServant.supportNp. */
+function supportNpOf(svt: any, base: ConvOpts, report?: PartDrops[]): NoblePhantasm | undefined {
+  const np = currentNp(svt);
   if (!np || np.functions.some(isDamage)) return undefined;
   const card = CARD_BY_ID[String(np.card)];
   return card ? effectsOnlyNp(np, card, base, report) : undefined;
@@ -1276,9 +1282,7 @@ function supportNpOf(svt: any, base: ConvOpts, report?: PartDrops[]): NoblePhant
 
 /** servantLevel: for what concerns the whole servant (an NP card we cannot read: no NP at all). */
 function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDrops[]): NoblePhantasm | null {
-  // Highest priority NP is the current one (last wins ties).
-  let np: any = null;
-  for (const n of svt.noblePhantasms) if (!np || n.priority >= np.priority) np = n;
+  const np = currentNp(svt);
   if (!np) return null;
   // Support NPs (no damage, e.g. Castoria) are not wave clearers: null. One
   // that transforms the servant (Aoko) is fired for that (noDamage).
@@ -1585,6 +1589,7 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     className: svt.className, attribute: svt.attribute, traits: svt.traits.map((t: any) => t.id),
     rarity: svt.rarity ?? 0,
     atkGrowth: svt.atkGrowth,
+    npId: currentNp(svt)?.id, atkMax: svt.atkMax, hpMax: svt.hpMax,
     skills,
     passives,
     ...(eventPassives.length && { eventPassives }),

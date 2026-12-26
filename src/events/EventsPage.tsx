@@ -10,8 +10,8 @@ import { IdbRosterStore } from '../roster/store';
 import { lastPhase } from '../solverui/questSearch';
 import type { SolverLoad } from '../solverui/SolverPage';
 import {
-  loadDetail, loadDrops, loadForecast, loadLive, loadNp, nextReset, small,
-  type Banner, type EventDetail, type ExpectedItem, type Forecast, type GameEvent, type Gssr, type GssrPool, type Live, type NoblePhantasm, type Servant,
+  loadDetail, loadDrops, loadForecast, loadLive, nextReset,
+  type Banner, type EventDetail, type ExpectedItem, type Forecast, type GameEvent, type Gssr, type GssrPool, type Live, type Servant,
 } from './atlas';
 import { downloadIcs, type CalendarEntry } from './calendar';
 import { DropList } from './DropList';
@@ -24,11 +24,11 @@ import { poolName } from './pools';
 import { Materials } from './Materials';
 import { QuartzCalc } from './QuartzCalc';
 import { QuartzPlan } from './QuartzPlan';
+import { Picture, ServantCard, Stars } from './ServantCard';
 
 type OpenSolver = (l: Omit<SolverLoad, 'n'>) => void;
 
 const MONTHS_STEP = 3;
-const CARD_BG = { arts: 'bg-blue-700', buster: 'bg-red-700', quick: 'bg-green-700' };
 
 /** Seconds, updated every 30 s and as soon as the page is looked at again. */
 function useNow(): number {
@@ -58,15 +58,6 @@ function useLoad<T>(load: () => Promise<T>, slot: number): { data: T | null; err
   }, [slot, n]);
   return { data, error, retry: () => { setError(null); setN((x) => x + 1); } };
 }
-
-/** An Atlas picture through the resizer, else the original, else nothing (a few event banners do not exist). */
-function Picture({ url, width, className: cls }: { url: string; width: number; className: string }) {
-  const [step, setStep] = useState(0);
-  if (step > 1) return null;
-  return <img src={step ? url : small(url, width)} alt="" loading="lazy" decoding="async" onError={() => setStep(step + 1)} className={cls} />;
-}
-
-const Stars = ({ n }: { n: number }) => <span className="text-gold-400" aria-label={`${n}★`}>{'★'.repeat(n)}</span>;
 
 function Heading({ children }: { children: ReactNode }) {
   return <h2 className="rule-heading !text-xl">{children}</h2>;
@@ -370,38 +361,6 @@ function Failed({ error, retry }: { error: string; retry: () => void }) {
 function Stale({ at }: { at: number }) {
   const t = useT();
   return <p className="rounded border border-amber-900 bg-amber-950/50 px-3 py-2 text-sm text-amber-300">{t.events.stale(dateTime(t, at))}</p>;
-}
-
-/** A featured servant with its Noble Phantasm, read when the sheet opens. */
-function ServantCard({ servant: s, region }: { servant: Servant; region: Region }) {
-  const t = useT();
-  const [np, setNp] = useState<NoblePhantasm | null>(null);
-  useEffect(() => {
-    let alive = true;
-    // a servant expected from JP can already be on NA, where its text is in English
-    const np = region === 'JP' ? loadNp('NA', s.id).catch(() => loadNp('JP', s.id)) : loadNp(region, s.id);
-    np.then((x) => { if (alive) setNp(x); }, () => { /* the card stays without it */ });
-    return () => { alive = false; };
-  }, [region, s.id]);
-  const attributes: Record<string, string> = t.events.attributes;
-  return (
-    <div className="flex gap-3 rounded-lg bg-night-800/60 p-2">
-      <Picture url={s.art} width={240} className="h-36 w-24 shrink-0 rounded-md bg-night-800 object-cover object-top" />
-      <div className="min-w-0 space-y-1 text-sm">
-        <p className="flex items-start justify-between gap-2 font-semibold text-night-50">{s.name}{region === 'NA' && <ServantStar servant={s} />}</p>
-        <p className="text-xs text-night-400">{className(s.className)} · <Stars n={s.rarity} /></p>
-        {np && <>
-          <p className="flex flex-wrap gap-1.5 text-xs font-semibold">
-            {np.card && <span className={`rounded px-2 py-0.5 text-white ${CARD_BG[np.card]}`}>{t.events.cards[np.card]}</span>}
-            <span className="rounded bg-night-700 px-2 py-0.5">{t.events.targets[np.target]}</span>
-          </p>
-          <p className="text-gold-300">{np.name} {np.rank}</p>
-          {np.effect && <p className="text-xs text-night-300">{np.effect}</p>}
-        </>}
-        <p className="text-xs text-night-400">{attributes[s.attribute] ?? s.attribute} · ATK {s.atk.toLocaleString(t.locale)} · HP {s.hp.toLocaleString(t.locale)}</p>
-      </div>
-    </div>
-  );
 }
 
 function DetailBody({ detail: d, region }: { detail: EventDetail; region: Region }) {
