@@ -510,9 +510,16 @@ function syncDraft(d: EffectDraft): void {
  */
 export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: string | null, targetKey?: string, enemyTarget?: number): void {
   if (v.value === 0 || e.kind === 'orderChange' || !effectActive(e, d.cond)) return;
+  // Who of the allies on the field has the traits asked for (Effect.allies).
+  const who = e.allies ? d.front.filter((u) => u && !(e.allies!.others && u.key === casterKey) && u.svt.traits.some((t) => e.allies!.traits.includes(t))).length : 0;
+  if (e.allies && e.kind !== 'gainNpPerEnemy') {
+    // "Nobody else": an enemy with the trait counts too (Kazuradrop S2).
+    const foe = e.allies.none && !!d.field?.some((ei) => ei >= 0 && d.enemies![ei].hp > 0 && d.enemies![ei].traits.some((t) => e.allies!.traits.includes(t)));
+    if (e.allies.none ? who > 0 || foe : !who) return;
+  }
   if (e.kind === 'gainNpPerEnemy') {
-    const n = d.field && d.enemies ? d.field.filter((ei) => ei >= 0 && d.enemies![ei].hp > 0).length : 0;
-    if (n) applyEffect(d, { ...e, kind: 'gainNp' }, { ...v, value: v.value * n }, casterKey, targetKey, enemyTarget);
+    const n = e.allies ? who : d.field && d.enemies ? d.field.filter((ei) => ei >= 0 && d.enemies![ei].hp > 0).length : 0;
+    if (n) applyEffect(d, { ...e, kind: 'gainNp', allies: undefined }, { ...v, value: v.value * n }, casterKey, targetKey, enemyTarget);
     return;
   }
   if (e.kind === 'gainStar') {

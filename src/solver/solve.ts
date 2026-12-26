@@ -488,6 +488,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const seals = (s: BattleState, m: Move) => effectsOf(s, m).some((e) => (e.kind === 'sealSkill' || e.kind === 'stun') && !e.deferred && e.target !== 'enemy' && e.target !== 'enemyAll');
   // Traits that conditions of the team check (Effect.holderTraits): marks carrying them matter.
   const markChecked = new Set(team.flatMap((m) => [...m.svt.skills.flatMap((k) => skillEffects(k)), ...(m.svt.np?.extra ?? []), ...(m.svt.supportNp?.extra ?? [])].flatMap((e) => e.holderTraits ?? [])));
+  /** Traits some skill of the team looks for among the allies on the field (Effect.allies). */
+  const alliesAsked = new Set(team.flatMap((m) => m.svt.skills.flatMap(skillEffects).flatMap((e) => e.allies?.traits ?? [])));
   /** A card up counts for whoever has it, whatever its NP, when somebody's NP asks for one (Yui Shousetsu). */
   const cardAsked = (e: { kind: Effect['kind']; cards?: readonly Card[] }) => markChecked.size > 0 && e.kind === 'cardUp' && e.cards?.length === 1 && markChecked.has(CARD_BUFF[e.cards[0]!]);
   // Enemy statuses some buff of the team checks (Effect.opTraits), wherever it comes from.
@@ -1002,6 +1004,12 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
    * Whether the unit going out may be back in time to fire: enough of the
    * others may die or retreat to bring in everyone up to its place in the line.
    */
+  /** Skills of the others whose worth depends on who is on the field (Effect.allies), when the swap changes that: tried before it too. */
+  const asksOut = (s: BattleState, fi: number, bi: number) => {
+    const has = (u: Unit | null | undefined, ts: readonly number[]) => !!u?.svt.traits.some((t) => ts.includes(t));
+    return (m: Move) => alliesAsked.size > 0 && m.kind === 'skill' && m.slot !== fi
+      && effectsOf(s, m).some((e) => e.allies && (e.allies.none ? has(s.back[bi], e.allies.traits) : has(s.front[fi], e.allies.traits)));
+  };
   const mayReturn = (s: BattleState, fi: number, bi: number) => mayLeave && s.wave !== lastWave && !!(s.front[fi]!.svt.np ?? s.front[fi]!.svt.supportNp)
     && [...s.front.filter((u, i): u is Unit => !!u && i !== fi), s.back[bi]!].filter(leaves).length > bi;
   /**
@@ -1009,7 +1017,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
    * return, over what the others can give it), then the swap, then the full recursion.
    */
   function outNode(s: BattleState, fi: number, bi: number, k: number, order = orderFor(s),
-    list: readonly Move[] = [...order.filter((m) => m.kind === 'skill' && m.slot === fi), ...(mayReturn(s, fi, bi) ? order.filter((m) => m.kind === 'mc' || m.slot !== fi) : [])],
+    list: readonly Move[] = [...order.filter((m) => m.kind === 'skill' && m.slot === fi), ...(mayReturn(s, fi, bi) ? order.filter((m) => m.kind === 'mc' || m.slot !== fi) : order.filter(asksOut(s, fi, bi)))],
     shuts?: (m: Move) => boolean): void {
     if (tick()) return;
     const key = `${lastKey(s)}O${shuts ? 'S' : ''}${fi}${bi}${k}${orderMatters ? `o${orderIds.get(order)}` : ''}${stateHash(s, false)}`;
@@ -1031,7 +1039,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     }
     const m = list[k], out = s.front[fi]!.key;
     // Of the others' skills only what reaches the unit going out.
-    const options = (m.kind === 'skill' && m.slot === fi) || shuts ? expand(s, m, last)
+    const options = (m.kind === 'skill' && m.slot === fi) || shuts || asksOut(s, fi, bi)(m) ? expand(s, m, last)
       : effectsOf(s, m).some((e) => e.target === 'ptAll' || e.target === 'ptOne' || e.target === 'ptOther')
         ? expand(s, m, last).filter((o) => o.step.target === undefined || o.step.target === out) : [];
     const next = (x: BattleState) => outNode(x, fi, bi, k + 1, order, list, shuts);
@@ -1465,6 +1473,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     if (!sw || mayLeave) return false; // the one that went out may be next in line
     const [fi, bi] = sw.swap!;
     const start = turnStarts[turnStarts.length - 1];
+    // Being on the field may be all the incoming one was needed for (Effect.allies).
+    if (alliesAsked.size && [start.back[bi], start.front[fi]].some((u) => u?.svt.traits.some((t) => alliesAsked.has(t)))) return false;
     const regen = (u: Unit | null | undefined, k: 'regainStar' | 'regainNp') => !!u?.buffs.some((b) => b.kind === k);
     if (starsMatter && (regen(start.back[bi], 'regainStar') || regen(start.front[fi], 'regainStar'))) return false;
     if (regen(start.back[bi], 'regainNp') || regen(start.front[fi], 'regainNp')) return false;

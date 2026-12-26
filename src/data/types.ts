@@ -159,6 +159,13 @@ export interface Effect {
    * effect lands (e.g. Mary Anning S1: female or unknown gender).
    */
   holderTraits?: number[];
+  /**
+   * Depends on the allies on the field when the skill is used: one of them
+   * (the caster too) has one of these fixed traits (UDK-Barghest S1: a 3-star
+   * or lower one); others: the caster does not count; none: nobody has them.
+   * On gainNpPerEnemy the charge is per such ally, not per enemy (Kazuradrop S2).
+   */
+  allies?: { traits: number[]; others?: true; none?: true };
   /** transform: the form the holder switches to. */
   toForm?: 'low' | 'high';
   /** allyDeath: allies with one of these traits are skipped. */

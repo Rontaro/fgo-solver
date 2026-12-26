@@ -689,6 +689,41 @@ function stripOnField(f: any): { f: any; onField: boolean } {
  * Effect.stackMax); on their subState, Value2 0 (no extra rule). Stripped so
  * plain() accepts the function.
  */
+/*
+ * A function that only runs if an earlier one of its skill did (sval
+ * TriggeredFuncPosition N: the N-th function succeeded, -N: it did not), when
+ * that one tells who is on the field (Effect.allies): an empty state for the
+ * allies with some traits (UDK-Barghest S1, Gilles S1), or a charge per ally
+ * with a trait (Kazuradrop S2). Returned without the keys, so plain() takes it.
+ */
+function allyTrigger(f: any, funcs: any[]): { f: any; allies?: Effect['allies'] } {
+  const all = svalSets(f).flat(), pos = all[0]?.TriggeredFuncPosition;
+  if (!pos || f.funcTargetTeam === 'enemy' || !all.every((v) => v.TriggeredFuncPosition === pos)) return { f };
+  const g = funcs[Math.abs(pos) - 1];
+  if (!g || !(g.svals ?? []).length || !g.svals.every((v: any) => (v.Rate ?? 1000) >= 1000 && !isChancy(v))) return { f };
+  const tv: number[] = (g.functvals ?? []).map((t: any) => t.id);
+  const tag = pos > 0 && g.funcType === 'addState' && g.funcTargetType === 'ptAll' && g.buffs?.[0]?.type === 'addIndividuality' && tv.length > 0 && tv.every((t) => t > 0);
+  const sum = pos < 0 && g.funcType === 'gainNpTargetSum' && g.funcTargetType === 'self' && (g.traitVals ?? []).length > 0;
+  if (!tag && !sum) return { f };
+  const out = { ...f };
+  for (const k of ['svals', ...OC_SVALS]) if (f[k]) out[k] = f[k].map(({ TriggeredFuncPosition: _p, DisplayLastFuncInvalidType: _d, ...v }: any) => v);
+  return { f: out, allies: tag ? { traits: tv } : { traits: g.traitVals.map((t: any) => t.id), others: true, none: true } };
+}
+
+/** A charge per target with some trait, for the caster; sval Value2 says who counts: 2 the enemies, 4 everybody else on the field. */
+function perTarget(f: any): Effect | null {
+  const all: any[] = f.svals ?? [], tv: number[] = (f.traitVals ?? []).map((t: any) => t.id), v2 = all[0]?.Value2;
+  if (f.funcTargetType !== 'self' || f.funcTargetTeam === 'enemy' || !tv.length || f.functvals?.length || f.funcquestTvals?.length
+    || !all.length || !all.every((v) => v.Value2 === v2 && (v.Rate ?? 1000) >= 1000 && !isChancy(v)
+      && Object.keys(v).every((k) => ['Rate', 'Value', 'Value2', 'GainNpTargetPassiveIndividuality'].includes(k)))) return null;
+  const e: Effect = { kind: 'gainNpPerEnemy', target: 'self', lv: all.map((v) => ({ value: v.Value ?? 0, turns: -1, count: -1 })) };
+  // Every enemy (trait canBeInBattle: Mysterious Heroine XX (Alter) S3).
+  if (f.funcType === 'gainNpIndividualSum' && v2 === 2 && (f.traitVals ?? []).some((t: any) => t.name === 'canBeInBattle')) return e;
+  // Everybody else with the trait: enemies with it are not counted (conservative).
+  if (f.funcType === 'gainNpTargetSum' && v2 === 4) return { ...e, allies: { traits: tv, others: true } };
+  return null;
+}
+
 function traitBuffKeys(f: any): { f: any; stackMax?: number } {
   const sets = (g: (v: any) => any) => Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map(g)]));
   const tr = sumTraitsOf(f);
@@ -966,7 +1001,15 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     }
     if (f0.funcType === 'moveState' && pulled.has(f0.svals?.[0]?.DependFunc?.traitVals?.[0]?.id)) { prevOk = false; continue; }
     if (opts.npDamage && f0 === opts.npDamage) { prevOk = true; afterDamage = true; continue; }
-    const stripped = opts.start ? stripOnField(f0) : { f: f0, onField: false };
+    const per = opts.start ? null : perTarget(f0);
+    if (per) {
+      prevOk = false;
+      if (opts.npDamage && !afterDamage) per.pre = true;
+      out.push(per);
+      continue;
+    }
+    const byAllies = opts.start ? { f: f0 } : allyTrigger(f0, funcs);
+    const stripped = opts.start ? stripOnField(f0) : { f: byAllies.f, onField: false };
     const onField = stripped.onField;
     // Battle-start effects: a condition on the unit's fixed traits (function
     // functvals, or the buff script's single INDIVIDUALITIE) is kept as
@@ -1163,6 +1206,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     if (onField) e.onField = true;
     if (holderTraits) e.holderTraits = holderTraits;
     if (whenField) e.whenField = whenField;
+    if (byAllies.allies) e.allies = byAllies.allies;
     if (opts.npExtras && sets.length === 5 && sets.some((s) => JSON.stringify(s) !== JSON.stringify(svals))) {
       e.oc = sets.map((s, i) => lvOf(s, setOk[i]));
     }
