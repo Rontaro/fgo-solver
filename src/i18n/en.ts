@@ -81,7 +81,6 @@ export const en = {
     noMatch: 'No servants match the search or filters.',
     inRoster: 'In roster',
     notSimulable: 'Not simulable',
-    supportNoNp: 'Support (no damaging NP)',
     unsupportedHeading: 'Not simulable, unsupported effects:',
     alreadyInRoster: '✓ Already in roster',
     addToRoster: 'Add to roster',

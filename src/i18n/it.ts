@@ -80,7 +80,6 @@ export const it: Messages = {
     noMatch: 'Nessun servant corrisponde alla ricerca o ai filtri.',
     inRoster: 'Nel roster',
     notSimulable: 'Non simulabile',
-    supportNoNp: 'Support (nessun NP offensivo)',
     unsupportedHeading: 'Non simulabile, effetti non gestiti:',
     alreadyInRoster: '✓ Già nel roster',
     addToRoster: 'Aggiungi al roster',

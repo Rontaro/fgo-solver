@@ -404,6 +404,12 @@ describe('convertFunctions', () => {
 });
 
 describe('compactServant NP selection', () => {
+  it('npId is the current NP, not the first one', () => {
+    const nps = (altria as any).noblePhantasms;
+    const best = Math.max(...nps.map((n: any) => n.priority));
+    expect(nps.length).toBeGreaterThan(1);
+    expect(compactServant(altria as any).npId).toBe(nps.findLast((n: any) => n.priority === best).id);
+  });
   it('picks the highest priority NP regardless of order, flags unknown cards', () => {
     const swapped = { ...(altria as any), noblePhantasms: [...(altria as any).noblePhantasms].reverse() };
     expect(compactServant(swapped).np!.mult[0][0]).toBe(4000);

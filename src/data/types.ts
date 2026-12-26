@@ -282,6 +282,8 @@ export interface CompactServant {
   className: string; attribute: string; traits: number[];
   rarity: number;          // 0..5 stars (Atlas `rarity`)
   atkGrowth: number[];
+  /** For the servant's card in the catalog: its current NP (Atlas id), ATK and HP at the rarity's max level. */
+  npId?: number; atkMax?: number; hpMax?: number;
   skills: Skill[];
   passives: Effect[];
   eventPassives?: EventPassive[]; // omitted when empty
