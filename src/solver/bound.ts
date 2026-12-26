@@ -15,8 +15,8 @@ import { specificRate } from '../engine/np';
  * enemy. With an order change still open, the pool is the front line plus at
  * most one back unit (the best choice). Damage is monotone in every modifier, so if even that leaves an enemy
  * alive, no line of play explored by the solver clears that wave.
- * Gauge is ignored (optimistic). With a shortenSkill anywhere in the team every
- * skill is counted once per turn, the most the solver ever uses it. Deferred
+ * Gauge is ignored (optimistic). Every turn of cooldown the shortenSkills of the
+ * party can still cut (cutUntil) counts for each skill, as if it got them all. Deferred
  * effects (Effect.deferred) count as if immediate, and pending ones on a unit
  * as live buffs (both optimistic). Buff effectiveness up (buffRate) scales
  * every damage modifier of the shooter by the sum of every rate that can reach
@@ -59,12 +59,52 @@ const reaches = (target: Effect['target'], caster: string | null, u: Unit) =>
 
 const maxRow = (grid: readonly (readonly number[])[], npLv: number) => Math.max(...grid.map((r) => r[npLv - 1]));
 
-/** How often a skill with current cooldown cd and base cooldown cool can be used on turns T..W (waves are turns). */
-const usesUntil = (T: number, W: number, cd: number, cool: number, hasShorten: boolean) => {
-  if (hasShorten) return W - T + 1;
-  const ready = T + cd;
-  return ready > W ? 0 : 1 + Math.floor((W - ready) / Math.max(1, cool));
+/**
+ * How often a skill with current cooldown cd and base cooldown cool can be used on turns T..W (waves are turns), when
+ * at most `cut` turns of cooldown can be taken off it: n uses need cd + (n - 1) * cool - cut turns, one use per turn.
+ */
+const usesUntil = (T: number, W: number, cd: number, cool: number, cut: number) => {
+  const room = W - T + cut - cd;
+  return room < 0 ? 0 : Math.min(W - T + 1, 1 + Math.floor(room / Math.max(1, cool)));
 };
+
+const shortens = (es: readonly Effect[]) => es.filter((e) => e.kind === 'shortenSkill');
+const cutters = new WeakMap<Unit['svt'], boolean>();
+const cutsAny = (u: Unit) => {
+  let c = cutters.get(u.svt);
+  if (c === undefined) cutters.set(u.svt, c = [...u.svt.skills.flatMap(skillEffects), ...(u.svt.np?.extra ?? []), ...(u.svt.supportNp?.extra ?? []), ...Object.values(u.svt.forms ?? {}).flatMap((f) => [...(f?.skills ?? []).flatMap(skillEffects), ...(f?.np?.extra ?? [])])].some((e) => e.kind === 'shortenSkill'));
+  return c;
+};
+
+/** The most turns of cooldown the party (back line included) can still take off one skill on turns T..W. */
+function cutUntil(s: BattleState, W: number, c: BoundCtx): number {
+  const T = s.wave, turns = W - T + 1, all = [...s.front, ...s.back].filter((u): u is Unit => u !== null);
+  // Skill Reload (append 5): one turn off a skill after its first use.
+  let fixed = all.some((u) => u.reload) ? 1 : 0;
+  if (!c.hasShorten) return fixed;
+  const units = all.filter(cutsAny);
+  for (const u of all) for (const p of u.pending) if (p.e.kind === 'shortenSkill') fixed += p.v.value * Math.max(1, p.times);
+  c.mc.skills.forEach((k, i) => {
+    for (const e of shortens(k.effects)) fixed += (e.lv[c.mcLv - 1]?.value ?? 0) * usesUntil(T, W, s.mcCd[i]!, k.cooldown[c.mcLv - 1]!, 0);
+  });
+  for (const u of units) {
+    // Forms change what the skills do: once per turn, whatever they cut.
+    if (u.svt.forms) return Infinity;
+    for (const np of [u.svt.np, u.svt.supportNp]) for (const e of shortens(np?.extra ?? [])) fixed += turns * Math.max(0, ...(e.oc ?? [e.lv]).flat().map((v) => v.value));
+  }
+  // The skills that cut can themselves be cut: from "once per turn" down to what that leaves (each step stays an upper bound).
+  let cut = Infinity;
+  for (let i = 0; i < 4; i++) {
+    let n = fixed;
+    for (const u of units) for (const k of u.svt.skills) {
+      const lv = u.skillLv[k.num - 1]! - 1;
+      for (const e of shortens(skillEffects(k))) n += (e.lv[lv]?.value ?? 0) * (cut === Infinity ? turns : usesUntil(T, W, u.cd[k.num - 1]!, k.cooldown[lv]!, cut));
+    }
+    if (n >= cut) break;
+    cut = n;
+  }
+  return cut;
+}
 
 /**
  * Optimistic class relation of u's attacks on en: the best of the base one
@@ -90,18 +130,19 @@ export function damageBound(s: BattleState, c: BoundCtx): BoundFail | null {
   for (let W = T; W < quest.waves.length; W++) {
     // One order change per battle: at most one back unit ever joins.
     const swapOpen = !s.swapped && s.back.length > 0 &&
-      c.swapMcs.some((i) => usesUntil(T, W, s.mcCd[i], 1, false) > 0);
-    let missing = missingWith(front, W);
-    if (swapOpen) for (const b of s.back) if (missing > 0) missing = Math.min(missing, missingWith([...front, b], W));
+      c.swapMcs.some((i) => usesUntil(T, W, s.mcCd[i], 1, 0) > 0);
+    const cut = cutUntil(s, W, c);
+    let missing = missingWith(front, W, cut);
+    if (swapOpen) for (const b of s.back) if (missing > 0) missing = Math.min(missing, missingWith([...front, b], W, cut));
     // A unit that can die (selfDeath) lets back-line units in on later turns:
     // the whole party is the (optimistic) pool.
-    if (missing > 0 && W > T && s.back.length && mayDie) missing = Math.min(missing, missingWith([...front, ...s.back], W));
+    if (missing > 0 && W > T && s.back.length && mayDie) missing = Math.min(missing, missingWith([...front, ...s.back], W, cut));
     if (missing > 0) return { wave: W, missing };
   }
   return null;
 
   /** Largest share of an enemy's HP the best 3 shooters of the pool leave standing on wave W. */
-  function missingWith(pool0: readonly Unit[], W: number): number {
+  function missingWith(pool0: readonly Unit[], W: number, cut: number): number {
     // A unit with forms may switch: both kits count (optimistic), the other one
     // at its own ATK (a form that is another servant, Aoko).
     const pool = pool0.flatMap((u) => {
@@ -151,7 +192,7 @@ export function damageBound(s: BattleState, c: BoundCtx): BoundFail | null {
         cu.svt.skills.forEach((sk) => {
           const i = sk.num - 1;
           const lv = cu.skillLv[i] - 1;
-          const n = usesUntil(T, W, cu.cd[i], sk.cooldown[lv], c.hasShorten);
+          const n = usesUntil(T, W, cu.cd[i], sk.cooldown[lv], cut);
           if (n === 0) return;
           // Its star option counts as always picked (optimistic).
           for (const e of skillEffects(sk)) {
@@ -174,12 +215,15 @@ export function damageBound(s: BattleState, c: BoundCtx): BoundFail | null {
           }
         }
       }
+      // Mystic Code skills are stronger with some servants on the field (mcValueUp: Tezcatlipoca), the back line's too after a swap.
+      let up1000 = 1000;
+      for (const x of [...s.front, ...s.back]) for (const b of [...(x?.buffs ?? []), ...(x?.dormant ?? [])]) if (b.kind === 'mcValueUp') up1000 += b.value;
       for (const i of c.mcSources) {
         const sk = c.mc.skills[i];
-        const n = usesUntil(T, W, s.mcCd[i], sk.cooldown[c.mcLv - 1], c.hasShorten);
+        const n = usesUntil(T, W, s.mcCd[i], sk.cooldown[c.mcLv - 1], 0);
         if (n === 0) continue;
         for (const e of sk.effects) {
-          const v = e.lv[c.mcLv - 1]?.value ?? 0;
+          const v = Math.ceil((e.lv[c.mcLv - 1]?.value ?? 0) * up1000 / 1000);
           if (v > 0 && reaches(e.target, null, u) && effectActive(e, s.cond)) put(e, v * n);
           else if (v > 0 && effectActive(e, s.cond)) putDebuff(e, v * n);
         }

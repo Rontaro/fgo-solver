@@ -1,7 +1,7 @@
 import type { CompactCE, CompactMC, Constants, EffectKind } from '../data/types';
 import type { Quest, TeamMember } from '../engine/state';
 import type { Loadout, Suggestion } from './suggest';
-import { solve as realSolve, type Solution, type SolveResult } from './solve';
+import { further, solve as realSolve, type Partial, type Solution, type SolveResult } from './solve';
 
 /*
  * Team autocomplete: fill the free slots from the roster and the support slots
@@ -149,8 +149,8 @@ export function candidateScore(m: TeamMember, lockedHasDps: boolean): number | n
   return battery + buffs + (!lockedHasDps && isDps(m) ? DPS_BONUS : 0);
 }
 
-/** Suggested teams: a quick look at each, a deeper one at those it did not settle, and the share of the whole time they get. */
-const QUICK_MS = 700, DEEP_MS = 10_000, QUICK_SHARE = 0.25, SUGGESTED_SHARE = 0.85;
+/** Suggested teams: a quick look at each, then deeper ones at those it did not settle, the closest to a clear first. Time per team, and the share of the whole time gone when the round ends. */
+const ROUNDS = [[700, 0.25], [3000, 0.55], [10_000, 0.85]] as const;
 /** Lines wanted from one suggested team: more teams are worth more than more lines. */
 const PER_SUGGESTED = 5;
 
@@ -233,6 +233,8 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
   const partyKey = (team: readonly TeamMember[]) => { const k = teamKey(team).split('|'); return [...k.slice(0, 3).sort(), ...k.slice(3)].join('|'); };
   /** The teams tried so far, by partyKey, and whether nothing is left to look for in them. */
   const seen = new Map<string, { at: number; closed: boolean }>();
+  /** How far the best line of a team without a clear got, by partyKey. */
+  const close = new Map<string, Partial>();
 
   const equip = (picked: readonly (TeamMember | null | undefined)[], loadout: Loadout = []): TeamMember[] => {
     let nextCe = 0;
@@ -267,6 +269,7 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
       maxMs: Math.min(maxMs, left()), cancel: opts.cancel, ...(maxSolutions && { maxSolutions }),
       onSolution: opts.onSolution && ((s) => opts.onSolution!(s, team)),
     });
+    if (r.best) close.set(party, r.best);
     if (r.exhausted) req.cache?.set(key, r.solutions);
     else if (r.solutions.length || !maxSolutions) allExhausted = false;
     put(r.solutions, r.exhausted || r.solutions.length > 0);
@@ -277,7 +280,10 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
   /** Same members, and a CE setup that already works is part of this one: nothing new to learn. */
   const works = (x: (typeof queue)[number]) => queue.some((y) => y !== x && y.id === x.id && y.loadout.length < x.loadout.length
     && y.loadout.every((l) => x.loadout.some((k) => k.key === l.key && k.ce === l.ce)) && solvedBy(y.team));
-  for (const [perTeam, share] of [[QUICK_MS, QUICK_SHARE], [DEEP_MS, SUGGESTED_SHARE]] as const) {
+  for (const [perTeam, share] of ROUNDS) {
+    // A stable sort: equally close teams keep the order of the suggestions.
+    const reached = (x: (typeof queue)[number]) => close.get(partyKey(x.team)) ?? null;
+    queue.sort((a, b) => { const p = reached(a), q = reached(b); return p && (!q || further(p, q)) ? -1 : q && further(q, p) ? 1 : 0; });
     for (const x of queue) {
       if (solved) { await yieldNow(); solved = false; }
       if (stop() || now() - t0 > opts.maxMs * share) break;

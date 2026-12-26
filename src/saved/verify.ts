@@ -67,7 +67,7 @@ export async function verifyResult(r: SavedResult, data: RegionData, region: Reg
   if (r.kind === 'solution') {
     const sim = r.hold ? simulateHold(ordered, mc, 10, quest, data.constants, r.turns, r.hold.wave, holds) : simulate(ordered, mc, 10, quest, data.constants, r.turns);
     if (sim.ok) return { ok: true, margins: sim.margins };
-    // Saved as a line that needs a debuff almost sure to land.
+    // Saved as a line that needs some luck (a debuff that lands, a better damage roll).
     if (r.chance && chanceOf(ordered, mc, 10, quest, data.constants, r.turns) >= MIN_CHANCE) return { ok: true };
     return { ok: false, reason: sim.reason };
   }

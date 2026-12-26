@@ -98,7 +98,9 @@ export interface Step {
 }
 export interface Solution { turns: Step[][]; margins: number[]; actions: number; usesSwap: boolean;
   /** How often it works (0-1), when it needs debuffs an enemy may resist (solver/likely.ts); absent = always. */
-  chance?: number; }
+  chance?: number;
+  /** What the chance hangs on: a debuff that must land, a damage roll above the lowest, or both. */
+  luck?: 'debuff' | 'damage' | 'both'; }
 /** wave and turn are 1-based. */
 export interface Partial { wave: number; turn: number; reason: string; missingDamagePct?: number; gaugeShort?: number; }
 export interface SolveOptions {
@@ -315,6 +317,55 @@ const lateHarm = (k: Skill) => k.effects.some((e) => e.deferred && (e.kind === '
  * that use them earlier.
  */
 export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
+  opts: SolveOptions): SolveResult {
+  const t0 = performance.now();
+  const alone = soloPass(team, mc, mcLv, quest, constants, opts);
+  if (!alone) return solveWide(team, mc, mcLv, quest, constants, opts);
+  const left = opts.maxMs - (performance.now() - t0), max = opts.maxSolutions;
+  if (opts.cancel?.cancelled || left <= 0 || (max !== undefined && alone.solutions.length >= max)) return { ...alone, exhausted: false };
+  const seen = new Set(alone.solutions.map((x) => JSON.stringify(x.turns)));
+  const fresh = (x: Solution) => !seen.has(JSON.stringify(x.turns));
+  const r = solveWide(team, mc, mcLv, quest, constants, { ...opts, maxMs: left,
+    ...(max !== undefined && { maxSolutions: max }),
+    onSolution: (x) => { if (fresh(x)) opts.onSolution?.(x); } });
+  const solutions = [...alone.solutions, ...r.solutions.filter(fresh)].sort(compareSolutions).slice(0, max);
+  return { ...r, solutions, best: solutions.length ? null : r.best && alone.best && !further(r.best, alone.best) ? alone.best : r.best ?? alone.best,
+    stats: { ...r.stats, ms: performance.now() - t0 } };
+}
+
+/** Share of the time for the one-attacker passes, and what each may take at most. */
+const SOLO_SHARE = 0.3, SOLO_MS = 10_000;
+
+/**
+ * First passes with one attacker: the others' NPs do not count, so every buff and charge goes to that one and there is
+ * little to try. Most farming teams play this way, and the full search may take minutes to get there when each support
+ * has an NP too (two Koyanskayas). Its clears are real clears: an NP that nobody fires changes nothing. Null when the
+ * team has fewer than two attackers.
+ */
+function soloPass(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants, opts: SolveOptions): SolveResult | null {
+  const attacks = (m: TeamMember) => !!m.svt.np && !m.svt.np.noDamage && !m.svt.forms;
+  const who = team.filter(attacks).sort((a, b) => soloPower(b) - soloPower(a));
+  if (quest.waves.length < 2 || who.length < 2) return null;
+  const end = performance.now() + opts.maxMs * SOLO_SHARE;
+  // Checked again with the whole team, its NPs included.
+  const real = (x: Solution) => simulate(team, mc, mcLv, quest, constants, x.turns).ok;
+  let out: SolveResult | null = null;
+  for (const u of who.slice(0, 3)) {
+    const left = Math.min(SOLO_MS, end - performance.now());
+    if (left <= 0) break;
+    const max = opts.maxSolutions === undefined ? undefined : opts.maxSolutions - (out?.solutions.length ?? 0);
+    const r = solveWide(team.map((m) => (m === u || !attacks(m) ? m : { ...m, svt: { ...m.svt, np: null } })), mc, mcLv, quest, constants, { ...opts, maxMs: left, ...(max !== undefined && { maxSolutions: max }),
+      onSolution: (x) => { if (real(x)) opts.onSolution?.(x); } });
+    r.solutions = r.solutions.filter(real);
+    out = out ? { ...r, solutions: [...out.solutions, ...r.solutions], best: r.best && out.best && !further(r.best, out.best) ? out.best : r.best ?? out.best } : r;
+    if (opts.cancel?.cancelled || (opts.maxSolutions !== undefined && out.solutions.length >= opts.maxSolutions)) break;
+  }
+  return out;
+}
+/** Rough strength of a member's NP, to try the likely attacker first. */
+const soloPower = (m: TeamMember) => (m.svt.atkGrowth[m.lv - 1] ?? 0) * Math.max(...m.svt.np!.mult.map((x) => x[m.npLv - 1] ?? 0)) * (m.svt.np!.aoe ? 1 : 0.3);
+
+function solveWide(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
   opts: SolveOptions): SolveResult {
   // First pass on a narrower search: skills with a delayed harm (sleep, death)
   // on the last turn only, no support NPs and no NP that makes the enemies

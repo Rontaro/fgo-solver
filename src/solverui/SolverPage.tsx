@@ -350,7 +350,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-night-400">
           <span className="flex flex-wrap items-center gap-2">
             <span>{t.actions(f.solution.actions)}{f.solution.usesSwap ? t.orderChange : ''}</span>
-            {f.solution.chance !== undefined && f.solution.chance < 1 && <span className="rounded border border-amber-400/60 px-1.5 py-0.5 text-amber-200">{t.chance(Math.floor(f.solution.chance * 100))}</span>}
+            {f.solution.chance !== undefined && f.solution.chance < 1 && <span className="rounded border border-amber-400/60 px-1.5 py-0.5 text-amber-200">{t.chance(Math.floor(f.solution.chance * 100), f.solution.luck)}</span>}
             <BonusChips lines={bonus} items={data.items} />
           </span>
           <span className="flex items-center gap-3">

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { CompactMC, CompactServant, Effect, EffectKind, TargetKind } from '../data/types';
-import type { Enemy, Quest, TeamMember } from '../engine/state';
+import type { Enemy, Quest, TeamMember, Buff } from '../engine/state';
 import { altria, castoria as castoriaFull, siegfried, kaleidoscope, mcCombat, prisonRuins, constants, member } from '../engine/test-helpers';
 import { solve, replay, simulate, type Solution, type SolveOptions } from './solve';
 import { bruteMinActions } from './brute-reference';
@@ -700,6 +700,30 @@ describe('solve: move order (shorten, seals)', () => {
     const t2 = r.solutions[0].turns[1];
     expect(t2.map((x) => x.kind)).toEqual(['mc', 'skill', 'np']);
     expect(replay([dps], mc, 10, weak(), constants, r.solutions[0])).toHaveLength(2);
+  });
+  it('a servant that makes the Mystic Code stronger counts in the damage bound (Tezcatlipoca)', () => {
+    const dps = member({ ...altria, skills: [skill(1, 3, eff('gainNp', 'self', 10000))], passives: [eff('mcValueUp', 'self', 500)] }, 'alt');
+    const mc: CompactMC = { id: 9803, name: 'ATK MC', unsupported: [], skills: [{ num: 1, cooldown: Array(10).fill(10), effects: [eff('atkUp', 'ptOne', 400, 1)] }] };
+    const s0 = initBattle([dps], mc, 10, quest([1e9]), constants);
+    const ready = { ...s0, front: s0.front.map((u) => u && { ...u, gauge: 10000 }) };
+    const dealt = (value: number) => 1e9 - fireNp({ ...ready, front: ready.front.map((u) => u && { ...u, buffs: [...u.buffs, { kind: 'atkUp', value, turns: 1, count: -1 } as Buff] }) }, 'alt').state.enemies[0].hp;
+    // More than +40% ATK gives, less than +60%.
+    const q = quest([Math.round((dealt(400) + dealt(600)) / 2)]);
+    expect(solve([dps], mc, 10, q, constants, { maxMs: 5_000 }).solutions.length).toBe(1);
+  });
+  it('two attackers: the one-attacker pass comes first, the lines with both NPs still come out, none twice', () => {
+    const a = member(altria, 'a'), b = member({ ...altria, id: 9820 }, 'b');
+    const charged = (m: TeamMember): TeamMember => ({ ...m, svt: { ...m.svt, passives: [], skills: [skill(1, 3, eff('gainNp', 'self', 10000))] } });
+    const team = [charged(a), charged(b)];
+    const seenLines: string[] = [];
+    const r = solve(team, mcCombat, 10, weak(), constants, { maxMs: 10_000, onSolution: (x) => seenLines.push(JSON.stringify(x.turns)) });
+    expect(new Set(seenLines).size).toBe(seenLines.length);
+    expect(r.solutions.length).toBe(seenLines.length);
+    expect(r.exhausted).toBe(true);
+    // One NP each, and the same servant twice.
+    const shooters = r.solutions.map((x) => x.turns.map((t) => t.filter((y) => y.kind === 'np').map((y) => y.unit).join('')).join());
+    expect(shooters.some((x) => x.includes('a') && x.includes('b'))).toBe(true);
+    for (const x of r.solutions) expect(replay(team, mcCombat, 10, weak(), constants, x)).toHaveLength(2);
   });
   it("a skill that seals its target runs after the target's own skills (Jinako S3)", () => {
     // The supporter (slot 0) gives +100% ATK and seals the target's skills; the shooter's
