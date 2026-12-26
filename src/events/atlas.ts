@@ -2,6 +2,7 @@ import { get, set, update } from 'idb-keyval';
 import type { Region } from '../data/types';
 import { readDrops, readShop, type Drops, type ShopGroup } from './drops';
 import { rewards, type RawRewards } from './mats';
+import { readCuts, type Cut } from './where';
 import { forecast, gssrGroups, lastRateUps, type Expected, type Pool, type RawEvent, type RawGacha } from './forecast';
 
 // The Events page reads Atlas Academy live (CORS open), unlike the solver's data, which is built with the site.
@@ -10,7 +11,7 @@ const STATIC = 'https://static.atlasacademy.io';
 const DAY = 86400;
 const REFRESH_MS = 6 * 3600e3;
 const SERVANTS_MS = 7 * DAY * 1000;
-const V = 'events:v4';
+const V = 'events:v5';
 
 export interface Servant {
   id: number; collectionNo: number; name: string; className: string; rarity: number; attribute: string; atk: number; hp: number; face: string; art: string;
@@ -74,7 +75,7 @@ export function cached<T extends object>(key: string, ttl: number, load: () => P
 }
 
 /** The next load asks Atlas Academy again; the old copies stay for when it does not answer. */
-export const expireEvents = () => Promise.all([`${V}:live:NA`, `${V}:live:JP`, `${V}:forecast`].map((key) =>
+export const expireEvents = () => Promise.all([`${V}:live:NA`, `${V}:live:JP`, `${V}:cuts:NA`, `${V}:cuts:JP`, `${V}:forecast`].map((key) =>
   update<{ at: number; value: unknown } | undefined>(key, (old) => old && { ...old, at: 0 }))).catch(() => { /* storage unavailable: nothing kept */ });
 
 export const artOf = (region: Region, svtId: number) => `${STATIC}/${region}/CharaGraph/${svtId}/${svtId}a@1.png`;
@@ -105,6 +106,13 @@ export const loadDetail = (region: Region, id: number): Promise<EventDetail> => 
 /** What a node drops, from the runs players share: the numbers settle in the first days of an event. */
 export const loadDrops = (region: Region, quest: number, phase: number): Promise<Drops> =>
   cached(`${V}:drops:${region}:${quest}:${phase}`, REFRESH_MS, async () => readDrops(await atlas<unknown>(`/nice/${region}/quest/${quest}/${phase}`)));
+
+/** The campaigns that cut the AP of some quests now. The names say so on both servers; what they are for is in each one's own page. */
+export const loadCuts = (region: Region): Promise<{ cuts: Cut[]; stale?: boolean }> => cached(`${V}:cuts:${region}`, REFRESH_MS, async () => {
+  const now = Date.now() / 1000;
+  const on = (await atlas<RawEvent[]>(exportPath(region, 'basic_event', true))).filter((e) => e.type === 'questCampaign' && /AP/.test(e.name) && e.startedAt <= now && now < e.endedAt);
+  return { cuts: (await Promise.all(on.map((e) => atlas<Parameters<typeof readCuts>[0]>(`/nice/${region}/event/${e.id}`)))).flatMap(readCuts) };
+});
 
 /** Name and picture of one item. */
 export const loadItem = (region: Region, id: number): Promise<{ name: string; icon: string }> =>

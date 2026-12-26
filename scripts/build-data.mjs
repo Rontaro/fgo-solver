@@ -4,6 +4,7 @@
 import { writeFile, readFile, mkdir, stat } from 'node:fs/promises';
 import { compactServant, compactCE, compactMC, triggerSkillIds, partUnsupported } from '../src/data/compact.ts';
 import { buildClassConstants, classGaps } from '../src/data/constants.ts';
+import { readDrops } from '../src/events/drops.ts';
 
 const BASE = 'https://api.atlasacademy.io';
 const REGIONS = ['NA', 'JP'];
@@ -75,6 +76,40 @@ async function triggerLookup(region, hash, entities) {
   await writeFile(file, JSON.stringify({ hash, format: CACHE_FORMAT, skills: cache }));
   console.log(`[${region}] trigger skills: ${lookup.size} resolved, ${fetched} fetched, ${missing} missing`);
   return lookup;
+}
+
+/*
+ * drops.json, for the page that finds where to farm an item: the nodes that are always open and can be played again, with
+ * their AP, the days they open and what they drop. The averages take one request per node and barely move, so they are
+ * committed in data-cache/ and only nodes that are new or that few have played are asked for; `node scripts/build-data.mjs --drops` asks for all of them.
+ */
+const DAY = 86400, DROPS_AT_ONCE = 4;
+async function writeDrops(region, wars, write) {
+  const file = `${CACHE_DIR}/drops-${region}.json`, now = Date.now() / 1000;
+  let cache = {};
+  if (!process.argv.includes('--drops')) try { cache = JSON.parse(await readFile(file, 'utf8')); } catch { /* no cache yet */ }
+  const quests = wars.flatMap((w) => (w.spots ?? []).flatMap((s) => s.quests ?? []))
+    .filter((q) => QUEST_TYPES.has(q.type) && q.afterClear === 'repeatLast' && !q.flags?.includes('dropFirstTimeOnly') && q.phases.length > 0 && /^ap/.test(q.consumeType) && q.openedAt <= now && q.closedAt > now + 200 * DAY);
+  const queue = quests.filter((q) => !(cache[q.id]?.[0] >= 200)), asked = queue.length;
+  let failed = 0;
+  const save = () => writeFile(file, `{${Object.entries(cache).map(([id, v]) => `\n"${id}":${JSON.stringify(v)}`).join(',')}\n}\n`);
+  await mkdir(CACHE_DIR, { recursive: true });
+  await Promise.all(Array.from({ length: DROPS_AT_ONCE }, async () => {
+    for (let q = queue.shift(); q; q = queue.shift()) {
+      try {
+        const { runs, list } = readDrops(await get(`/nice/${region}/quest/${q.id}/${q.phases.at(-1)}`));
+        cache[q.id] = [runs, ...list.map((d) => [d.id, d.num, Number(d.times.toPrecision(4)), ...(d.svt ? [1] : [])])];
+        if (queue.length % 50 === 0) await save();
+      } catch (e) { failed++; console.warn(`[${region}] drops of ${q.id}: ${e.message}`); } // the page just lacks this node
+    }
+  }));
+  if (asked) await save();
+  const nodes = quests.filter((q) => cache[q.id]?.length > 1).map((q) => {
+    const days = q.releaseConditions?.find((c) => c.type === 'weekdays')?.targetId, also = q.consumeItem?.[0];
+    return { id: q.id, phase: q.phases.at(-1), ap: q.consume, ...(days && { days }), ...(also && { also: { name: also.item.name, n: also.amount } }), drops: cache[q.id] };
+  });
+  await write('drops.json', nodes);
+  console.log(`[${region}] drops: ${nodes.length} nodes of ${quests.length}, ${asked} asked, ${failed} failed`);
 }
 
 // The class attack-rate export also carries numeric class-id keys ("98",
@@ -226,8 +261,10 @@ async function buildRegion(region) {
   console.log(`[${region}] class constants: ${Object.keys(classAtk).length} classes, ${filled} relation pairs filled, ${classGapList.length} gaps`);
 
   console.log(`[${region}] quests`);
-  const quests = questIndex(await get(`/export/${region}/nice_war.json`));
+  const wars = await get(`/export/${region}/nice_war.json`);
+  const quests = questIndex(wars);
   await write('quests.json', quests);
+  await writeDrops(region, wars, write);
 
   // Servant-level reasons (not usable at all), and the part-level marks of the usable ones.
   const unsupported = servants
@@ -264,7 +301,7 @@ const amounts = (stages) => Object.entries(stages ?? {}).sort((a, b) => a[0] - b
 async function writeMats(jpServants) {
   const servants = Object.fromEntries(jpServants.map((s) => [s.collectionNo, { a: amounts(s.ascensionMaterials), s: amounts(s.skillMaterials) }]));
   const used = new Set(Object.values(servants).flatMap((m) => [...m.a, ...m.s].flat().map(([id]) => id)));
-  const items = Object.fromEntries((await get('/export/JP/nice_item_lang_en.json')).filter((i) => used.has(i.id)).map((i) => [i.id, { name: i.name, icon: i.icon }]));
+  const items = Object.fromEntries((await get('/export/JP/nice_item_lang_en.json')).filter((i) => used.has(i.id)).map((i) => [i.id, { name: i.name, icon: i.icon, bg: i.background, pri: i.priority }]));
   await writeFile('public/data/mats.json', JSON.stringify({ items, servants }));
   console.log(`[JP] mats.json: ${Object.keys(servants).length} servants, ${Object.keys(items).length} items`);
 }

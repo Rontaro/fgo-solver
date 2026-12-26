@@ -11,18 +11,20 @@ export const isOwn = (svt: boolean, id: number) => !svt && id >= 1e6;
 
 /** `num` items per drop, `times` drops per run on average. */
 export interface Drop { id: number; svt: boolean; num: number; times: number }
-export interface Drops { ap: number; runs: number; list: Drop[] }
+/** `once`: it drops only the first time, or closes once cleared: nobody can farm it. */
+export interface Drops { ap: number; runs: number; list: Drop[]; once?: boolean }
 interface RawDrop { type: string; objectId: number; num: number; runs: number; dropExpected: number }
 
 const QP = 1;
 const ofEvent = (d: Drop) => isOwn(d.svt, d.id);
 /** `raw`: a quest phase of Atlas Academy. The averages come from the runs of the players who share them. */
 export function readDrops(raw: unknown): Drops {
-  const q = raw as { consume?: number; consumeType?: string; drops?: RawDrop[] };
+  const q = raw as { consume?: number; consumeType?: string; afterClear?: string; flags?: string[]; drops?: RawDrop[] };
   const list = (q.drops ?? []).filter((d) => (d.type === 'item' || d.type === 'servant') && d.objectId !== QP && d.dropExpected > 0 && d.num > 0)
     .map((d): Drop => ({ id: d.objectId, svt: d.type === 'servant', num: d.num, times: d.dropExpected }))
     .sort((a, b) => Number(ofEvent(b)) - Number(ofEvent(a)) || (ofEvent(a) ? b.num * b.times - a.num * a.times : Number(a.svt) - Number(b.svt)) || b.id - a.id);
-  return { ap: q.consumeType === 'ap' || q.consumeType === undefined ? q.consume ?? 0 : 0, runs: Math.max(0, ...(q.drops ?? []).map((d) => d.runs)), list };
+  // "apAndItem": AP and a Storm Pod
+  return { ap: /^ap/.test(q.consumeType ?? 'ap') ? q.consume ?? 0 : 0, runs: Math.max(0, ...(q.drops ?? []).map((d) => d.runs)), list, ...((q.afterClear === 'close' || q.flags?.includes('dropFirstTimeOnly')) && { once: true }) };
 }
 
 export interface ShopItem { /** the shop's own number for this row */ key: number; id: number; svt: boolean; name: string; /** pieces per purchase */ set: number; /** purchases, 0 = no limit */ limit: number; price: number }

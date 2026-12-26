@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ExpectedItem, Forecast, Live, Servant } from './atlas';
 import { ics } from './calendar';
 import { joinServer, refreshPin, watchDoc, type Follow, type Pin, type WatchDoc } from './follow';
-import { missing, need, rewards, type Amount } from './mats';
+import { matGroups, missing, need, rewards, rosterLacks, type Amount } from './mats';
 import { inOrder, plan } from './plan';
 import { chance, quartzAt, summons, usualRate } from './quartz';
 
@@ -98,5 +98,19 @@ describe('materials', () => {
       lotteries: [{ boxes: [{ maxNum: 3, gifts: [gift(6505, 2)] }] }],
     })).toEqual({ fixed: [[6512, 12], [6503, 7]], lottery: [[6505, 6]] });
     expect(rewards({})).toEqual({ fixed: [], lottery: [] });
+  });
+});
+
+describe('the materials page', () => {
+  it('lists gems and statues apart, the rest by rarity in the game\'s order, without event items', () => {
+    const x = (name: string, bg: string, pri: number) => ({ name, icon: '', bg, pri });
+    const g = matGroups({ 6001: x('Gem', 'bronze', 100), 7001: x('Piece', 'silver', 150), 6503: x('Bone', 'bronze', 201), 6516: x('Dust', 'bronze', 200), 6505: x('Heart', 'gold', 300), 94000505: x('Candy', 'gold', 1) });
+    expect(g.map(([k, l]) => [k, l.map((i) => i.name)])).toEqual([['bronze', ['Dust', 'Bone']], ['gold', ['Heart']], ['gem', ['Gem', 'Piece']]]);
+  });
+  it('counts what the raised servants of the roster lack, minus the bag', () => {
+    const s: Amount[][] = Array.from({ length: 9 }, () => [[6503, 2]]), m = { items: {}, servants: { 1: { a: [], s }, 2: { a: [], s } } };
+    const o = (collectionNo: number, lv: number) => ({ collectionNo, lv, skillLv: [9, 9, 8] }) as unknown as Parameters<typeof rosterLacks>[1][number];
+    expect([...rosterLacks(m, [o(1, 90), o(2, 1)], () => 5, undefined)]).toEqual([[6503, 2]]);
+    expect([...rosterLacks(m, [o(1, 90)], () => 5, { 6503: 2 })]).toEqual([]);
   });
 });

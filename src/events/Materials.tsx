@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NumberInput } from '../app/NumberInput';
+import { Link } from '../app/Link';
+import { dropsPath } from '../app/router';
 import { FaceIcon } from '../app/ServantIcon';
 import { useT } from '../i18n';
 import { IdbRosterStore } from '../roster/store';
@@ -120,7 +122,7 @@ function Body({ live, data, now }: { live: Live | null; data: Forecast; now: num
               <li key={id} className="flex items-center gap-2 rounded-md bg-night-800 pr-2">
                 <FaceIcon face={icon} name={name} size={40} />
                 <div className="min-w-0 flex-1 text-xs text-night-400">
-                  <p className="truncate text-sm text-night-100">{name}</p>
+                  <p className="truncate text-sm">{id < 10000 ? <Link to={dropsPath(id)} title={t.where.find(name)} className="text-night-100 underline decoration-night-600 underline-offset-2 hover:text-gold-300">{name}</Link> : name}</p>
                   {e.matsRow(n, given.get(id) ?? 0)} · <span className={left ? 'text-gold-300' : 'text-emerald-400'}>{e.matsMissing(left)}</span>
                 </div>
                 <NumberInput value={have[id] ?? 0} min={0} max={99999} empty={0} onChange={(v) => setHave(id, v)} label={`${e.matsHave}: ${name}`}

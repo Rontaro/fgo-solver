@@ -1,8 +1,8 @@
 import type { OwnedServant } from '../roster/types';
 
 export type Amount = [itemId: number, amount: number];
-/** public/data/mats.json, from JP's servants (the ones NA will have included): ascensions 1-4 and skill levels 1 to 10. */
-export interface MatsData { items: Record<string, { name: string; icon: string }>; servants: Record<string, { a: Amount[][]; s: Amount[][] }> }
+/** public/data/mats.json, from JP's servants (the ones NA will have included): ascensions 1-4 and skill levels 1 to 10. `bg`: bronze, silver or gold; `pri`: the game's order. */
+export interface MatsData { items: Record<string, { name: string; icon: string; bg?: string; pri?: number }>; servants: Record<string, { a: Amount[][]; s: Amount[][] }> }
 type Levels = Pick<OwnedServant, 'lv' | 'skillLv'>;
 
 const MAX_LV = [65, 60, 65, 70, 80, 90];
@@ -47,3 +47,21 @@ export const loadMats = (): Promise<MatsData> => (data ??= fetch('/data/mats.jso
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json() as Promise<MatsData>;
 }).catch((e: unknown) => { data = null; throw e; }));
+
+export type MatGroup = 'gem' | 'bronze' | 'silver' | 'gold';
+/** The materials in the game's order: gems and statues by themselves, the others by rarity. Event items are not farmed again. */
+export function matGroups(items: MatsData['items']): [MatGroup, { id: number; name: string; icon: string }[]][] {
+  const list = Object.entries(items).map(([id, x]) => ({ id: Number(id), ...x })).filter((x) => x.id < 10000).sort((a, b) => (a.pri ?? a.id) - (b.pri ?? b.id));
+  const groupOf = (x: (typeof list)[number]) => (x.id < 6500 || x.id >= 7000 ? 'gem' : x.bg ?? 'gold');
+  return (['bronze', 'silver', 'gold', 'gem'] as const).map((g): [MatGroup, typeof list] => [g, list.filter((x) => groupOf(x) === g)]).filter(([, l]) => l.length > 0);
+}
+
+/** What the roster's servants from level 80 up still need to bring their skills to `target`, beyond what is in the bag. */
+export function rosterLacks(m: MatsData, owned: readonly OwnedServant[], rarityOf: (collectionNo: number) => number | undefined, have: Record<number, number> | undefined, target = 9) {
+  const total = new Map<number, number>();
+  for (const o of owned) {
+    const mats = m.servants[o.collectionNo], rarity = rarityOf(o.collectionNo);
+    if (mats && rarity !== undefined && o.lv >= 80) need(mats, rarity, o, target, total);
+  }
+  return missing(total, have);
+}

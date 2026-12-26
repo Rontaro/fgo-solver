@@ -45,9 +45,9 @@ function cheapest(cost: number[], rows: number[][], need: number[]): number[] {
   return goal.slice(m, m + n);
 }
 
-/** Nodes that cost something else than AP are left out: they do not compare. */
+/** Nodes that cost something else than AP are left out: they do not compare. So are those one can clear only once. */
 export function farmPlan(needs: readonly Need[], nodes: ReadonlyMap<number, Drops>): FarmPlan {
-  const all = [...nodes].filter(([, d]) => d.ap > 0), open = needs.filter((n) => n.need > 0);
+  const all = [...nodes].filter(([, d]) => d.ap > 0 && !d.once), open = needs.filter((n) => n.need > 0);
   const missing = open.filter((n) => !all.some(([, d]) => gives(d, n) > 0)).map((n) => n.id);
   const want = open.filter((n) => !missing.includes(n.id));
   if (!want.length) return { runs: [], ap: 0, missing };

@@ -12,6 +12,10 @@ describe('readDrops', () => {
   it('knows a node nobody has shared yet, and one that costs no AP', () => {
     expect(readDrops({ consume: 40, consumeType: 'ap' })).toEqual({ ap: 40, runs: 0, list: [] });
     expect(readDrops({ consume: 3, consumeType: 'rp' }).ap).toBe(0);
+    expect(readDrops({ consume: 40, consumeType: 'apAndItem' }).ap).toBe(40);
+  });
+  it('tells what cannot be farmed: Advanced Quests drop only the first time, challenges close', () => {
+    expect([{ afterClear: 'close' }, { afterClear: 'repeatLast', flags: ['dropFirstTimeOnly'] }, { afterClear: 'repeatLast', flags: [] }].map((q) => !!readDrops(q).once)).toEqual([true, true, false]);
   });
 });
 

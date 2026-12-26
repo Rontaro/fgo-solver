@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PATHS, pageFor, servantNo, servantPath } from './router';
+import { dropsItem, dropsPath, PATHS, pageFor, servantNo, servantPath } from './router';
 
 describe('pageFor', () => {
   it('maps the known paths', () => {
@@ -30,6 +30,12 @@ describe('pageFor', () => {
     expect(servantNo('/servants/431/')).toBe(431);
     expect(servantNo('/servants')).toBeNull();
     expect(servantNo('/servants/x')).toBeNull();
+  });
+
+  it('reads the item of an address', () => {
+    expect(pageFor(dropsPath(6501))).toBe('drops');
+    expect(dropsItem(dropsPath(6501))).toBe(6501);
+    expect(dropsItem('/drops')).toBeNull();
   });
 
   it('round-trips every page path', () => {

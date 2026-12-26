@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { Link } from '../app/Link';
+import { dropsPath } from '../app/router';
 import { FaceIcon } from '../app/ServantIcon';
 import type { Region } from '../data/types';
 import { useT } from '../i18n';
@@ -41,7 +43,8 @@ export function DropList({ drops, region, shop = [] }: { drops: Drops; region: R
   return (
     <ul className="flex flex-wrap gap-1.5" title={t.events.dropRuns(drops.runs)}>{drops.list.map((d) => (
       <li key={`${d.svt}${d.id}-${d.num}`} className="flex items-center gap-1 rounded-md bg-night-800 pr-1.5 text-xs tabular-nums text-night-100">
-        <Icon region={region} svt={d.svt} id={d.id} name={names[d.id] ?? ''} size={26} shop={shop} />{show(d.num * d.times)}
+        {!d.svt && known[d.id] ? <Link to={dropsPath(d.id)} title={t.where.find(known[d.id])} aria-label={t.where.find(known[d.id])}><FaceIcon face={iconOf(region, false, d.id)} name={known[d.id]} size={26} /></Link>
+          : <Icon region={region} svt={d.svt} id={d.id} name={names[d.id] ?? ''} size={26} shop={shop} />}{show(d.num * d.times)}
       </li>
     ))}</ul>
   );
