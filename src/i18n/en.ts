@@ -249,7 +249,7 @@ export const en = {
     interrupted: ' · search stopped (time limit or stop)',
     error: (msg: string) => `Error: ${msg}`,
     unsupportedQuest: 'Unsupported node:',
-    workerError: 'worker error',
+    workerError: 'the solver did not start. Reload the page and try again',
     noSolution: 'No solution.',
     noSolutionTimeLimit: 'No solution found within the time limit (search not exhaustive).',
     noSolutionStopped: 'No solution found before the search was stopped (search not exhaustive).',

@@ -248,7 +248,7 @@ export const it: Messages = {
     interrupted: ' · ricerca interrotta (tempo o stop)',
     error: (msg) => `Errore: ${msg}`,
     unsupportedQuest: 'Nodo non supportato:',
-    workerError: 'errore del worker',
+    workerError: 'il solver non è partito. Ricarica la pagina e riprova',
     noSolution: 'Nessuna soluzione.',
     noSolutionTimeLimit: 'Nessuna soluzione trovata entro il tempo massimo (ricerca non esaustiva).',
     noSolutionStopped: 'Nessuna soluzione trovata prima dello stop (ricerca non esaustiva).',

@@ -1,3 +1,4 @@
+import SolverWorker from '../solver/worker?worker&inline';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LevelBadge } from '../app/LevelBadge';
 import { useRegionData } from '../app/RegionData';
@@ -35,14 +36,14 @@ interface Found { node: number; invest: Invest; no: number }
 /** One worker per call; stop() ends them all. */
 function ask(payload: InvestPayload, live: Set<Worker>): Promise<Extract<OutMsg, { type: 'invest' }>> {
   return new Promise((resolve, reject) => {
-    const w = new Worker(new URL('../solver/worker.ts', import.meta.url), { type: 'module' });
+    const w = new SolverWorker();
     live.add(w);
     const end = () => { w.terminate(); live.delete(w); };
     w.onmessage = (e: MessageEvent<OutMsg>) => {
       if (e.data.type === 'invest') { end(); resolve(e.data); }
       else if (e.data.type === 'error') { end(); reject(new Error(e.data.message)); }
     };
-    w.onerror = (e) => { end(); reject(new Error(e.message)); };
+    w.onerror = (e) => { end(); reject(new Error(e.message || 'worker error')); };
     w.postMessage({ type: 'solve', id: 1, payload } satisfies InMsg);
   });
 }

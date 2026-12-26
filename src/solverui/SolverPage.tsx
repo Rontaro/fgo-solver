@@ -1,3 +1,4 @@
+import SolverWorker from '../solver/worker?worker&inline';
 import { getSettings } from '../app/settings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRegionData } from '../app/RegionData';
@@ -159,7 +160,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const start = () => {
     if (problem || !quest || !mc) return;
     worker.current?.terminate();
-    const w = new Worker(new URL('../solver/worker.ts', import.meta.url), { type: 'module' });
+    const w = new SolverWorker();
     worker.current = w;
     const id = ++jobId.current;
     const map = new Map<string, TeamMember>();
@@ -237,7 +238,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     const teams = l.teams.map((ks) => ks.flatMap((k) => { const m = memberAt(k); return m ? [m] : []; })).filter((x) => x.length);
     if (!teams.length) return;
     worker.current?.terminate();
-    const w = new Worker(new URL('../solver/worker.ts', import.meta.url), { type: 'module' }), id = ++jobId.current;
+    const w = new SolverWorker(), id = ++jobId.current;
     worker.current = w;
     setHolds({ found: [] }); setRunning(true); setHinting(false);
     w.onmessage = (e: MessageEvent<OutMsg>) => {

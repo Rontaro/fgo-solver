@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "data": "node scripts/build-data.mjs",
-    "build": "npm run data && tsc -b && vite build",
+    "build": "npm run data && tsc -b && vite build && rolldown src/solver/worker.ts --file dist/assets/solver.js --minify",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "oxlint",

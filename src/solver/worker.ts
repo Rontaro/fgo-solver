@@ -1,4 +1,5 @@
-// Web Worker entry: new Worker(new URL('./solver/worker.ts', import.meta.url), { type: 'module' }).
+// Web Worker entry, imported as './worker?worker&inline': its code travels inside the page. As a file of its own it
+// was gone after each release, and a page opened before it answered "worker error" to every search.
 // The protocol (and the cancel semantics) lives in worker-handler.ts.
 import { handleMessage, type InMsg, type OutMsg } from './worker-handler';
 
