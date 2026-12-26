@@ -4,10 +4,11 @@
 import aliasJson from './aliases.json';
 import type { CompactServant } from './types';
 
-/** Lowercase, strip accents and punctuation, unify Artoria → altria. */
+/** Lowercase, strip accents and punctuation (kana and kanji stay), C.I.E.L → ciel, unify Artoria → altria. */
 export function normalize(s: string): string {
-  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ').trim()
+  return s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/(^|[^a-z0-9])([a-z](?:\.[a-z])+)(?![a-z0-9])/g, (_, before: string, initials: string) => before + initials.replace(/\./g, ''))
+    .replace(/[^a-z0-9\u3040-\u30fa\u30fc-\u30ff\u3400-\u9fff]+/g, ' ').trim()
     .replace(/artoria/g, 'altria');
 }
 

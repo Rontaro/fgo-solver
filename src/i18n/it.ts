@@ -108,6 +108,8 @@ export const it: Messages = {
     matAscension: 'Ascensione', matSkill: 'Skill', matAppend: 'Append skill', matCostume: 'Costumi', total: 'Totale', totalSkills: '3 skill',
     illustrator: 'Illustratore', voice: 'Voce', profileText: (n) => `Profilo ${n}`,
     stats: { strength: 'Forza', endurance: 'Resistenza', agility: 'Agilità', magic: 'Mana', luck: 'Fortuna', np: 'Noble Phantasm' },
+    banners: 'Banner su NA', showBanners: 'Mostra i rate-up', noLive: 'Non riesco a leggere i banner aperti ora: qui ci sono solo le stime.',
+    bannersNote: 'Le date con ~ sono stime basate sul server JP, non annunciate.',
     source: 'Dati e immagini di Atlas Academy.', failed: (error) => `Non riesco a caricare questo servant. ${error}`, retry: 'Riprova', unknown: (region) => `Questo servant non è su ${region}.`,
   },
   invest: {

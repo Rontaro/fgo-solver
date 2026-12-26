@@ -109,6 +109,8 @@ export const en = {
     matAscension: 'Ascension', matSkill: 'Skills', matAppend: 'Append skills', matCostume: 'Costumes', total: 'Total', totalSkills: '3 skills',
     illustrator: 'Illustrator', voice: 'Voice', profileText: (n: number) => `Profile ${n}`,
     stats: { strength: 'Strength', endurance: 'Endurance', agility: 'Agility', magic: 'Mana', luck: 'Luck', np: 'Noble Phantasm' },
+    banners: 'Banners on NA', showBanners: 'Show the rate-ups', noLive: "Couldn't read the banners open now: only the estimates are here.",
+    bannersNote: 'Dates with ~ are estimates from the JP server, not announced.',
     source: 'Data and pictures from Atlas Academy.', failed: (error: string) => `Couldn't load this servant. ${error}`, retry: 'Try again', unknown: (region: string) => `This servant is not on ${region}.`,
   },
   invest: {

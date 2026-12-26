@@ -4,9 +4,9 @@ import { useRegionData } from '../app/RegionData';
 import { PATHS } from '../app/router';
 import { FaceIcon } from '../app/ServantIcon';
 import type { Region } from '../data/types';
-import { isJapanese } from '../events/atlas';
+import { isJapanese, loadForecast, loadLive, type Forecast, type Live } from '../events/atlas';
 import { ServantStar } from '../events/FollowSection';
-import { className } from '../events/format';
+import { className, date, rateUpsOf } from '../events/format';
 import { CARD_BG, Picture, Stars } from '../events/ServantCard';
 import { useT, type Messages } from '../i18n';
 import { loadServant, type Cell, type Image, type NpInfo, type Row, type ServantDetail, type SkillInfo, type Stage } from './detail';
@@ -208,9 +208,45 @@ function Profile({ p }: { p: ServantDetail['profile'] }) {
   );
 }
 
+/** Its rate-ups on NA. The summon lists of both servers are heavy: read only when asked for. */
+function Banners({ id }: { id: number }) {
+  const t = useT(), s = t.servant;
+  const [open, setOpen] = useState(false);
+  const [got, setGot] = useState<{ data: Forecast; live: Live | null; now: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    // without the live banners the estimates are still worth showing, with a note
+    Promise.all([loadForecast(), loadLive('NA').catch(() => null)]).then(
+      ([data, live]) => { if (alive) setGot({ data, live, now: Date.now() / 1000 }); },
+      (e: unknown) => { if (alive) setError(e instanceof Error ? e.message : String(e)); },
+    );
+    return () => { alive = false; };
+  }, [open]);
+  if (error) return <div role="alert" className="space-y-2 text-sm text-red-300"><p>{t.events.failed(error)}</p><button className="btn-ghost" onClick={() => { setError(null); setOpen(false); }}>{s.retry}</button></div>;
+  if (!open) return <button type="button" className="btn-ghost" onClick={() => setOpen(true)}>{s.showBanners}</button>;
+  if (!got) return <p className="text-sm text-night-400">{t.events.loading}</p>;
+  const rows = rateUpsOf(t, id, got.live, got.data, got.now), last = got.data.last.get(id);
+  return (
+    <div className="space-y-2 text-sm">
+      <p className="text-night-300 first-letter:uppercase">{last ? t.events.lastOnNa(date(t, last, true)) : t.events.neverOnNa}</p>
+      {!got.live && <p className="text-amber-300">{s.noLive}</p>}
+      {!rows.length && <p className="text-night-300">{t.events.notFound}</p>}
+      <ul className="space-y-2">{rows.map((r) => (
+        <li key={r.key} className="flex items-center gap-3 rounded-lg border border-night-700 bg-night-900 px-3 py-2">
+          <span className="w-24 shrink-0 font-semibold text-gold-300">{r.at}</span>
+          <span className="min-w-0"><span className="block break-words text-night-50">{r.what}</span><span className="text-xs text-night-400">{r.note}</span></span>
+        </li>
+      ))}</ul>
+      <p className="text-xs text-night-400">{s.bannersNote}</p>
+    </div>
+  );
+}
+
 function Body({ d, region }: { d: ServantDetail; region: Region }) {
   const s = useT().servant;
-  const sections: [string, string][] = [['skills', s.skills], ['np', s.np], ['passives', s.passives], ['materials', s.materials], ['profile', s.profile]];
+  const sections: [string, string][] = [['skills', s.skills], ['np', s.np], ['passives', s.passives], ['materials', s.materials], ['banners', s.banners], ['profile', s.profile]];
   return <>
     <header className="space-y-1">
       <div className="flex items-start justify-between gap-2">
@@ -239,6 +275,7 @@ function Body({ d, region }: { d: ServantDetail; region: Region }) {
       {d.appends.map((k) => <SkillBox key={k.id} skill={{ ...k, cooldown: [] }} />)}
     </Section>
     <Section id="materials" title={s.materials}><Materials mats={d.mats} /></Section>
+    <Section id="banners" title={s.banners}><Banners id={d.id} /></Section>
     <Section id="profile" title={s.profile}><Profile p={d.profile} /></Section>
     <p className="text-xs text-night-500">{s.source}</p>
   </>;
