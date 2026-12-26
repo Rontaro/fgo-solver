@@ -144,6 +144,8 @@ export interface SolveResult {
 
 const MAX_NP_PER_TURN = 3;
 const CHECK_EVERY = 256;
+/** Inside a turn only every so many moves are remembered: two lines seldom meet there, and the key costs more than it saves. */
+const MEMO_EVERY = 4;
 /** Max skill subsets tried per solution by exactLastTurn. */
 const EXACT_CAP = 4000;
 /** Last-turn lines turned into solutions per last-turn start and swap choice (see found). */
@@ -1008,7 +1010,7 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
   /** weigh: the move before may have put a wave out of reach (restFails): this one, or any. */
   function moveNode(s: BattleState, pos: number, order = orderFor(s), weigh: 'now' | 'any' | null = 'any'): void {
     if (tick()) return;
-    if (!visit(`${pos === 0 ? (orderMatters ? `o${orderIds.get(order)}` : '') : lastKey(s)}M${pos}|${stateHash(s, pos === 0)}`)) return;
+    if (pos % MEMO_EVERY === 0 && !visit(`${pos === 0 ? (orderMatters ? `o${orderIds.get(order)}` : '') : lastKey(s)}M${pos}|${stateHash(s, pos === 0)}`)) return;
     if (pos === order.length) {
       if (prune && s.wave !== lastWave && wastedCharge(s)) { stats.delayPrunes++; return; }
       if (prune && starsMatter && starsLeftOver(s)) { stats.delayPrunes++; return; }

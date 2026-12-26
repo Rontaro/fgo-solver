@@ -22,7 +22,7 @@ export interface InvestNode {
 type Partial3<T> = { [K in Card]?: T };
 
 export type Invest =
-  | { kind: UpgradeKind | 'all'; no: number; npLv?: number }
+  | { kind: UpgradeKind | 'all'; no: number; npLv?: number; skill?: 1 | 2 | 3 }
   | { kind: 'newCe'; ceNo: number; lv: number; mlb: boolean };
 export interface InvestResult {
   /** A team that already does it (its members wear the CEs it needs). */
@@ -36,7 +36,7 @@ export interface InvestResult {
 const DPS_NOW = 5, DPS_LATER = 3, NEAR = 3, PER_TEAM_MS = 1500;
 const CARD_POWER: Record<Card, number> = { arts: 1, buster: 1.5, quick: 0.8 };
 
-export const investKey = (i: Invest) => (i.kind === 'newCe' ? `ce:${i.ceNo}:${i.mlb ? 1 : 0}` : `${i.no}:${i.kind}:${i.npLv ?? ''}`);
+export const investKey = (i: Invest) => (i.kind === 'newCe' ? `ce:${i.ceNo}:${i.mlb ? 1 : 0}` : `${i.no}:${i.kind}:${i.npLv ?? ''}${i.skill ? `s${i.skill}` : ''}`);
 
 /** A rough first guess, only to choose who gets a real solve: NP damage on the weakest matchup of the waves, and own battery. */
 function power(m: TeamMember, { quest, constants }: Pick<InvestNode, 'quest' | 'constants'>): { damage: number; battery: number } {
@@ -136,7 +136,7 @@ export function investNode(node: InvestNode, opts: InvestOptions): InvestResult 
     const no = (key: string) => team.find((m) => m.key === key)!;
     for (const h of r.hints) {
       const m = no(h.key);
-      if (h.kind !== 'ce') { if (isOwn(m)) add({ kind: h.kind, no: m.svt.collectionNo, ...(h.npLv && { npLv: h.npLv }) }, m.svt.collectionNo); }
+      if (h.kind !== 'ce') { if (isOwn(m)) add({ kind: h.kind, no: m.svt.collectionNo, ...(h.npLv && { npLv: h.npLv }), ...(h.skill && { skill: h.skill }) }, m.svt.collectionNo); }
       else if (m.ce && isOwn(m)) add({ kind: 'newCe', ceNo: m.ce.collectionNo, lv: m.ce.atkGrowth.length, mlb: true }, m.svt.collectionNo);
     }
     if (r.member && !r.hints.length && isOwn(no(r.member))) add({ kind: 'all', no: no(r.member).svt.collectionNo }, no(r.member).svt.collectionNo);
@@ -153,7 +153,7 @@ export function withInvest(team: readonly TeamMember[], i: Invest, pool: CePool,
       const c: CeFillChoice | undefined = [...pool.own, ...pool.any].find((y) => y.ce.collectionNo === i.ceNo);
       // the wave clearer: a helper rarely needs it
       if (c && m.svt.np) x = { ...m, ce: c.ce, ceLv: i.lv, ceMlb: i.mlb };
-    } else if (m.svt.collectionNo === i.no) x = i.kind === 'all' ? maxed(m, true) : upgraded(m, { kind: i.kind, npLv: i.npLv }, true);
+    } else if (m.svt.collectionNo === i.no) x = i.kind === 'all' ? maxed(m, true) : upgraded(m, { kind: i.kind, npLv: i.npLv, skill: i.skill }, true);
     return x ? [{ team: team.map((y) => (y === m ? x! : y)), no: m.svt.collectionNo }] : [];
   });
 }

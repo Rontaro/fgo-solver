@@ -10,7 +10,7 @@ import { solve } from './solve';
 
 export type UpgradeKind = 'skills' | 'np' | 'lv' | 'fou' | 'append2' | 'ce';
 /** One member's upgrade: np carries the NP level reached. */
-export interface Upgrade { key: string; kind: UpgradeKind; npLv?: number }
+export interface Upgrade { key: string; kind: UpgradeKind; npLv?: number; /** kind skills: this one alone is enough (absent: all three). */ skill?: 1 | 2 | 3 }
 export interface UpgradeHints {
   /** Single upgrades that each give a 3T (ordered as tried). */
   hints: Upgrade[];
@@ -28,7 +28,7 @@ const MAX_FOU = 2000;
 export function upgraded(m: TeamMember, u: Omit<Upgrade, 'key'>, stats: boolean): TeamMember | null {
   const maxLv = m.svt.atkGrowth.length;
   switch (u.kind) {
-    case 'skills': return stats && m.skillLv.some((l) => l < 10) ? { ...m, skillLv: [10, 10, 10] } : null;
+    case 'skills': return stats && (u.skill ? m.skillLv[u.skill - 1]! < 10 : m.skillLv.some((l) => l < 10)) ? { ...m, skillLv: m.skillLv.map((l, i) => (!u.skill || i === u.skill - 1 ? 10 : l)) as TeamMember['skillLv'] } : null;
     case 'np': return stats && u.npLv! > m.npLv && u.npLv! <= 5 ? { ...m, npLv: u.npLv! } : null;
     case 'lv': return stats && m.lv < maxLv ? { ...m, lv: maxLv } : null;
     case 'fou': return stats && m.fou < MAX_FOU ? { ...m, fou: MAX_FOU } : null;
@@ -92,7 +92,9 @@ export function findUpgrades(team: readonly TeamMember[], stats: ReadonlySet<str
     for (const u of upgradesOf(m, can(m))) {
       if (u.kind === 'np' && npDone) continue;
       if (works(swap(upgraded(m, u, can(m))!))) {
-        out.hints.push({ key: m.key, ...u });
+        // One skill costs a third of three: which one is enough, if any.
+        const one = u.kind === 'skills' && m.skillLv.filter((l) => l < 10).length > 1 ? ([1, 2, 3] as const).find((skill) => { const x = upgraded(m, { kind: 'skills', skill }, true); return x && works(swap(x)); }) : undefined;
+        out.hints.push({ key: m.key, ...u, ...(one && { skill: one }) });
         single = true;
         if (u.kind === 'np') npDone = true;
       }

@@ -9,6 +9,7 @@ import type { TeamMember } from '../engine/state';
 import { questFromAtlas } from '../engine/quest';
 import { useT } from '../i18n';
 import { IdbRosterStore } from '../roster/store';
+import { SkillPlan } from '../roster/SkillPlan';
 import type { RosterDoc } from '../roster/types';
 import { investKey, rankInvests, type Invest, type InvestResult } from '../solver/invest';
 import type { InMsg, InvestPayload, OutMsg } from '../solver/worker-handler';
@@ -134,7 +135,7 @@ export function InvestPage({ onLoad }: { onLoad: (l: Omit<SolverLoad, 'n'>) => v
   };
 
   const svt = (no: number) => data.servants.get(no), ceOf = (no: number) => data.ces.find((c) => c.collectionNo === no);
-  const label = (i: Invest) => (i.kind === 'newCe' ? `${ceOf(i.ceNo)?.name ?? i.ceNo}${i.mlb ? ' MLB' : ''}` : `${svt(i.no)?.name ?? i.no}: ${i.kind === 'all' ? t.all : tt.solver.upgrade[i.kind](i.npLv ?? 0)}`);
+  const label = (i: Invest) => (i.kind === 'newCe' ? `${ceOf(i.ceNo)?.name ?? i.ceNo}${i.mlb ? ' MLB' : ''}` : `${svt(i.no)?.name ?? i.no}: ${i.kind === 'all' ? t.all : tt.solver.upgrade[i.kind](i.npLv ?? i.skill ?? 0)}`);
   const ranked = rankInvests(found), shut = rows?.filter((r) => r.result && !r.result.ready).length ?? 0;
   const nodeName = (i: number) => byId.get(nodes[i]!.id)?.quest.name ?? String(nodes[i]!.id);
   const where = (it: QuestItem) => it.war.warName + (it.quest.spot ? ` · ${it.quest.spot}` : '');
@@ -230,6 +231,7 @@ export function InvestPage({ onLoad }: { onLoad: (l: Omit<SolverLoad, 'n'>) => v
           <p className="text-xs text-night-400">{t.note}</p>
         </section>
       )}
+      {roster.length > 0 && <SkillPlan roster={roster} servants={data.servants} />}
     </div>
   );
 }

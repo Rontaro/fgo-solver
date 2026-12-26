@@ -56,6 +56,9 @@ const isDmg = (k: string): k is DmgKind => k in FIELD;
 const reaches = (target: Effect['target'], caster: string | null, u: Unit) =>
   target === 'ptAll' || target === 'ptOne' || (caster !== null && (target === 'self' ? caster === u.key : target === 'ptOther' && caster !== u.key));
 
+/** Room for missingWith, asked at every node of the search: kept, not made again. */
+let topsRoom = new Float64Array(0), sumRoom = new Float64Array(0), hitsRoom = new Int8Array(0);
+
 const maxRow = (grid: readonly (readonly number[])[], npLv: number) => Math.max(...grid.map((r) => r[npLv - 1]));
 
 /**
@@ -79,37 +82,57 @@ const mcUpOf = (u: Unit) => {
 export const mcUpMost = (units: readonly (Unit | null)[], turns: number): number => units.reduce((a, x) => (x
   ? a + turns * mcUpOf(x) + [...x.buffs, ...(x.dormant ?? [])].reduce((b, y) => b + (y.kind === 'mcValueUp' ? y.value : 0), 0) : a), 1000);
 
-const shortens = (es: readonly Effect[]) => es.filter((e) => e.kind === 'shortenSkill');
-const cutters = new WeakMap<Unit['svt'], boolean>();
-const cutsAny = (u: Unit) => {
-  let c = cutters.get(u.svt);
-  if (c === undefined) cutters.set(u.svt, c = [...u.svt.skills.flatMap(skillEffects), ...(u.svt.np?.extra ?? []), ...(u.svt.supportNp?.extra ?? []), ...Object.values(u.svt.forms ?? {}).flatMap((f) => [...(f?.skills ?? []).flatMap(skillEffects), ...(f?.np?.extra ?? [])])].some((e) => e.kind === 'shortenSkill'));
+const cutsOf = (es: readonly Effect[]) => es.filter((e) => e.kind === 'shortenSkill');
+/** What cuts cooldowns in a kit: per skill, by skill level, and its NPs at their most. */
+interface Cutter { skills: { num: number; cooldown: readonly number[]; by: number[] }[]; np: number; forms: boolean }
+const cutters = new WeakMap<Unit['svt'], Cutter | null>();
+const cutterOf = (svt: Unit['svt']): Cutter | null => {
+  let c = cutters.get(svt);
+  if (c === undefined) {
+    const skills = svt.skills.flatMap((k) => { const es = cutsOf(skillEffects(k)); return es.length ? [{ num: k.num, cooldown: k.cooldown, by: k.cooldown.map((_, lv) => es.reduce((a, e) => a + (e.lv[lv]?.value ?? 0), 0)) }] : []; });
+    let np = 0, any = skills.length > 0;
+    for (const x of [svt.np, svt.supportNp]) for (const e of cutsOf(x?.extra ?? [])) { any = true; np += Math.max(0, ...(e.oc ?? [e.lv]).flat().map((v) => v.value)); }
+    any ||= Object.values(svt.forms ?? {}).some((f) => cutsOf([...(f?.skills ?? []).flatMap(skillEffects), ...(f?.np?.extra ?? [])]).length > 0);
+    cutters.set(svt, c = any ? { skills, np, forms: !!svt.forms } : null);
+  }
+  return c;
+};
+/** The same for the Mystic Code. */
+const mcCutters = new WeakMap<CompactMC, { i: number; cooldown: readonly number[]; by: number[] }[]>();
+const mcCutsOf = (mc: CompactMC) => {
+  let c = mcCutters.get(mc);
+  if (!c) mcCutters.set(mc, c = mc.skills.flatMap((k, i) => { const es = cutsOf(k.effects); return es.length ? [{ i, cooldown: k.cooldown, by: k.cooldown.map((_, lv) => es.reduce((a, e) => a + (e.lv[lv]?.value ?? 0), 0)) }] : []; }));
   return c;
 };
 
 /** The most turns of cooldown the party (back line included) can still take off one skill on turns T..W. */
 export function cutUntil(s: BattleState, W: number, c: BoundCtx): number {
-  const T = s.wave, turns = W - T + 1, all = [...s.front, ...s.back].filter((u): u is Unit => u !== null);
-  // Skill Reload (append 5): one turn off a skill after its first use.
-  let fixed = all.some((u) => u.reload) ? 1 : 0;
-  if (!c.hasShorten) return fixed;
-  const units = all.filter(cutsAny);
-  for (const u of all) for (const p of u.pending) if (p.e.kind === 'shortenSkill') fixed += p.v.value * Math.max(1, p.times);
-  c.mc.skills.forEach((k, i) => {
-    for (const e of shortens(k.effects)) fixed += (e.lv[c.mcLv - 1]?.value ?? 0) * usesUntil(T, W, s.mcCd[i]!, k.cooldown[c.mcLv - 1]!, 0);
-  });
-  for (const u of units) {
+  const T = s.wave, turns = W - T + 1;
+  let fixed = 0, reload = 0;
+  const units: { u: Unit; c: Cutter }[] = [];
+  for (const line of [s.front, s.back]) for (const u of line) {
+    if (!u) continue;
+    // Skill Reload (append 5): one turn off a skill after its first use.
+    if (u.reload) reload = 1;
+    if (!c.hasShorten) continue;
+    for (const p of u.pending) if (p.e.kind === 'shortenSkill') fixed += p.v.value * Math.max(1, p.times);
+    const x = cutterOf(u.svt);
+    if (!x) continue;
     // Forms change what the skills do: once per turn, whatever they cut.
-    if (u.svt.forms) return Infinity;
-    for (const np of [u.svt.np, u.svt.supportNp]) for (const e of shortens(np?.extra ?? [])) fixed += turns * Math.max(0, ...(e.oc ?? [e.lv]).flat().map((v) => v.value));
+    if (x.forms) return Infinity;
+    fixed += turns * x.np;
+    if (x.skills.length) units.push({ u, c: x });
   }
+  fixed += reload;
+  if (!c.hasShorten) return fixed;
+  for (const k of mcCutsOf(c.mc)) fixed += k.by[c.mcLv - 1]! * usesUntil(T, W, s.mcCd[k.i]!, k.cooldown[c.mcLv - 1]!, 0);
   // The skills that cut can themselves be cut: from "once per turn" down to what that leaves (each step stays an upper bound).
   let cut = Infinity;
   for (let i = 0; i < 4; i++) {
     let n = fixed;
-    for (const u of units) for (const k of u.svt.skills) {
+    for (const { u, c: x } of units) for (const k of x.skills) {
       const lv = u.skillLv[k.num - 1]! - 1;
-      for (const e of shortens(skillEffects(k))) n += (e.lv[lv]?.value ?? 0) * (cut === Infinity ? turns : usesUntil(T, W, u.cd[k.num - 1]!, k.cooldown[lv]!, cut));
+      n += k.by[lv]! * (cut === Infinity ? turns : usesUntil(T, W, u.cd[k.num - 1]!, k.cooldown[lv]!, cut));
     }
     if (n >= cut) break;
     cut = n;
@@ -149,6 +172,7 @@ export interface Rest { /** Look at this turn only: nothing changed for the next
  */
 function bestTriangle(u: Unit, en: Enemy, base: number, pool: readonly Unit[]): number {
   let t = base;
+  if (!pool.some((x) => kitOf(x.svt).rels.length) && !u.buffs.some((b) => b.classRel) && !u.dormant?.length) return t;
   const look = (rel: Record<string, Record<string, number>> | undefined) => {
     const v = rel?.[u.svt.className]?.[en.className];
     if (v !== undefined && v > t) t = v;
@@ -193,7 +217,8 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
     const enemies = W === T ? s.enemies : quest.waves[W];
     const ne = enemies.length;
     // The best NPs on each enemy, strongest first, and how many of the turn can still hit it (see the header).
-    const tops = new Float64Array(ne * MAX_NPS), hits = new Int8Array(ne).fill(MAX_NPS);
+    if (hitsRoom.length < ne) { topsRoom = new Float64Array(ne * MAX_NPS); sumRoom = new Float64Array(ne * FIELDS); hitsRoom = new Int8Array(ne); }
+    const tops = topsRoom.fill(0), sum = sumRoom, hits = hitsRoom.fill(MAX_NPS);
     const reserve = W === T ? s.reserve : layoutOf(quest, W).reserve;
     if (reserve.length) {
       const refillSlots = Math.max(1, (W === T ? s.refill : layoutOf(quest, W).refill).length);
@@ -203,7 +228,8 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
     const up1000 = mcUpMost([...s.front, ...s.back], W - T + 1);
 
     for (const u of shooters) {
-      const np = u.svt.np!, sum = new Float64Array(ne * FIELDS);
+      const np = u.svt.np!;
+      sum.fill(0);
       let rate = 0;
       const put = (x: Pick<Effect, 'kind' | 'cards' | 'opTraits'> | Buff, v: number) => {
         if (x.kind === 'buffRate') { rate += v; return; }

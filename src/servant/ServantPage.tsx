@@ -9,6 +9,7 @@ import { ServantStar } from '../events/FollowSection';
 import { className, date, rateUpsOf } from '../events/format';
 import { CARD_BG, Picture, Stars } from '../events/ServantCard';
 import { useT, type Messages } from '../i18n';
+import { SkillOrder } from '../roster/SkillPlan';
 import { loadServant, type Cell, type Image, type NpInfo, type Row, type ServantDetail, type SkillInfo, type Stage } from './detail';
 
 const ja = (s: string) => (isJapanese(s) ? 'ja' : undefined);
@@ -245,7 +246,7 @@ function Banners({ id }: { id: number }) {
 }
 
 function Body({ d, region }: { d: ServantDetail; region: Region }) {
-  const s = useT().servant;
+  const s = useT().servant, compact = useRegionData().data?.servants.get(d.collectionNo);
   const sections: [string, string][] = [['skills', s.skills], ['np', s.np], ['passives', s.passives], ['materials', s.materials], ['banners', s.banners], ['profile', s.profile]];
   return <>
     <header className="space-y-1">
@@ -262,6 +263,7 @@ function Body({ d, region }: { d: ServantDetail; region: Region }) {
     </nav>
     <div className="grid gap-6 md:grid-cols-2"><Gallery images={d.images} name={d.name} /><Facts d={d} /></div>
     <Section id="skills" title={s.skills}>
+      {compact && !compact.unsupported.length && <SkillOrder svt={compact} />}
       {d.skills.map(([now, ...old], i) => (
         <SkillBox key={now.id} skill={now} tag={String(i + 1)}>{old.length > 0 && <Older>{old.map((k) => <SkillBox key={k.id} skill={k} />)}</Older>}</SkillBox>
       ))}

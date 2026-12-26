@@ -571,7 +571,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
                 {upgrades.hints.map((u, i) => (
                   <li key={i} className="flex items-center gap-2">
                     <FaceIcon face={unit(u.key)?.svt.face} name={name(u.key)} size={28} />
-                    <span>{name(u.key)}: {t.upgrade[u.kind](u.npLv ?? 0)}</span>
+                    <span>{name(u.key)}: {t.upgrade[u.kind](u.npLv ?? u.skill ?? 0)}</span>
                   </li>
                 ))}
               </ul>

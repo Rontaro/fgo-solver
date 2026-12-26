@@ -27,7 +27,8 @@ describe('upgrade hints', () => {
   it('reports the lowest NP level and the single upgrades that work', () => {
     const r = findUpgrades([a, b], new Set(['r1']), mcCombat, 10, q1, constants,
       { maxMs: 10_000, solveFn: fake((t) => t[0].npLv >= 3 || t[0].skillLv[0] === 10) });
-    expect(r.hints).toEqual([{ key: 'r1', kind: 'skills' }, { key: 'r1', kind: 'np', npLv: 3 }]);
+    // One skill is enough: said, instead of all three.
+    expect(r.hints).toEqual([{ key: 'r1', kind: 'skills', skill: expect.any(Number) }, { key: 'r1', kind: 'np', npLv: 3 }]);
     expect(r).toMatchObject({ member: null, several: false, hopeless: false });
   });
 
