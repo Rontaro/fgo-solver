@@ -10,6 +10,24 @@ export interface SupportInfo { collectionNo: number; ceCollectionNo?: number; ce
 const servantNames: Record<string, string> = names.servants;
 const ceNames: Record<string, string> = names.ces;
 
+const isSupport = (m: TeamMember) => /^[spl]\d/.test(m.key);
+
+/*
+ * The team for the Telegram bot (pc-remote), which builds it in the game: numbers instead
+ * of names, because names repeat. A string, because FGA drops nested objects on import and
+ * keeps unknown strings. drops = CEs with an event drop bonus, best first, for the free places. pos = place in the game's party, 1-3 front and 4-6 back.
+ */
+export interface PartySource { region: string; mc: { id: number; name: string }; drops?: readonly number[] }
+export function toPartyData(team: readonly TeamMember[], src: PartySource): string {
+  return JSON.stringify({
+    v: 1, region: src.region, mc: { id: src.mc.id, name: src.mc.name }, ...(src.drops?.length ? { drops: src.drops } : {}),
+    slots: team.map((m, i) => (isSupport(m) ? { pos: i + 1, support: true } : {
+      pos: i + 1, no: m.svt.collectionNo, name: m.svt.name, cls: m.svt.className,
+      ce: m.ce ? { no: m.ce.collectionNo, name: m.ce.name, mlb: m.ceMlb } : null,
+    })),
+  });
+}
+
 /*
  * A .fga file: one battle config's SharedPreferences as a flat JSON object
  * (prefs/.../ImportExport.kt, BattleConfigFile). Support prefs live in the same
@@ -18,12 +36,12 @@ const ceNames: Record<string, string> = names.ces;
  * Support servants are FGA asset folder names, CEs asset file names (.png).
  */
 export function toFgaConfig(solution: Solution, team: readonly TeamMember[], questName: string,
-  supportInfo: SupportInfo | null, rounds?: readonly (boolean | undefined)[], mcName?: string): string {
-  const label = (m: TeamMember) => `${m.svt.name} (${classLabel(m.svt.className)})${m.ce ? ` [${m.ce.name}, ${m.ceMlb ? 'MLB' : 'non MLB'}]` : ''}${/^[spl]\d/.test(m.key) ? ' [support]' : ''}`;
+  supportInfo: SupportInfo | null, rounds?: readonly (boolean | undefined)[], party?: PartySource): string {
+  const label = (m: TeamMember) => `${m.svt.name} (${classLabel(m.svt.className)})${m.ce ? ` [${m.ce.name}, ${m.ceMlb ? 'MLB' : 'non MLB'}]` : ''}${isSupport(m) ? ' [support]' : ''}`;
   const notes = [
     `Front: ${team.slice(0, 3).map(label).join(', ')}`,
     team.length > 3 ? `Back: ${team.slice(3).map(label).join(', ')}` : '',
-    mcName ? `Mystic Code: ${mcName}` : '',
+    party ? `Mystic Code: ${party.mc.name}` : '',
     'Generato da fgo-solver.',
   ].filter(Boolean).join('\n');
   const cfg: Record<string, string | number | boolean | string[]> = {
@@ -32,6 +50,7 @@ export function toFgaConfig(solution: Solution, team: readonly TeamMember[], que
     autoskill_notes: notes,
     autoskill_party: '-1',
   };
+  if (party) cfg.fgo_solver_team = toPartyData(team, party);
   const svt = supportInfo ? servantNames[supportInfo.collectionNo] : undefined;
   if (supportInfo && svt) {
     cfg.support_mode = 'Preferred';
