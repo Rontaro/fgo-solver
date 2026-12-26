@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link } from './app/Link';
 import { RegionDataProvider, useRegionData } from './app/RegionData';
 import { ReloadButton } from './app/ReloadButton';
-import { navigate, PATHS, usePage, type Page } from './app/router';
+import { navigate, pageFor, PATHS, servantNo, usePath, type Page } from './app/router';
 import type { Region } from './data/types';
 import { CatalogPage } from './catalog/CatalogPage';
 import { RosterPage } from './roster/RosterPage';
+import { ServantPage } from './servant/ServantPage';
 import { SolverPage } from './solverui/SolverPage';
 import { EventsPage } from './events/EventsPage';
 import { I18nProvider, LANGS, useLang, useT } from './i18n';
@@ -46,9 +47,11 @@ const Person = () => <svg {...icon}><circle cx="12" cy="8" r="4" /><path d="M4.5
 
 function Shell() {
   const { region, setRegion, data, loading, error } = useRegionData();
-  const page = usePage();
+  const path = usePath(), page = pageFor(path), no = servantNo(path);
   // Kept here so the tab survives a trip to Home or About.
   const [tab, setTab] = useState<Tab>('solver');
+  // A servant's page belongs to the catalog: that is where one goes back to. /servants alone is the catalog.
+  useEffect(() => { if (page !== 'servant') return; setTab('catalog'); if (no === null) navigate(PATHS.app); }, [page, no]);
   const session = useSession();
   // Invite links used to open the app: they go on to the page that takes them.
   useEffect(() => { if (inviteFromUrl() && page !== 'login') navigate(PATHS.login + window.location.search); }, [page]);
@@ -71,7 +74,7 @@ function Shell() {
     return () => window.removeEventListener('hashchange', read);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const t = useT();
-  useEffect(() => { document.title = page === 'about' ? t.titles.about : page === 'privacy' ? t.titles.privacy : page === 'events' ? t.titles.events : page === 'settings' || page === 'login' ? `${page === 'login' ? t.nav.account : t.nav.settings} · FGO 3T Solver` : t.titles.default; }, [page, t]);
+  useEffect(() => { if (page !== 'servant') document.title = page === 'about' ? t.titles.about : page === 'privacy' ? t.titles.privacy : page === 'events' ? t.titles.events : page === 'settings' || page === 'login' ? `${page === 'login' ? t.nav.account : t.nav.settings} · FGO 3T Solver` : t.titles.default; }, [page, t]);
   const [lang, setLang] = useLang();
   const segCls = (on: boolean) => `px-3 py-1 text-sm ${on ? 'bg-gold-500 font-semibold text-night-950' : 'text-night-300 hover:text-gold-200'}`;
   const tabCls = (t: Tab) =>
@@ -93,12 +96,12 @@ function Shell() {
             </Link>
             <nav aria-label={t.nav.label} className="flex gap-6">
               {navItems.map(([p, label]) => (
-                <Link key={p} to={PATHS[p]} className={navCls(p)} aria-current={page === p ? 'page' : undefined}>{label}</Link>
+                <Link key={p} to={PATHS[p]} className={navCls(p === 'app' && page === 'servant' ? page : p)} aria-current={page === p ? 'page' : undefined}>{label}</Link>
               ))}
             </nav>
           </div>
           <div className="flex flex-wrap gap-2">
-            {(page === 'app' || page === 'events' || page === 'settings' || page === 'login') && <div className="flex overflow-hidden rounded-md border border-gold-500/35" role="group" aria-label={t.app.region}>
+            {(page === 'app' || page === 'servant' || page === 'events' || page === 'settings' || page === 'login') && <div className="flex overflow-hidden rounded-md border border-gold-500/35" role="group" aria-label={t.app.region}>
               {REGIONS.map((r) => (
                 <button key={r} onClick={() => setRegion(r)} aria-pressed={region === r} className={segCls(region === r)}>
                   {r}
@@ -130,6 +133,7 @@ function Shell() {
       </header>
 
       {page === 'landing' && <main className="flex-1"><LandingPage /></main>}
+      {page === 'servant' && no !== null && <main className="flex-1"><ServantPage key={no} no={no} /></main>}
       {page === 'events' && <main className="flex-1"><EventsPage key={region} region={region} onSolver={openInSolver} /></main>}
       {page === 'settings' && <main className="flex-1"><SettingsPage /></main>}
       {page === 'login' && <main className="flex-1"><AccountPage /></main>}

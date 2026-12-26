@@ -5,13 +5,13 @@ import { loadNp, small, type NoblePhantasm, type Servant } from './atlas';
 import { ServantStar } from './FollowSection';
 import { className } from './format';
 
-const CARD_BG = { arts: 'bg-blue-700', buster: 'bg-red-700', quick: 'bg-green-700' };
+export const CARD_BG = { arts: 'bg-blue-700', buster: 'bg-red-700', quick: 'bg-green-700' };
 
 /** An Atlas picture through the resizer, else the original, else nothing (a few event banners do not exist). */
-export function Picture({ url, width, className: cls }: { url: string; width: number; className: string }) {
+export function Picture({ url, width, className: cls, alt = '' }: { url: string; width: number; className: string; alt?: string }) {
   const [step, setStep] = useState(0);
   if (step > 1) return null;
-  return <img src={step ? url : small(url, width)} alt="" loading="lazy" decoding="async" onError={() => setStep(step + 1)} className={cls} />;
+  return <img src={step ? url : small(url, width)} alt={alt} loading="lazy" decoding="async" onError={() => setStep(step + 1)} className={cls} />;
 }
 
 export const Stars = ({ n }: { n: number }) => <span className="text-gold-400" aria-label={`${n}★`}>{'★'.repeat(n)}</span>;
