@@ -65,7 +65,7 @@ export type OutMsg =
 
 export const PROGRESS_EVERY_MS = 250;
 const UPGRADE_MAX_MS = 30_000;
-const USUAL_MAX_MS = 30_000, CE_MAX_MS = 20_000, PAIR_MAX_MS = 15_000;
+const USUAL_MAX_MS = 45_000, CE_MAX_MS = 20_000, PAIR_MAX_MS = 15_000;
 /** Teams kept by autocomplete for the CE hints, and the hints that are enough. */
 const NEAR_TEAMS = 3, NEAR_HINTS = 6;
 const jobs = new Map<number, { cancelled: boolean }>();

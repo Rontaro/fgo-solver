@@ -175,7 +175,7 @@ export function findCes(team: readonly TeamMember[], own: ReadonlySet<string>, p
 /** What farming teams usually wear, by collectionNo: Kaleidoscope to charge, The Black Grail to hit. */
 export const KALEIDOSCOPE = 34, BLACK_GRAIL = 48;
 /** Time for each setup: a quick look at all of them, then a deeper one at those not settled. */
-const USUAL_ROUNDS = [1000, 9000], PLAIN_MS = 1500;
+const USUAL_ROUNDS = [1000, 20_000], PLAIN_MS = 1500;
 
 /** The one who hits: damages everyone, stays on the field and helps the others least. */
 function attackerOf(team: readonly TeamMember[]): TeamMember | undefined {
