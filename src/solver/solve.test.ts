@@ -172,6 +172,30 @@ describe('solve: prunes keep the best solutions', () => {
   }
 });
 
+describe('solve: the bound counts what support NPs give', () => {
+  // Castoria's NP: party ATK up, wanted for the last wave.
+  const castoriaNp = member(castoriaFull, 'cas', { npLv: 5, ce: kaleidoscope, ceLv: 100, ceMlb: true });
+  const team = [altK(), castoriaNp, member(battery, 'bat')];
+  const q = (hp: number) => humanoidQuest([1000], [hp]);
+  const clears = (hp: number, over: Partial<SolveOptions> = {}, t = team) => run(t, mc3, q(hp), { maxSolutions: 1, maxMs: 20_000, ...over }).solutions.length > 0;
+  /** The most HP (roughly) the team clears. */
+  const most = (over: Partial<SolveOptions>, t = team) => { let lo = 1000, hi = 400_000; while (hi - lo > 6000) { const mid = (lo + hi) >> 1; if (clears(mid, over, t)) lo = mid; else hi = mid; } return lo; };
+  it('reaches as far as the search without bounds, further than without her NP', () => {
+    const free = most({ prune: false }), plain = most({}, [altK(), member(castoria, 'cas', { npLv: 5, ce: kaleidoscope, ceLv: 100, ceMlb: true }), member(battery, 'bat')]);
+    expect(most({})).toBe(free);
+    expect(free).toBeGreaterThan(plain * 1.05);
+  }, 60_000);
+  it('a buff that comes again at every turn end counts once per end', () => {
+    // As Tametomo S3: NP damage +20% at the end of each turn.
+    const grower: CompactServant = { ...altria, id: 9003, skills: [...altria.skills.slice(0, 2), skill(3, 7, { ...eff('npDmgUp', 'self', 200, 5), deferred: { at: 'turnEnd', turns: 5 } })] };
+    const t = [member(grower, 'g', { npLv: 1, ce: kaleidoscope, ceLv: 100, ceMlb: true }), member(siegfried, 'sieg', { npLv: 1, ce: kaleidoscope, ceLv: 100, ceMlb: true }), member(battery, 'bat')];
+    // 97k is as far as one +20% goes, 107k what the two turn ends give.
+    const r = run(t, mc3, humanoidQuest([1000], [1000], [102_000]), { maxSolutions: 1, maxMs: 20_000 });
+    expect(r.solutions).toHaveLength(1);
+    checkSolutions(t, mc3, humanoidQuest([1000], [1000], [102_000]), r.solutions);
+  }, 60_000);
+});
+
 describe('solve: performance and cancellation', () => {
   // 6 members: Altria + 2 Castoria in front (9 relevant skills: trait 1172 makes
   // Castoria S3 count), 3 MC skills (atk, charge, order change), 3 in the back.

@@ -6,7 +6,7 @@ import { ANY_DEBUFF, STATUS_TRAITS } from '../data/status';
 import { initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit } from '../engine/state';
 import { fireNp } from '../engine/np';
 import { npGainPerHit } from '../engine/npgain';
-import { cutUntil, damageBound, mcUpMost, usesUntil, type BoundCtx } from './bound';
+import { cutUntil, damageBound, mcUpMost, usesUntil, forDamage, type BoundCtx } from './bound';
 import type { UpgradeHints } from './upgrades';
 
 /*
@@ -571,13 +571,17 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
     return n;
   };
   /** The most turns of cooldown that can still be taken off one skill before the end (bound.ts), 0 without shortens. */
-  const cuts = new WeakMap<BattleState, number>();
-  const cutLeft = (s: BattleState): number => {
-    if (!hasShorten) return 0;
-    let c = cuts.get(s);
-    if (c === undefined) cuts.set(s, c = cutUntil(s, lastWave, boundCtx));
+  const cuts = quest.waves.map(() => new WeakMap<BattleState, number>());
+  // Nothing takes turns off a cooldown, Skill Reload (append 5) included.
+  const neverCut = !hasShorten && !team.some((m) => m.append5Lv);
+  const cutBy = (s: BattleState, wave: number): number => {
+    if (neverCut) return 0;
+    let c = cuts[wave].get(s);
+    if (c === undefined) cuts[wave].set(s, c = cutUntil(s, wave, boundCtx));
     return c;
   };
+  const cutLeft = (s: BattleState): number => (hasShorten ? cutBy(s, lastWave) : 0);
+  boundCtx.cut = cutBy;
   /** A cooldown that cannot end in time, whatever cuts it, is the same as any other such. */
   const capCd = (c: number, wave: number, cut = 0) => Math.min(c, left(wave) + cut);
   /** Whether a buff on u can still change one of its NPs from this wave on. */
@@ -907,6 +911,34 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
     return true;
   }
 
+  /**
+   * The same bound inside a turn, with only moves[pos..] still to use on it: a later wave is out of reach with what is
+   * left, or this one is and no way to go on gets closer than the best line so far (else it is played: it tells how
+   * close the team gets).
+   */
+  function restFails(s: BattleState, pos: number, moves: readonly Move[], nowOnly = false): boolean {
+    if (!prune) return false;
+    let skills = 0, mcs = 0;
+    for (let p = pos; p < moves.length; p++) { const m = moves[p]; if (m.kind === 'skill') skills |= 1 << (m.slot * 4 + m.num); else mcs |= 1 << m.index; }
+    const cut = hasShorten ? shortenLeft(s, moves.slice(pos)) : 0;
+    const can = new Map<string, boolean>();
+    const mayFire = (key: string): boolean => {
+      let c = can.get(key);
+      if (c === undefined) {
+        const u = s.front.find((x) => x?.key === key);
+        c = !!u && canNp(u) && (!!u.svt.forms || u.gauge >= 10000 || partyChargeNp || needOf(s, pos, moves, u, cut) <= 0);
+        can.set(key, c);
+      }
+      return c;
+    };
+    const fail = damageBound(s, boundCtx, { skill: (slot, num) => !!(skills & (1 << (slot * 4 + num))), mc: (i) => !!(mcs & (1 << i)), mayFire, nowOnly });
+    if (!fail) return false;
+    const p: Partial = { wave: fail.wave + 1, turn: fail.wave + 1, reason: fail.wave === s.wave ? 'not enough damage' : OUT_OF_REACH, missingDamagePct: fail.missing };
+    if (fail.wave === s.wave) { if (further(p, best)) return false; } else record(p);
+    stats.boundPrunes++;
+    return true;
+  }
+
   /** Start of a turn: the no-swap recursion, then every swap. */
   function turnNode(s: BattleState): void {
     if (tick()) return;
@@ -973,13 +1005,15 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
     }
   }
 
-  function moveNode(s: BattleState, pos: number, order = orderFor(s)): void {
+  /** weigh: the move before may have put a wave out of reach (restFails): this one, or any. */
+  function moveNode(s: BattleState, pos: number, order = orderFor(s), weigh: 'now' | 'any' | null = 'any'): void {
     if (tick()) return;
     if (!visit(`${pos === 0 ? (orderMatters ? `o${orderIds.get(order)}` : '') : lastKey(s)}M${pos}|${stateHash(s, pos === 0)}`)) return;
     if (pos === order.length) {
       if (prune && s.wave !== lastWave && wastedCharge(s)) { stats.delayPrunes++; return; }
       if (prune && starsMatter && starsLeftOver(s)) { stats.delayPrunes++; return; }
       if (prune && s.wave !== lastWave && sleeperShort(s, pos, order)) { stats.delayPrunes++; return; }
+      if (restFails(s, pos, order)) return;
       firePhase(s);
       return;
     }
@@ -990,7 +1024,10 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
     }
     const last = s.wave === lastWave;
     if (prune && !last && sleeperShort(s, pos, order)) { stats.delayPrunes++; return; }
-    branch(s, expand(s, order[pos], last), last, (x) => moveNode(x, pos + 1, order));
+    if (weigh && restFails(s, pos, order, weigh === 'now')) return;
+    // Damage may be lost by not using a move (on this turn: it is there for the next one), or by the choice of who gets it.
+    const es = effectsOf(s, order[pos]), dmg = es.some(forDamage), one = dmg && es.some((e) => e.target === 'ptOne');
+    branch(s, expand(s, order[pos], last), last, (x) => moveNode(x, pos + 1, order, x === s ? (dmg ? 'now' : null) : one ? 'any' : null));
   }
 
   /**

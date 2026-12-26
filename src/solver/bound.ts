@@ -1,4 +1,4 @@
-import type { CompactMC, Constants, Effect, NoblePhantasm } from '../data/types';
+import type { CompactMC, Constants, Effect } from '../data/types';
 import { inForm } from '../data/forms';
 import { STATUS_TRAITS } from '../data/status';
 import { affKey, affinity, effectActive, isEnemyDebuff, layoutOf, skillEffects, usableServant, type BattleState, type Buff, type Enemy, type Quest, type Unit } from '../engine/state';
@@ -39,6 +39,8 @@ export interface BoundCtx {
   hasShorten: boolean;
   /** A firing plan (solve.ts): whether this unit's NP may be used on this wave. Absent: always. */
   fires?: (key: string, wave: number) => boolean;
+  /** cutUntil, remembered by the caller. */
+  cut?: (s: BattleState, wave: number) => number;
 }
 export interface BoundFail { wave: number; missing: number; }
 
@@ -46,15 +48,10 @@ export interface BoundFail { wave: number; missing: number; }
 const MAX_NPS = 3;
 
 type DmgKind = 'atkUp' | 'cardUp' | 'npDmgUp' | 'powerUp' | 'dmgPlus';
-const FIELD: Record<DmgKind, 'atkMod' | 'cardMod' | 'npDmgMod' | 'powerMod' | 'dmgPlus'> = {
-  atkUp: 'atkMod', cardUp: 'cardMod', npDmgUp: 'npDmgMod', powerUp: 'powerMod', dmgPlus: 'dmgPlus',
-};
+/** Where each modifier is added up, per enemy; then our debuffs on it. */
+const FIELD: Record<DmgKind, number> = { atkUp: 0, cardUp: 1, npDmgUp: 2, powerUp: 3, dmgPlus: 4 };
+const DEF = 5, RES = 6, FIELDS = 7;
 const isDmg = (k: string): k is DmgKind => k in FIELD;
-
-/** A damage buff (effect or live buff) counted for holder u's NP against enemy en. */
-// A status trait (data/status.ts) may be put on any enemy by then: counted (optimistic).
-const counts = (x: { kind: string; cards?: readonly string[]; opTraits?: readonly number[] }, np: NoblePhantasm, en: Enemy) =>
-  isDmg(x.kind) && !(x.cards && !x.cards.includes(np.card)) && !(x.opTraits && !x.opTraits.some((t) => en.traits.includes(t) || STATUS_TRAITS.has(t)));
 
 const reaches = (target: Effect['target'], caster: string | null, u: Unit) =>
   target === 'ptAll' || target === 'ptOne' || (caster !== null && (target === 'self' ? caster === u.key : target === 'ptOther' && caster !== u.key));
@@ -120,6 +117,32 @@ export function cutUntil(s: BattleState, W: number, c: BoundCtx): number {
   return cut;
 }
 
+/** What the bound reads of a kit, once per servant: it is asked at every node of the search. */
+interface Kit { skills: { num: number; cooldown: readonly number[]; fx: Effect[] }[]; nps: Effect[]; rels: NonNullable<Effect['classRel']>[]; dies: boolean }
+const kits = new WeakMap<Unit['svt'], Kit>();
+export const forDamage = (e: Effect) => isDmg(e.kind) || e.kind === 'buffRate' || isEnemyDebuff(e.kind);
+function kitOf(svt: Unit['svt']): Kit {
+  let k = kits.get(svt);
+  if (!k) {
+    // A support NP helps too (Castoria's party ATK, Waver's DEF down).
+    const nps = [...(svt.np?.extra ?? []), ...(svt.supportNp?.extra ?? [])], all = [...svt.skills.flatMap(skillEffects), ...nps];
+    k = {
+      // A star option counts as always picked (optimistic).
+      skills: svt.skills.map((x) => ({ num: x.num, cooldown: x.cooldown, fx: skillEffects(x).filter(forDamage) })).filter((x) => x.fx.length),
+      nps: nps.filter(forDamage), rels: all.flatMap((e) => (e.classRel ? [e.classRel] : [])),
+      dies: all.some((e) => e.kind === 'selfDeath' || e.kind === 'retreat' || e.kind === 'allyDeath'),
+    };
+    kits.set(svt, k);
+  }
+  return k;
+}
+
+/** How often an effect paid at every turn end (Tametomo S3) is there after `ends` of them. */
+const paid = (e: Effect, ends: number) => (e.deferred?.at === 'turnEnd' ? Math.max(1, Math.min(e.deferred.turns, ends)) : 1);
+
+/** What is left of a turn under way: which skills (front slot, number) and MC skills may still be used on it, and who may fire on it. */
+export interface Rest { /** Look at this turn only: nothing changed for the next ones. */ nowOnly?: boolean; skill: (slot: number, num: number) => boolean; mc: (index: number) => boolean; mayFire: (key: string) => boolean }
+
 /**
  * Optimistic class relation of u's attacks on en: the best of the base one
  * and every class relation overwrite (classRel) u holds or the pool can give.
@@ -131,21 +154,23 @@ function bestTriangle(u: Unit, en: Enemy, base: number, pool: readonly Unit[]): 
     if (v !== undefined && v > t) t = v;
   };
   for (const b of [...u.buffs, ...(u.dormant ?? [])]) look(b.classRel);
-  for (const cu of pool) for (const e of [...cu.svt.skills.flatMap(skillEffects), ...(cu.svt.np?.extra ?? [])]) look(e.classRel);
+  for (const cu of pool) for (const r of kitOf(cu.svt).rels) look(r);
   return t;
 }
 
-/** First wave that no explored line can clear, or null. */
-export function damageBound(s: BattleState, c: BoundCtx): BoundFail | null {
+/** First wave that no explored line can clear, or null. rest: in the middle of a turn (after its order change, if any). */
+export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail | null {
   const { quest } = c;
   const T = s.wave;
   const front = s.front.filter((u): u is Unit => u !== null);
-  const mayDie = front.some((u) => [...u.svt.skills.flatMap(skillEffects), ...(u.svt.np?.extra ?? [])].some((e) => e.kind === 'selfDeath' || e.kind === 'retreat' || e.kind === 'allyDeath'));
-  for (let W = T; W < quest.waves.length; W++) {
+  const mayDie = front.some((u) => kitOf(u.svt).dies);
+  // From this turn on when it can still be used on it, else from the next one.
+  const uses = (now: boolean, W: number, cd: number, cool: number, cut: number) => (now ? usesUntil(T, W, cd, cool, cut) : W === T ? 0 : usesUntil(T + 1, W, Math.max(0, cd - 1), cool, cut));
+  for (let W = T, end = rest?.nowOnly ? T + 1 : quest.waves.length; W < end; W++) {
     // One order change per battle: at most one back unit ever joins.
     const swapOpen = !s.swapped && s.back.length > 0 &&
-      c.swapMcs.some((i) => usesUntil(T, W, s.mcCd[i], 1, 0) > 0);
-    const cut = cutUntil(s, W, c);
+      c.swapMcs.some((i) => uses(!rest, W, s.mcCd[i], 1, 0) > 0);
+    const cut = c.cut ? c.cut(s, W) : cutUntil(s, W, c);
     let missing = missingWith(front, W, cut);
     if (swapOpen) for (const b of s.back) if (missing > 0) missing = Math.min(missing, missingWith([...front, b], W, cut));
     // A unit that can die (selfDeath) lets back-line units in on later turns:
@@ -159,111 +184,110 @@ export function damageBound(s: BattleState, c: BoundCtx): BoundFail | null {
   function missingWith(pool0: readonly Unit[], W: number, cut: number): number {
     // A unit with forms may switch: both kits count (optimistic), the other one
     // at its own ATK (a form that is another servant, Aoko).
-    const pool = pool0.flatMap((u) => {
+    const pool = !pool0.some((u) => u.svt.forms) ? pool0 : pool0.flatMap((u) => {
       if (!u.svt.forms) return [u];
       const svt = usableServant(inForm(u.svt, u.svt.form === 'low' ? 'high' : 'low'));
       return [u, { ...u, svt, atk: u.atk + Math.max(0, svt.atkGrowth[u.lv - 1] - u.svt.atkGrowth[u.lv - 1]) }];
     });
-    const shooters = pool.filter((u) => u.svt.np && !u.svt.np.noDamage && (!c.fires || c.fires(u.key, W)));
+    const shooters = pool.filter((u) => u.svt.np && !u.svt.np.noDamage && (!c.fires || c.fires(u.key, W)) && (!rest || W !== T || rest.mayFire(u.key)));
     const enemies = W === T ? s.enemies : quest.waves[W];
-    const sums = enemies.map(() => [] as number[]);
-    // NPs of the turn that can still hit each enemy (see the header).
+    const ne = enemies.length;
+    // The best NPs on each enemy, strongest first, and how many of the turn can still hit it (see the header).
+    const tops = new Float64Array(ne * MAX_NPS), hits = new Int8Array(ne).fill(MAX_NPS);
     const reserve = W === T ? s.reserve : layoutOf(quest, W).reserve;
-    const refillSlots = Math.max(1, (W === T ? s.refill : layoutOf(quest, W).refill).length);
-    const hits = enemies.map(() => MAX_NPS);
-    reserve.forEach((ei, k) => { hits[ei] = Math.max(0, MAX_NPS - (Math.floor(k / refillSlots) + 1)); });
+    if (reserve.length) {
+      const refillSlots = Math.max(1, (W === T ? s.refill : layoutOf(quest, W).refill).length);
+      reserve.forEach((ei, k) => { hits[ei] = Math.max(0, MAX_NPS - (Math.floor(k / refillSlots) + 1)); });
+    }
+    // Mystic Code skills are stronger with some servants on the field (mcValueUp: Tezcatlipoca), the back line's too after a swap.
+    const up1000 = mcUpMost([...s.front, ...s.back], W - T + 1);
 
     for (const u of shooters) {
-      const np = u.svt.np!;
-      const perEnemy = enemies.map(() => ({ atkMod: 0, cardMod: 0, npDmgMod: 0, powerMod: 0, dmgPlus: 0 }));
+      const np = u.svt.np!, sum = new Float64Array(ne * FIELDS);
       let rate = 0;
-      const put = (x: { kind: string; cards?: readonly string[]; opTraits?: readonly number[] }, v: number) => {
+      const put = (x: Pick<Effect, 'kind' | 'cards' | 'opTraits'> | Buff, v: number) => {
         if (x.kind === 'buffRate') { rate += v; return; }
-        enemies.forEach((en, i) => { if (counts(x, np, en)) perEnemy[i][FIELD[x.kind as DmgKind]] += v; });
+        const f = FIELD[x.kind as DmgKind];
+        if (f === undefined || (x.cards && !x.cards.includes(np.card))) return;
+        const tr = x.opTraits;
+        // A status trait (data/status.ts) may be put on any enemy by then: counted (optimistic).
+        for (let i = 0; i < ne; i++) if (!tr || tr.some((t) => enemies[i]!.traits.includes(t) || STATUS_TRAITS.has(t))) sum[i * FIELDS + f]! += v;
       };
       // Our debuffs on the enemies (not scaled by buffRate, which only acts on
       // its holder's buffs): any we may still cast reaches every debuffable
       // enemy (optimistic); the ones already on the wave's enemies count there.
-      const deb = enemies.map(() => ({ def: 0, res: 0 }));
-      const putDebuff = (x: { kind: string; cards?: readonly string[] }, v: number, only?: number) => {
+      const putDebuff = (x: { kind: string; cards?: readonly string[] }, v: number, only = -1) => {
         if (!isEnemyDebuff(x.kind as Effect['kind']) || (x.cards && !x.cards.includes(np.card))) return;
-        enemies.forEach((en, i) => {
-          if ((only === undefined || only === i) && !en.noDebuff) deb[i][x.kind === 'defDown' ? 'def' : 'res'] += v;
-        });
+        const f = x.kind === 'defDown' ? DEF : RES;
+        for (let i = 0; i < ne; i++) if ((only < 0 || only === i) && !enemies[i]!.noDebuff) sum[i * FIELDS + f]! += v;
       };
       if (W === T) enemies.forEach((en, i) => { for (const d of en.debuffs ?? []) if (d.count !== 0) putDebuff(d, d.value, i); });
       // Live buffs still active on wave W (a buff on a back unit is frozen there: counted).
       const inBack = !s.front.includes(u);
-      for (const b of u.buffs as readonly Buff[]) {
+      for (const b of u.buffs) {
         // A growing buff is worth its value after the W - T turn ends to come (at most).
         const v = b.grow ? Math.min(b.grow.max, b.value + b.grow.add * (W - T)) : b.value;
         if (b.turns < 0 || inBack || b.turns >= W - T + 1) put(b, v);
       }
       // Dormant auras (holder in the back) may wake up with the order change: counted.
       for (const b of u.dormant ?? []) put(b, b.value);
-      for (const p of u.pending) if (p.v.value > 0) put(p.e, p.v.value);
+      for (const p of u.pending) if (p.v.value > 0) put(p.e, p.v.value * Math.max(1, Math.min(p.times, W - T)));
       for (const cu of pool) {
-        cu.svt.skills.forEach((sk) => {
+        const kit = kitOf(cu.svt), slot = rest ? s.front.findIndex((x) => x?.key === cu.key) : -1;
+        for (const sk of kit.skills) {
           const i = sk.num - 1;
           const lv = cu.skillLv[i] - 1;
-          const n = usesUntil(T, W, cu.cd[i], sk.cooldown[lv], cut);
-          if (n === 0) return;
-          // Its star option counts as always picked (optimistic).
-          for (const e of skillEffects(sk)) {
-            const v = e.lv[lv]?.value ?? 0;
-            if (v > 0 && reaches(e.target, cu.key, u) && effectActive(e, s.cond)) put(e, v * n);
-            else if (v > 0 && effectActive(e, s.cond)) putDebuff(e, v * n);
-          }
-        });
-        const cnp = cu.svt.np;
-        if (cnp) {
-          for (const e of cnp.extra) {
-            if (isEnemyDebuff(e.kind)) {
-              const v = Math.max(...(e.oc ?? [e.lv]).map((row) => row[cu.npLv - 1]?.value ?? 0));
-              if (v > 0 && effectActive(e, s.cond)) putDebuff(e, v * (W - T + 1));
-              continue;
-            }
-            if (!reaches(e.target, cu.key, u) || e.target === 'ptOne' || !effectActive(e, s.cond)) continue;
-            const v = Math.max(...(e.oc ?? [e.lv]).map((row) => row[cu.npLv - 1]?.value ?? 0));
-            if (v > 0) put(e, v * (W - T + 1));
+          const n = uses(!rest || (slot >= 0 && rest.skill(slot, sk.num)), W, cu.cd[i], sk.cooldown[lv], cut);
+          if (n === 0) continue;
+          for (const e of sk.fx) {
+            const v = (e.lv[lv]?.value ?? 0) * paid(e, W - T);
+            if (v <= 0 || !effectActive(e, s.cond)) continue;
+            if (reaches(e.target, cu.key, u)) put(e, v * n); else putDebuff(e, v * n);
           }
         }
+        // Its NP on this turn, unless it cannot fire any more, and on each one to come.
+        const shots = kit.nps.length ? W - T + (!rest || rest.mayFire(cu.key) ? 1 : 0) : 0;
+        if (shots) for (const e of kit.nps) {
+          const debuff = isEnemyDebuff(e.kind);
+          if ((!debuff && (!reaches(e.target, cu.key, u) || e.target === 'ptOne')) || !effectActive(e, s.cond)) continue;
+          let v = 0;
+          for (const row of e.oc ?? [e.lv]) v = Math.max(v, row[cu.npLv - 1]?.value ?? 0);
+          if (v > 0) (debuff ? putDebuff : put)(e, v * shots);
+        }
       }
-      // Mystic Code skills are stronger with some servants on the field (mcValueUp: Tezcatlipoca), the back line's too after a swap.
-      const up1000 = mcUpMost([...s.front, ...s.back], W - T + 1);
       for (const i of c.mcSources) {
         const sk = c.mc.skills[i];
-        const n = usesUntil(T, W, s.mcCd[i], sk.cooldown[c.mcLv - 1], 0);
+        const n = uses(!rest || rest.mc(i), W, s.mcCd[i], sk.cooldown[c.mcLv - 1], 0);
         if (n === 0) continue;
         for (const e of sk.effects) {
           const v = Math.ceil((e.lv[c.mcLv - 1]?.value ?? 0) * up1000 / 1000);
-          if (v > 0 && reaches(e.target, null, u) && effectActive(e, s.cond)) put(e, v * n);
-          else if (v > 0 && effectActive(e, s.cond)) putDebuff(e, v * n);
+          if (v <= 0 || !effectActive(e, s.cond)) continue;
+          if (reaches(e.target, null, u)) put(e, v * n); else putDebuff(e, v * n);
         }
       }
-      const mult = maxRow(np.mult, u.npLv);
-      enemies.forEach((en, i) => {
-        if (en.hp <= 0) return;
-        const a = W === T && s.aff[affKey(u)] ? s.aff[affKey(u)][i] : affinity(c.constants, u.svt, en);
-        const m0 = perEnemy[i];
-        const k = Math.min(5000, 1000 + rate) / 1000;
-        const up = (v: number) => (rate > 0 && v > 0 ? v * k : v);
-        const m = { atkMod: up(m0.atkMod), cardMod: up(m0.cardMod), npDmgMod: up(m0.npDmgMod), powerMod: up(m0.powerMod), dmgPlus: up(m0.dmgPlus) };
-        const se = specificRate(np, u.svt.traits, en, (tab) => maxRow(tab, u.npLv), u.svt.rarity, 'max');
-        sums[i].push(npDamage({
-          atk: u.atk, mult, card: np.card, cardMod: m.cardMod + deb[i].res, classAtk: a.classAtk, triangle: bestTriangle(u, en, a.triangle, pool),
-          attribute: a.attribute, atkMod: m.atkMod, defMod: (en.defUp ?? 0) - deb[i].def, npDmgMod: m.npDmgMod, powerMod: m.powerMod,
-          seMult: se, dmgPlus: m.dmgPlus - (en.dmgCut ?? 0),
-        }));
-      });
+      const mult = maxRow(np.mult, u.npLv), k = Math.min(5000, 1000 + rate) / 1000;
+      const up = (v: number) => (rate > 0 && v > 0 ? v * k : v);
+      for (let i = 0; i < ne; i++) {
+        const en = enemies[i]!, o = i * FIELDS;
+        if (en.hp <= 0) continue;
+        const a = W === T && s.aff[affKey(u)] ? s.aff[affKey(u)][i]! : affinity(c.constants, u.svt, en);
+        const d = npDamage({
+          atk: u.atk, mult, card: np.card, cardMod: up(sum[o + 1]!) + sum[o + RES]!, classAtk: a.classAtk, triangle: bestTriangle(u, en, a.triangle, pool),
+          attribute: a.attribute, atkMod: up(sum[o]!), defMod: (en.defUp ?? 0) - sum[o + DEF]!, npDmgMod: up(sum[o + 2]!), powerMod: up(sum[o + 3]!),
+          seMult: specificRate(np, u.svt.traits, en, (tab) => maxRow(tab, u.npLv), u.svt.rarity, 'max'), dmgPlus: up(sum[o + 4]!) - (en.dmgCut ?? 0),
+        });
+        // Keep the strongest MAX_NPS, in order.
+        for (let q = i * MAX_NPS, x = d; q < (i + 1) * MAX_NPS; q++) if (x > tops[q]!) { const y = tops[q]!; tops[q] = x; x = y; }
+      }
     }
 
     let missing = 0;
-    enemies.forEach((en, i) => {
-      if (en.hp <= 0) return;
-      const best = sums[i].sort((a, b) => b - a).slice(0, hits[i]).reduce((a, b) => a + b, 0);
-      missing = Math.max(missing, 1 - best / en.hp);
-    });
+    for (let i = 0; i < ne; i++) {
+      if (enemies[i]!.hp <= 0) continue;
+      let best = 0;
+      for (let q = 0; q < hits[i]!; q++) best += tops[i * MAX_NPS + q]!;
+      missing = Math.max(missing, 1 - best / enemies[i]!.hp);
+    }
     return missing;
   }
 }
