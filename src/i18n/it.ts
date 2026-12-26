@@ -297,6 +297,7 @@ export const it: Messages = {
     noSolutionStopped: 'Nessuna soluzione trovata prima dello stop (ricerca non esaustiva).',
     longer: (s: number) => `Cerca più a lungo (${s} s)`,
     chance: (n: number, luck?: 'debuff' | 'damage' | 'both') => `riesce il ${n}% delle volte: ${luck === 'damage' ? 'coi danni più bassi non basta' : luck === 'both' ? 'deve entrare un debuff, e coi danni più bassi non basta' : 'deve entrare un debuff'}`,
+    otherMc: (name: string) => `Prova con ${name}`,
     holdTry: 'Prova in 4 turni',
     holdAbout: "Una wave resta viva un turno in più e la finiscono le carte normali o un'altra NP.",
     holdRunning: 'Cerco una linea in 4 turni...',

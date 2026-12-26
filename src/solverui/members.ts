@@ -39,6 +39,12 @@ export function defaultMc(mcs: CompactMC[]): CompactMC | undefined {
   return mcs.find((m) => m.name === 'Chaldea Combat Uniform') ?? mcs.find((m) => m.id === 20) ?? mcs[0];
 }
 
+/** Whether something of it that matters to a 3T is not computed: taking debuffs off the party never decides one. */
+export const mcPartial = (m: CompactMC) => m.unsupported.some((u) => u !== 'func:subState');
+/** The other codes with Order Change: where one finds nothing, the buffs of another may do. */
+export const otherSwapMcs = (mcs: readonly CompactMC[], tried: readonly number[]): CompactMC[] =>
+  mcs.filter((m) => !tried.includes(m.id) && !mcPartial(m) && m.skills.some((k) => k.effects.some((e) => e.kind === 'orderChange')));
+
 /** One rendered step of a turn; unit keys refer to TeamMember.key. */
 export type TurnItem = {
   /** Only for servants the party has more than once: where each of them stands when the step comes, "1" to "3" from the left or "B1" to "B3". */

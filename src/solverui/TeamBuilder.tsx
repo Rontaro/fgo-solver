@@ -13,6 +13,7 @@ import { StatsEditor } from './StatsEditor';
 import { statsOf, type SlotStats } from './slotStats';
 import { ServantPicker, type PickerTab, type Tab } from './ServantPicker';
 import type { Advice } from '../solver/recommend';
+import { mcPartial } from './members';
 
 export type SlotKind = 'empty' | 'roster' | 'support' | 'free' | 'supportAuto' | 'list';
 export interface SlotState {
@@ -236,7 +237,7 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
       <div className="flex flex-wrap items-center gap-3 border-t border-gold-500/15 pt-4 text-sm">
         <label className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{t.mysticCode}
           <select className={`${inp} min-w-0 max-w-full`} value={mcId ?? ''} onChange={(e) => setMcId(Number(e.target.value))}>
-            {mcs.map((m) => <option key={m.id} value={m.id}>{m.name}{m.unsupported.length ? t.mcUnsupported : ''}</option>)}
+            {mcs.map((m) => <option key={m.id} value={m.id}>{m.name}{mcPartial(m) ? t.mcUnsupported : ''}</option>)}
           </select>
           <span className="text-night-400">lv 10</span>
         </label>

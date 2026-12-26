@@ -3,7 +3,7 @@ import type { CompactMC } from '../data/types';
 import type { Step } from '../solver/solve';
 import type { RawQuest } from '../engine/quest';
 import { en } from '../i18n/en';
-import { describeTurns, formatTurns, slotEnemyNames } from './members';
+import { describeTurns, formatTurns, mcPartial, otherSwapMcs, slotEnemyNames } from './members';
 
 const mc = { id: 1, name: 'MC', skills: [{ num: 1 }, { num: 2 }, { num: 3, name: 'Order Change' }], unsupported: [] } as unknown as CompactMC;
 const turns: Step[][] = [
@@ -52,4 +52,14 @@ describe('slotEnemyNames', () => {
     ] } as unknown as RawQuest;
     expect(slotEnemyNames(raw)).toEqual([['A', 'B', undefined], ['C', undefined]]);
   });
+});
+
+describe('Mystic Codes to try next', () => {
+  const code = (id: number, kind: string, unsupported: string[] = []) => ({ id, name: `MC${id}`, skills: [{ num: 3, effects: [{ kind }] }], unsupported }) as unknown as CompactMC;
+  const mcs = [code(20, 'orderChange'), code(30, 'gainNp'), code(210, 'orderChange', ['func:subState']), code(500, 'orderChange', ['func:other'])];
+  it('the ones with Order Change not tried yet', () => {
+    expect(otherSwapMcs(mcs, [20]).map((m) => m.id)).toEqual([210]);
+    expect(otherSwapMcs(mcs, [20, 210])).toEqual([]);
+  });
+  it('taking debuffs off the party is nothing the solver misses', () => expect(mcs.map(mcPartial)).toEqual([false, false, false, true]));
 });

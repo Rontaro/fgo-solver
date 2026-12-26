@@ -17,7 +17,7 @@ import { compareHolds, type HoldResult, type HoldSolution } from '../solver/hold
 import { holdNames, holdView } from './hold';
 import type { UpgradeHints } from '../solver/upgrades';
 import type { CeHint } from '../solver/ces';
-import { defaultMc, describeTurns, formatTurns, ownedToMember, slotEnemyNames, supportMember, SUPPORT_POOL_CAP, type CeChoice } from './members';
+import { defaultMc, describeTurns, formatTurns, otherSwapMcs, ownedToMember, slotEnemyNames, supportMember, SUPPORT_POOL_CAP, type CeChoice } from './members';
 import { QuestPicker, type PickedQuest, type QuestPreset } from './QuestPicker';
 import { cePoolFor, eventCeFill, withFriendCes, usualCes, eventCesFor } from './eventCes';
 import { compareFound, spreadTeams } from './order';
@@ -68,6 +68,8 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const [quest, setQuest] = useState<PickedQuest | null>(null);
   const [slots, setSlots] = useState<SlotState[]>(() => Array.from({ length: 6 }, emptySlot));
   const [mcId, setMcId] = useState<number | null>(null);
+  /** The Mystic Codes tried one after the other on the same search. */
+  const [triedMcs, setTriedMcs] = useState<number[]>([]);
   // null = the default for the run kind (autocomplete gets more time).
   const [maxSOverride, setMaxS] = useState<number | null>(() => getSettings().maxTimeS);
   const [running, setRunning] = useState(false);
@@ -127,7 +129,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
 
   const sorted = useMemo(() => spreadTeams(found).slice(0, MAX_SHOWN), [found]);
   if (!data) return null;
-  const mc = data.mcs.find((m) => m.id === mcId);
+  const chosenMc = data.mcs.find((m) => m.id === mcId), mc = chosenMc;
   // Event bonus CEs of the chosen node, and the ones the team does not use yet (improvement hint).
   const eventCes = quest ? eventCesFor(data.ces, quest.raw, quest.eventId) : [];
   const unusedEventCes = eventCes.filter((c) => !slots.some((s) => s.ceNo === c.collectionNo));
@@ -183,8 +185,10 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const name = (k: string | undefined) => (k ? memberAt(k)?.svt.name ?? k : '?');
   const unit = (k: string | undefined) => (k ? memberAt(k) : undefined);
 
-  const start = (seconds = maxS) => {
+  const start = (seconds = maxS, swapTo?: CompactMC) => {
+    const mc = swapTo ?? chosenMc;
     if (problem || !quest || !mc) return;
+    setTriedMcs((l) => [...(swapTo ? l : []), mc.id]);
     worker.current?.terminate();
     const w = new SolverPool(() => new SolverWorker(), isAuto ? poolSize(navigator) : 1);
     worker.current = w;
@@ -268,6 +272,9 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
 
   /** The search ran out of time: the same one, three times longer. */
   const longer = () => { const s = Math.min(LONGEST_S, maxS * 3); setMaxS(s); start(s); };
+
+  /** The same search with another Mystic Code. */
+  const withMc = (m: CompactMC) => { setMcId(m.id); start(maxS, m); };
 
   /** One turn more, for the team (or the teams) that found no 3T. */
   const startHold = () => {
@@ -495,6 +502,9 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
             {noSolutionKind(exhausted, stoppedByUser) === 'timeLimit' && maxS < LONGEST_S && (
               <button type="button" onClick={longer} className="btn-ghost min-h-11">{t.longer(Math.min(LONGEST_S, maxS * 3))}</button>
             )}
+            {otherSwapMcs(data.mcs, [...triedMcs, run.mc.id]).map((m) => (
+              <button key={m.id} type="button" onClick={() => withMc(m)} className="btn-ghost min-h-11">{t.otherMc(m.name.replace(/^(Mystic Code: |魔術礼装･)/, ''))}</button>
+            ))}
             {!lastRun.current?.common.rawQuest.boss && <>
               <button type="button" onClick={startHold} className="btn-ghost min-h-11">{t.holdTry}</button>
               <span className="min-w-0 flex-1 basis-56 text-xs text-night-400">{t.holdAbout}</span>

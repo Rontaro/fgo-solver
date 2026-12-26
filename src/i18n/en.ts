@@ -298,6 +298,7 @@ export const en = {
     noSolutionStopped: 'No solution found before the search was stopped (search not exhaustive).',
     longer: (s: number) => `Search longer (${s} s)`,
     chance: (n: number, luck?: 'debuff' | 'damage' | 'both') => `works ${n}% of the time: ${luck === 'damage' ? 'the lowest damage rolls fall a bit short' : luck === 'both' ? 'a debuff must land, and the lowest damage rolls fall a bit short' : 'a debuff must land'}`,
+    otherMc: (name: string) => `Try with ${name}`,
     holdTry: 'Try in 4 turns',
     holdAbout: 'One wave stays alive for a turn more, and the face cards or another NP finish it.',
     holdRunning: 'Looking for a 4-turn line...',
