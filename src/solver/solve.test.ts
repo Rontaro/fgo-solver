@@ -745,3 +745,42 @@ describe('solve: move order (shorten, seals)', () => {
     expect(steps.indexOf('jin1')).toBeGreaterThan(steps.indexOf('alt2'));
   });
 });
+
+describe('solve: what the others give', () => {
+  const charged = (key: string, over: Partial<CompactServant> = {}) => member({ ...altria, passives: [], skills: [skill(1, 3, eff('gainNp', 'self', 10000))], ...over } as CompactServant, key);
+  const aide = (id: number, ...skills: ReturnType<typeof skill>[]) => member({ ...castoria, id, collectionNo: id, passives: [], np: null, skills } as CompactServant, `a${id}`);
+  /** What the NP does with this much ATK up on it. */
+  const dealt = (value: number) => {
+    const s = initBattle([charged('alt')], mcCombat, 10, quest([1e9]), constants);
+    return 1e9 - fireNp({ ...s, front: s.front.map((u) => u && { ...u, gauge: 10000, buffs: [...u.buffs, { kind: 'atkUp', value, turns: 1, count: -1 } as Buff] }) }, 'alt').state.enemies[0].hp;
+  };
+  const between = (a: number, b: number) => quest([Math.round((dealt(a) + dealt(b)) / 2)]);
+  it('a mark on an ally of choice goes to the one that needs it, wherever it stands (Habetrot S3, then Tezcatlipoca S1)', () => {
+    const guts = { ...eff('mark', 'ptOne', 1, 3), buffTraits: [3024] }, more = { ...eff('atkUp', 'ptAll', 400, 3), holderTraits: [3024] };
+    const team = [aide(9831, skill(1, 7, guts), skill(2, 7, more)), charged('alt')];
+    const r = run(team, mcCombat, between(0, 400), { maxMs: 5_000 });
+    expect(r.solutions.length).toBeGreaterThan(0);
+    checkSolutions(team, mcCombat, between(0, 400), r.solutions);
+  });
+  it('a servant without an NP makes the Mystic Code stronger (Abigail (Santa) S2)', () => {
+    const mc: CompactMC = { id: 9832, name: 'ATK MC', unsupported: [], skills: [{ num: 1, cooldown: Array(10).fill(10), effects: [eff('atkUp', 'ptOne', 400, 1)] }] };
+    const team = [charged('alt'), aide(9833, skill(1, 7, eff('mcValueUp', 'self', 1000, 3)))];
+    const r = run(team, mc, between(400, 800), { maxMs: 5_000 });
+    expect(r.solutions[0]?.turns[0]!.map((x) => x.unit ?? 'mc').slice(0, 3)).toContain('a9833');
+  });
+  it('its own charge comes after what empties its gauge (Aoko: S3 for the other, then S2)', () => {
+    const giver = charged('giver', { id: 9834, skills: [skill(1, 7, eff('gainNp', 'self', 10000)), skill(2, 7, eff('lossNp', 'self', 10000), eff('gainNp', 'ptOther', 10000))] });
+    const team = [giver, charged('alt', { skills: [] })], q = quest([Math.round(dealt(0) * 1.5)]);
+    const r = run(team, mcCombat, q, { maxMs: 5_000 });
+    expect(r.solutions.length).toBeGreaterThan(0);
+    expect(r.solutions[0]!.turns[0]!.filter((x) => x.kind === 'np')).toHaveLength(2);
+  });
+  it('a plan: only its lines, all of them real clears of the whole team', () => {
+    const team = [charged('a'), charged('b', { id: 9835 })], q = quest([1000], [1000]);
+    const fire = { a: [0], b: [1] }, r = run(team, mcCombat, q, { maxMs: 5_000, fire });
+    expect(r.solutions.length).toBeGreaterThan(0);
+    for (const x of r.solutions) expect(x.turns.map((t) => t.filter((y) => y.kind === 'np').map((y) => y.unit))).toEqual([['a'], ['b']]);
+    checkSolutions(team, mcCombat, q, r.solutions);
+    expect(run(team, mcCombat, q, { maxMs: 5_000, fire: { a: [0] } }).solutions).toHaveLength(0);
+  });
+});

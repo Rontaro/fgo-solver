@@ -1,7 +1,7 @@
 import type { CompactCE, CompactMC, Constants, EffectKind } from '../data/types';
 import type { Quest, TeamMember } from '../engine/state';
 import type { Loadout, Suggestion } from './suggest';
-import { further, solve as realSolve, type Partial, type Solution, type SolveResult } from './solve';
+import { further, solve as realSolve, type FirePlan, type Partial, type Solution, type SolveResult } from './solve';
 
 /*
  * Team autocomplete: fill the free slots from the roster and the support slots
@@ -127,6 +127,7 @@ export const DPS_BONUS = 10_000;
 const BUFFS: readonly EffectKind[] = ['atkUp', 'cardUp', 'npDmgUp', 'powerUp'];
 
 const isDps = (m: TeamMember) => m.svt.np !== null;
+const attacks = (m: TeamMember) => !!m.svt.forms || (m.svt.np !== null && !m.svt.np.noDamage);
 const sameMember = (a: TeamMember, b: TeamMember) => a.key === b.key && a.svt.collectionNo === b.svt.collectionNo;
 
 /** Values of the helpful skill effects at the member's skill levels: [battery, buffs]. */
@@ -154,8 +155,8 @@ export function candidateScore(m: TeamMember, lockedHasDps: boolean): number | n
   return battery + buffs + (!lockedHasDps && isDps(m) ? DPS_BONUS : 0);
 }
 
-/** Suggested teams: a quick look at each, then a deeper one at those it did not settle, every team once before any of its other CE setups. Time per team, and the share of the whole time gone when the round ends. */
-const ROUNDS = [[700, 0.2], [7000, 0.9]] as const;
+/** Suggested teams: a quick look at each, then a deeper one at those it did not settle, every team once before any of its other CE setups. Time per team, the share of the whole time gone when the round ends, and whether the team keeps to its plan (who fires on which waves): most teams are played as they were thought of, and the lines to try are far fewer. */
+const ROUNDS = [[700, 0.2, true], [7000, 0.65, true], [7000, 0.9, false]] as const;
 /** Lines wanted from one suggested team: more teams are worth more than more lines. */
 const PER_SUGGESTED = 5;
 
@@ -259,7 +260,9 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
     });
   };
   const solvedBy = (team: readonly TeamMember[]) => { const x = seen.get(partyKey(team)); return !!x && results[x.at]!.solutions.length > 0; };
-  const attempt = (team: TeamMember[], maxMs: number, maxSolutions?: number, again = false): void => {
+  /** Plans with every line tried. */
+  const hopeless = new Set<string>(), planKey = (party: string, fire: FirePlan) => party + JSON.stringify(fire);
+  const attempt = (team: TeamMember[], maxMs: number, maxSolutions?: number, again = false, fire?: FirePlan): void => {
     const key = teamKey(team), party = partyKey(team), before = seen.get(party);
     if (before?.closed) return;
     const put = (solutions: Solution[], closed: boolean) => {
@@ -274,18 +277,22 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
     }
     solved = true;
     const r: SolveResult = solve(team, req.mc, req.mcLv, req.quest, req.constants, {
-      maxMs: Math.min(maxMs, left()), cancel: opts.cancel, ...(maxSolutions && { maxSolutions }), ...(again && { noSure: true }), ...(req.part && { memoCap: PART_MEMO }),
+      maxMs: Math.min(maxMs, left()), cancel: opts.cancel, ...(maxSolutions && { maxSolutions }), ...(again && { noSure: true }), ...(fire && { fire }), ...(req.part && { memoCap: PART_MEMO }),
       onSolution: opts.onSolution && ((s) => opts.onSolution!(s, team)),
     });
     if (r.best) close.set(party, r.best);
-    if (r.exhausted) req.cache?.set(key, r.solutions);
+    // Every line of a plan says nothing about the others.
+    if (fire && r.exhausted) { hopeless.add(planKey(party, fire)); if (!r.solutions.length) { put(before ? results[before.at]!.solutions : [], false); return; } }
+    if (r.exhausted && !fire) req.cache?.set(key, r.solutions);
     else if (r.solutions.length || !maxSolutions) allExhausted = false;
-    put(r.solutions, r.exhausted || r.solutions.length > 0);
+    put(r.solutions, (r.exhausted && !fire) || r.solutions.length > 0);
   };
 
   // 1. The suggested teams. A team stays whole in its part, with all its CE setups.
   const part = req.part ?? { i: 0, n: 1 }, ids = new Map<string, number>();
   const queue = (req.suggested ?? []).map((x) => ({ ...x, team: equip(x.team, x.loadout), id: x.team.map((m) => m?.key ?? '').join('|') }))
+    // The plan speaks of the members with their CE.
+    .map((x) => ({ ...x, fire: x.fire && Object.fromEntries(x.team.flatMap((m) => { const f = x.fire![m.key.split('@')[0]!]; return f ? [[m.key, f]] : []; })) }))
     .filter((x) => { if (!ids.has(x.id)) ids.set(x.id, ids.size); return ids.get(x.id)! % part.n === part.i; });
   /** Same members, and a CE setup that already works is part of this one: nothing new to learn. */
   const works = (x: (typeof queue)[number]) => queue.some((y) => y !== x && y.id === x.id && y.loadout.length < x.loadout.length
@@ -293,13 +300,22 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
   // After the quick look, in turn: the likeliest on paper and the ones that got closest (a stable sort).
   const reached = (x: (typeof queue)[number]) => close.get(partyKey(x.team)) ?? null;
   const byCloseness = () => [...queue].sort((a, b) => { const p = reached(a), q = reached(b); return p && (!q || further(p, q)) ? -1 : q && further(q, p) ? 1 : 0; });
-  for (const [perTeam, share] of ROUNDS) {
+  for (const [perTeam, share, planned] of ROUNDS) {
     const quick = perTeam === ROUNDS[0][0], near = quick ? [] : byCloseness();
     const order = [...new Set(queue.flatMap((y, k) => (quick ? [y] : [y, near[k]!])))], first = new Set(new Map([...order].reverse().map((x) => [x.id, x])).values());
     for (const x of quick ? order : [...order.filter((y) => first.has(y)), ...order.filter((y) => !first.has(y))]) {
       if (solved) { await yieldNow(); solved = false; }
       if (stop() || now() - t0 > opts.maxMs * share) break;
-      if (!works(x)) attempt(x.team, perTeam, PER_SUGGESTED, !quick);
+      if (works(x)) continue;
+      // The plan, and when it cannot work the same attackers whenever they like: a plan that fails is over in no time.
+      const party = partyKey(x.team), end = now() + perTeam, loose = x.fire && Object.fromEntries(Object.keys(x.fire).map((k) => [k, req.quest.waves.map((_, i) => i)]));
+      for (const plan of planned && x.fire ? [x.fire, loose!] : [undefined]) {
+        // A plan that leaves nothing out is the whole search.
+        const fire = plan && x.team.every((m) => !attacks(m) || plan[m.key]?.length === req.quest.waves.length) ? undefined : plan;
+        if (fire && hopeless.has(planKey(party, fire))) continue;
+        if (stop() || end - now() < 100 || solvedBy(x.team)) break;
+        attempt(x.team, end - now(), PER_SUGGESTED, !quick, fire);
+      }
     }
   }
 

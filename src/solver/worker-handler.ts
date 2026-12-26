@@ -178,7 +178,7 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
     const result: AutocompleteResult = p.look ? { results: [], triedTeams: 0, exhausted: false } : await autocomplete({
       slots: p.slots, roster: p.roster, supportPool: p.supportPool, supportKeys: p.supportKeys,
       mc: p.mc, mcLv: p.mcLv, quest, constants: p.constants, maxCandidates: p.maxCandidates, ceFill: p.ceFill, cache, part: p.part,
-      suggested: suggestTeams({ slots: p.slots, roster: p.roster, supportPool: p.supportPool, usual: p.ceFill?.usual, mc: p.mc, mcLv: p.mcLv, quest: likelyQuest(quest) ?? quest, constants: p.constants }),
+      suggested: suggestTeams({ slots: p.slots, roster: p.roster, supportPool: p.supportPool, usual: p.ceFill?.usual, friendCe: p.ceFill?.support, mc: p.mc, mcLv: p.mcLv, quest: likelyQuest(quest) ?? quest, constants: p.constants }),
       opts: {
         maxMs: p.maxMs, maxPerTeam: p.maxPerTeam, cancel,
         onSolution: (solution, team) => { solutions++; post({ type: 'solution', id, solution, team: team.map((m) => m.key) }); },

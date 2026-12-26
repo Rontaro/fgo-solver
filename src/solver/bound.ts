@@ -37,6 +37,8 @@ export interface BoundCtx {
   /** MC skills counted as buff sources (all of them, see solve.ts). */
   mcSources: readonly number[];
   hasShorten: boolean;
+  /** A firing plan (solve.ts): whether this unit's NP may be used on this wave. Absent: always. */
+  fires?: (key: string, wave: number) => boolean;
 }
 export interface BoundFail { wave: number; missing: number; }
 
@@ -63,10 +65,22 @@ const maxRow = (grid: readonly (readonly number[])[], npLv: number) => Math.max(
  * How often a skill with current cooldown cd and base cooldown cool can be used on turns T..W (waves are turns), when
  * at most `cut` turns of cooldown can be taken off it: n uses need cd + (n - 1) * cool - cut turns, one use per turn.
  */
-const usesUntil = (T: number, W: number, cd: number, cool: number, cut: number) => {
+export const usesUntil = (T: number, W: number, cd: number, cool: number, cut: number) => {
   const room = W - T + cut - cd;
   return room < 0 ? 0 : Math.min(W - T + 1, 1 + Math.floor(room / Math.max(1, cool)));
 };
+
+/** Per kit: how much stronger its skills and NP make the Mystic Code (mcValueUp), all at once. */
+const mcUps = new WeakMap<Unit['svt'], number>();
+const mcUpOf = (u: Unit) => {
+  let v = mcUps.get(u.svt);
+  if (v === undefined) mcUps.set(u.svt, v = [...u.svt.skills.flatMap(skillEffects), ...(u.svt.np?.extra ?? []), ...(u.svt.supportNp?.extra ?? [])]
+    .reduce((a, e) => a + (e.kind === 'mcValueUp' ? Math.max(0, ...[e.lv, ...(e.oc ?? [])].flat().map((x) => x?.value ?? 0)) : 0), 0));
+  return v;
+};
+/** Mystic Code skills at their strongest in the next `turns` turns (permille), with anybody of the party on the field. */
+export const mcUpMost = (units: readonly (Unit | null)[], turns: number): number => units.reduce((a, x) => (x
+  ? a + turns * mcUpOf(x) + [...x.buffs, ...(x.dormant ?? [])].reduce((b, y) => b + (y.kind === 'mcValueUp' ? y.value : 0), 0) : a), 1000);
 
 const shortens = (es: readonly Effect[]) => es.filter((e) => e.kind === 'shortenSkill');
 const cutters = new WeakMap<Unit['svt'], boolean>();
@@ -150,7 +164,7 @@ export function damageBound(s: BattleState, c: BoundCtx): BoundFail | null {
       const svt = usableServant(inForm(u.svt, u.svt.form === 'low' ? 'high' : 'low'));
       return [u, { ...u, svt, atk: u.atk + Math.max(0, svt.atkGrowth[u.lv - 1] - u.svt.atkGrowth[u.lv - 1]) }];
     });
-    const shooters = pool.filter((u) => u.svt.np && !u.svt.np.noDamage);
+    const shooters = pool.filter((u) => u.svt.np && !u.svt.np.noDamage && (!c.fires || c.fires(u.key, W)));
     const enemies = W === T ? s.enemies : quest.waves[W];
     const sums = enemies.map(() => [] as number[]);
     // NPs of the turn that can still hit each enemy (see the header).
@@ -216,8 +230,7 @@ export function damageBound(s: BattleState, c: BoundCtx): BoundFail | null {
         }
       }
       // Mystic Code skills are stronger with some servants on the field (mcValueUp: Tezcatlipoca), the back line's too after a swap.
-      let up1000 = 1000;
-      for (const x of [...s.front, ...s.back]) for (const b of [...(x?.buffs ?? []), ...(x?.dormant ?? [])]) if (b.kind === 'mcValueUp') up1000 += b.value;
+      const up1000 = mcUpMost([...s.front, ...s.back], W - T + 1);
       for (const i of c.mcSources) {
         const sk = c.mc.skills[i];
         const n = usesUntil(T, W, s.mcCd[i], sk.cooldown[c.mcLv - 1], 0);

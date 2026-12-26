@@ -70,6 +70,24 @@ describe('suggestTeams', () => {
   });
 });
 
+describe('waves with one enemy', () => {
+  const bolt = member({ ...siegfried, id: 7100, collectionNo: 7100, np: { ...siegfried.np!, aoe: false } } as CompactServant, 'r-bolt');
+  const node = (counts: number[]): Quest => ({ waves: counts.map((n) => Array.from({ length: n }, () => enemy(n === 1 ? 300_000 : 50_000))) });
+  const on = (counts: number[]) => suggestTeams({ ...base, roster: [saber, bolt, buffer, charger], quest: node(counts) }).flatMap((x) => (x.fire?.['r-bolt'] && x.fire['r-saber'] ? [x.fire] : []));
+  for (const counts of [[3, 1, 2], [3, 1, 3], [1, 3, 2], [1, 2, 1], [1, 3, 1]]) it(`${counts.join('-')}: a single-target NP is for the waves with one enemy`, () => {
+    const plans = on(counts), alone = counts.flatMap((n, i) => (n === 1 ? [i] : []));
+    expect(plans.length).toBeGreaterThan(0);
+    // The last wave is open to both: nothing is worth keeping by then.
+    for (const f of plans) for (const w of f['r-bolt']!) expect(w === 2 || alone.includes(w)).toBe(true);
+    const all = new Set(plans.flatMap((f) => f['r-bolt']!));
+    for (const w of alone) expect(all.has(w)).toBe(true);
+  });
+  it('one enemy on every wave: it may do them all', () => {
+    const t = suggestTeams({ ...base, roster: [bolt, buffer, charger], quest: node([1, 1, 1]) });
+    expect(t[0]!.fire).toEqual({ 'r-bolt': [0, 1, 2] });
+  });
+});
+
 describe('autocomplete with suggested teams', () => {
   const easy: Quest = { waves: [[enemy(1000)]] };
   const alt = member(altria, 'r-alt', { npLv: 5 });
