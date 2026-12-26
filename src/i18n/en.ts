@@ -274,7 +274,7 @@ export const en = {
     autoEventCes: 'Event node: auto-picked servants wear its event CEs (your own copies, best bonus first; supports the best one MLB).',
     closestTitle: (pct: string) => `Closest line: ${pct}% of an enemy's HP left after the last NP`,
     closestNote: 'Not a 3T: the face cards played after the NP may finish the wave, but nothing guarantees it (card draw, damage roll).',
-    runningHints: 'No 3T like this: trying other CEs and upgrades…',
+    runningHints: 'Nothing so far: trying other CEs and upgrades…',
     cesTitle: 'One of these CEs gives a 3T', ceOn: (name: string) => `on ${name}`, ceWear: 'Equip', ceWorn: 'Equipped', ceUseTeam: 'Use this team', cesPairTitle: 'One CE is not enough, but two together give a 3T',
     ceOwn: 'You have it', ceFriend: 'On a friend\'s support', ceUpgrade: 'You have it, but not at this level', ceMissing: 'Not among your CEs',
     cesNote: 'The solver tried each one in place of the current CE. After "Equip", search again to see the turns. The searches are short: a CE not listed may still work.',

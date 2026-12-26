@@ -273,7 +273,7 @@ export const it: Messages = {
     autoEventCes: "Nodo evento: i servant scelti in automatico indossano le sue CE evento (le tue copie, prima il bonus migliore; i support la migliore MLB).",
     closestTitle: (pct: string) => `Linea più vicina: resta il ${pct}% degli HP di un nemico dopo l'ultimo NP`,
     closestNote: "Non è un 3T: le carte giocate dopo l'NP possono chiudere l'ondata, ma niente lo garantisce (carte pescate, roll del danno).",
-    runningHints: 'Nessun 3T così: provo altre CE e potenziamenti…',
+    runningHints: 'Per ora niente: provo altre CE e potenziamenti…',
     cesTitle: 'Con una di queste CE il 3T c\'è', ceOn: (name) => `su ${name}`, ceWear: 'Metti', ceWorn: 'Messa', ceUseTeam: 'Usa questa squadra', cesPairTitle: 'Una CE sola non basta, ma con queste due insieme il 3T c\'è',
     ceOwn: 'Ce l\'hai', ceFriend: 'Del support di un amico', ceUpgrade: 'Ce l\'hai, ma va portata a questo livello', ceMissing: 'Non è tra le tue CE',
     cesNote: 'Ognuna è stata provata dal solver al posto di quella attuale. Dopo "Metti" premi di nuovo "Trova 3T" per vedere i turni. Le ricerche sono brevi: una CE non in lista potrebbe comunque funzionare.',

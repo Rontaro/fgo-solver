@@ -131,7 +131,7 @@ export function filterCes<T extends Pick<CompactCE, 'name' | 'collectionNo'>>(ce
 }
 
 /** Default max time: autocomplete searches many teams, so it gets more. */
-export const defaultMaxS = (auto: boolean): number => (auto ? 60 : 20);
+export const defaultMaxS = (auto: boolean): number => (auto ? 60 : 40);
 
 /**
  * Which "no solution" wording applies. exhausted is the run's result (null
