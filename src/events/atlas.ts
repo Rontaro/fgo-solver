@@ -77,11 +77,12 @@ function cached<T extends object>(key: string, ttl: number, load: () => Promise<
 export const expireEvents = () => Promise.all([`${V}:live:NA`, `${V}:live:JP`, `${V}:forecast`].map((key) =>
   update<{ at: number; value: unknown } | undefined>(key, (old) => old && { ...old, at: 0 }))).catch(() => { /* storage unavailable: nothing kept */ });
 
+export const artOf = (region: Region, svtId: number) => `${STATIC}/${region}/CharaGraph/${svtId}/${svtId}a@1.png`;
 const loadServants = async (region: Region): Promise<Map<number, Servant>> => {
   const { list } = await cached(`${V}:servants:${region}`, SERVANTS_MS, async () => ({
     list: (await atlas<RawServant[]>(exportPath(region, 'basic_servant', true))).map((s): Servant => ({
       id: s.id, collectionNo: s.collectionNo, name: s.overwriteName || s.name, className: s.className, rarity: s.rarity, attribute: s.attribute, atk: s.atkMax, hp: s.hpMax,
-      face: s.face, art: `${STATIC}/${region}/CharaGraph/${s.id}/${s.id}a@1.png`,
+      face: s.face, art: artOf(region, s.id),
     })),
   }));
   return new Map(list.map((s) => [s.id, s]));
@@ -177,9 +178,9 @@ export const loadForecast = (): Promise<Forecast> => cached(`${V}:forecast`, 24 
 });
 
 const CARDS: Record<string, NoblePhantasm['card']> = { 1: 'arts', 2: 'buster', 3: 'quick', arts: 'arts', buster: 'buster', quick: 'quick' };
-/** A servant's first Noble Phantasm (its id is the servant's + 1). A JP text left in Japanese is dropped. */
-export const loadNp = (region: Region, svtId: number): Promise<NoblePhantasm> => cached(`${V}:np:${region}:${svtId}`, 30 * DAY * 1000, async () => {
-  const d = await atlas<RawNp>(`/nice/${region}/NP/${svtId + 1}?lang=en`);
+/** A Noble Phantasm by its id (a servant's first one is the servant's id + 1). A JP text left in Japanese is dropped. */
+export const loadNp = (region: Region, npId: number): Promise<NoblePhantasm> => cached(`${V}:np:${region}:${npId}`, 30 * DAY * 1000, async () => {
+  const d = await atlas<RawNp>(`/nice/${region}/NP/${npId}?lang=en`);
   const dmg = d.functions?.find((f) => f.funcType.startsWith('damageNp'));
   const name = clean(d.name), effect = clean(d.detail);
   return {
