@@ -4,6 +4,7 @@ import { NumberInput } from '../app/NumberInput';
 import { useRegionData } from '../app/RegionData';
 import { DEFAULT_SETTINGS, getSettings, saveSettings, type Settings } from '../app/settings';
 import { IdbRosterStore } from '../roster/store';
+import { defaultMc } from '../solverui/members';
 import { useT } from '../i18n';
 
 const inp = 'w-24 rounded border border-gold-500/30 bg-night-950 px-2 py-1 text-sm text-night-50 focus:border-gold-400 focus:outline-none';
@@ -53,6 +54,19 @@ export function SettingsPage() {
           {t.autoTime}
         </label>
         {s.maxTimeS !== null && <Num label={t.maxTime} value={s.maxTimeS} min={1} max={600} onChange={(v) => update({ ...s, maxTimeS: v })} />}
+        {data && (
+          <label className="flex flex-col gap-1 text-xs text-night-300">{t.startMc}
+            <select className={`${inp} w-full max-w-sm`} value={defaultMc(data.mcs, s.mcId)?.id} onChange={(e) => update({ ...s, mcId: Number(e.target.value) })}>
+              {data.mcs.map((m) => <option key={m.id} value={m.id}>{m.name.replace(/^(Mystic Code: |魔術礼装･)/, '')}</option>)}
+            </select>
+          </label>
+        )}
+        <label className="flex items-center gap-3 text-sm">
+          <input type="checkbox" checked={s.maxCost !== null} onChange={(e) => update({ ...s, maxCost: e.target.checked ? 115 : null })} />
+          {t.knowCost}
+        </label>
+        {s.maxCost !== null && <Num label={t.maxCost} value={s.maxCost} min={20} max={200} onChange={(v) => update({ ...s, maxCost: v })} />}
+        <p className="text-xs text-night-400">{t.maxCostHelp}</p>
       </section>
 
       <section className="panel space-y-3">

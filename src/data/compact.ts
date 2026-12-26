@@ -1588,6 +1588,7 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     face: faceOf(svt.extraAssets?.faces?.ascension),
     className: svt.className, attribute: svt.attribute, traits: svt.traits.map((t: any) => t.id),
     rarity: svt.rarity ?? 0,
+    ...(typeof svt.cost === 'number' && { cost: svt.cost }),
     atkGrowth: svt.atkGrowth,
     npId: currentNp(svt)?.id, atkMax: svt.atkMax, hpMax: svt.hpMax,
     skills,
@@ -1663,6 +1664,7 @@ export function compactCE(ce: any, triggers?: TriggerLookup, report?: PartDrops[
   const dropsBase: string[] = [], dropsMlb: string[] = [];
   const out: CompactCE = {
     id: ce.id, collectionNo: ce.collectionNo, name: ce.name, face: faceOf(ce.extraAssets?.faces?.equip),
+    ...(typeof ce.cost === 'number' && { cost: ce.cost }),
     atkGrowth: ce.atkGrowth,
     effects: conv(false, dropsBase), effectsMlb: conv(true, dropsMlb),
     unsupported: [...new Set(unsupported)],

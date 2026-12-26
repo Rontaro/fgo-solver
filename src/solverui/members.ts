@@ -35,8 +35,9 @@ export function supportMember(svt: CompactServant, key: string, ce: CeChoice = N
   return ownedToMember({ collectionNo: svt.collectionNo, lv, npLv: d.npLv, skillLv: [...d.skillLv], append2Lv: 0, fou: d.fou }, svt, key, ce, form);
 }
 
-export function defaultMc(mcs: CompactMC[]): CompactMC | undefined {
-  return mcs.find((m) => m.name === 'Chaldea Combat Uniform') ?? mcs.find((m) => m.id === 20) ?? mcs[0];
+/** The Mystic Code to start with: the user's choice (settings), else Decisive Battle, else the Combat Uniform. */
+export function defaultMc(mcs: CompactMC[], chosen: number | null = getSettings().mcId): CompactMC | undefined {
+  return mcs.find((m) => m.id === chosen) ?? mcs.find((m) => m.id === 210) ?? mcs.find((m) => m.id === 20) ?? mcs[0];
 }
 
 /** Whether something of it that matters to a 3T is not computed: taking debuffs off the party never decides one. */

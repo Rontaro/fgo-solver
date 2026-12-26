@@ -281,6 +281,8 @@ export interface CompactServant {
   face: string;            // icon URL on the Atlas CDN ('' if none)
   className: string; attribute: string; traits: number[];
   rarity: number;          // 0..5 stars (Atlas `rarity`)
+  /** Party cost (Atlas `cost`). */
+  cost?: number;
   atkGrowth: number[];
   /** For the servant's card in the catalog: its current NP (Atlas id), ATK and HP at the rarity's max level. */
   npId?: number; atkMax?: number; hpMax?: number;
@@ -359,6 +361,8 @@ export interface PartUnsupported {
 export interface CompactCE {
   id: number; collectionNo: number; name: string;
   face: string;            // icon URL on the Atlas CDN ('' if none)
+  /** Party cost (Atlas `cost`). */
+  cost?: number;
   atkGrowth: number[];
   effects: Effect[];
   effectsMlb: Effect[];

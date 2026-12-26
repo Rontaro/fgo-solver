@@ -7,12 +7,18 @@ export interface SupportDefaults { lv: number; npLv: number; skillLv: [number, n
 export interface Settings {
   /** Default search time limit in seconds; null = the built-in default. */
   maxTimeS: number | null;
+  /** The Mystic Code to start with (id); null = Decisive Battle, or the Combat Uniform where there is none. */
+  mcId: number | null;
+  /** The most a party may cost, from the game's party screen; null = not said. */
+  maxCost: number | null;
   /** Stats assumed for support servants (friend supports). */
   support: SupportDefaults;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   maxTimeS: null,
+  mcId: null,
+  maxCost: null,
   support: { lv: 90, npLv: 1, skillLv: [10, 10, 10], fou: 1000 },
 };
 
@@ -28,6 +34,8 @@ export function normalize(raw: unknown): Settings {
   const sk = Array.isArray(s.skillLv) ? s.skillLv : d.skillLv;
   return {
     maxTimeS: r.maxTimeS === null || r.maxTimeS === undefined ? null : int(r.maxTimeS, 1, 600, 20),
+    mcId: typeof r.mcId === 'number' && Number.isInteger(r.mcId) && r.mcId > 0 ? r.mcId : null,
+    maxCost: typeof r.maxCost === 'number' && Number.isInteger(r.maxCost) && r.maxCost >= 20 && r.maxCost <= 200 ? r.maxCost : null,
     support: {
       lv: int(s.lv, 1, 120, d.lv), npLv: int(s.npLv, 1, 5, d.npLv), fou: int(s.fou, 0, 2000, d.fou),
       skillLv: [0, 1, 2].map((i) => int(sk[i], 1, 10, d.skillLv[i])) as [number, number, number],
