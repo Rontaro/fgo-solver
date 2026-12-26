@@ -1,6 +1,6 @@
 // Explicit .ts: scripts/build-data.mjs loads this file with Node directly (type stripping).
 import { FORM_HIDES, formOfLimit, type FormHides } from './forms.ts';
-import { STATUS_TRAITS } from './status.ts';
+import { PIERCE, STATUS_TRAITS } from './status.ts';
 import type {
   EventBonus, Card, Effect, EffectKind, TargetKind, Skill, NoblePhantasm,
   CompactServant, CompactCE, CompactMC, LevelVal, EventPassive, Deferred, PartUnsupported, Farm, FarmKind } from './types';
@@ -72,8 +72,8 @@ const IGNORED_BUFFS_ALLY = new Set([
   // Seals one card type (Nocknarea S3 "Arts Seal"): Chaldea checks it only in
   // canCommandCard, never in canNP, so it blocks face cards, never the NP.
   'donotActCommandtype',
-  // Hit through enemy invincible/evade: it can only help (the only enemy
-  // invincible we model, Oberon's NP, is counted as 0 damage: conservative).
+  // Hit through enemy invincible/evade: it can only help (pierceInvincible for
+  // some turns is a mark, see PIERCE; the rest is dropped: conservative).
   'pierceInvincible', 'breakAvoidance',
   // Ignores the enemy's damage cut (Sojuro's NP): we keep the cut, an under-estimate.
   'pierceSubdamage',
@@ -362,6 +362,7 @@ function classify(f: any, ctx: Ctx = { depth: 0, flip: false }): Class {
     // Guts: survival only, but its trait (3024) is checked by others: a mark at depth 0, else ignored.
     // Invincible: survival only, but Charlemagne S1 checks its trait (3022) on himself: a mark too.
     if (side === 'ally' && t === 'invincible' && ctx.depth === 0 && !ctx.flip && markTraitsOf(f).length) return { cls: 'apply', kind: 'mark' };
+    if (side === 'ally' && t === 'pierceInvincible' && ctx.depth === 0 && !ctx.flip && markTraitsOf(f).length && svalSets(f).every((set) => set.every((v: any) => (v.Count ?? -1) < 0))) return { cls: 'apply', kind: 'mark' };
     if (side === 'ally' && (t === 'guts' || t === 'gutsRatio')) return ctx.depth === 0 && !ctx.flip && markTraitsOf(f).length ? { cls: 'apply', kind: 'mark' } : { cls: 'ignore' };
     if (side === 'enemy' && ENEMY_DEBUFF_KIND[t] && ctx.depth === 0 && !ctx.flip) return { cls: 'apply', kind: ENEMY_DEBUFF_KIND[t] };
     // A status some buffs check (burn, curse...): recorded on the enemy.
@@ -622,8 +623,8 @@ function pullTraits(funcs: any[]): Set<number> {
 
 /** artsBuff, busterBuff, quickBuff (engine CARD_BUFF). */
 const CARD_BUFF_TRAITS = new Set([3092, 3093, 3094]);
-/** Buff traits a mark carries (EffectKind mark): guts (3024), invincible (3022). */
-const MARK_TRAITS = new Set([3024, 3022]);
+/** Buff traits a mark carries (EffectKind mark): guts (3024), invincible (3022), ignore invincible (3059). */
+const MARK_TRAITS = new Set([3024, 3022, PIERCE]);
 const markTraitsOf = (f: any): number[] => (f.buffs?.[0]?.vals ?? []).map((t: any) => t.id).filter((id: number) => MARK_TRAITS.has(id));
 /** A guts buff: its own conditions (who may revive it) do not matter to a mark. */
 function markNorm(f: any): any {
@@ -1656,6 +1657,10 @@ function crossTarget(svt: any, others: Map<number, any> | undefined): any | null
   return again ? null : t;
 }
 
+/** A servant's traits, with those Atlas lists apart (traitAdd): the ones it always has, no event, ascension or date still to come (Koyanskaya of Dark: 2821). */
+const traitsOf = (svt: any, now = Date.now() / 1000): number[] => [...new Set<number>([...svt.traits.map((t: any) => t.id),
+  ...(svt.traitAdd ?? []).filter((a: any) => !a.eventId && a.condType === 'none' && a.limitCount === -1 && a.startedAt <= now && now < a.endedAt)
+    .flatMap((a: any) => a.trait.map((t: any) => t.id))])];
 const passivesOf = (svt: any, opts: ConvOpts, unsupported: string[], drops: string[], castBlock: Set<number>): Effect[] =>
   svt.classPassive.flatMap((p: any) => convertFunctions(p.functions.filter((f: any) => {
     const tv = castBlockOf(f);
@@ -1674,7 +1679,7 @@ const passivesOf = (svt: any, opts: ConvOpts, unsupported: string[], drops: stri
 export function compactServant(svt: any, triggers?: TriggerLookup, report?: PartDrops[], others?: Map<number, any>): CompactServant {
   const unsupported: string[] = [];
   // appendPassive num 100..104 = append 1..5; append 2 (num 101) is "Load Magical Energy".
-  const selfTraits = new Set<number>(svt.traits.map((t: any) => t.id));
+  const selfTraits = new Set<number>(traitsOf(svt));
   const hides = FORM_HIDES[svt.id];
   const cross = hides ? null : crossTarget(svt, others);
   // Field traits its own skills / NPs add: passive buffs keyed on them wait for the field.
@@ -1729,7 +1734,7 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
       forms = {
         low: high,
         high: {
-          skills: skillsOf(cross.skills, cOpts), np: npOf(cross, unsupported, cOpts), atkGrowth: cross.atkGrowth, traits: cross.traits.map((t: any) => t.id),
+          skills: skillsOf(cross.skills, cOpts), np: npOf(cross, unsupported, cOpts), atkGrowth: cross.atkGrowth, traits: traitsOf(cross),
           ...(cross.attribute !== svt.attribute && { attribute: cross.attribute }),
         },
       };
@@ -1742,7 +1747,7 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
   return {
     id: svt.id, collectionNo: svt.collectionNo, name: svt.name,
     face: faceOf(svt.extraAssets?.faces?.ascension),
-    className: svt.className, attribute: svt.attribute, traits: svt.traits.map((t: any) => t.id),
+    className: svt.className, attribute: svt.attribute, traits: traitsOf(svt),
     rarity: svt.rarity ?? 0,
     ...(typeof svt.cost === 'number' && { cost: svt.cost }),
     atkGrowth: svt.atkGrowth,

@@ -150,3 +150,18 @@ it('a state given to the allies and asked for by another skill (Elisa S1, then S
   };
   expect([gauges([1, 2]).slice(0, 2), gauges([2, 1]).slice(0, 2)]).toEqual([[0, 2000], [0, 0]]);
 });
+
+it('traits Atlas lists apart count, when they are always there (Koyanskaya of Dark has her own S2 trait)', () => {
+  const add = (id: number, over: object) => ({ idx: id, trait: [{ id }], limitCount: -1, condType: 'none', condId: 0, condNum: 0, eventId: 0, startedAt: 0, endedAt: 9e9, ...over });
+  const s = compactServant({ ...(castoriaRaw as any), traitAdd: [add(2821, {}), add(91, { eventId: 5 }), add(92, { limitCount: 3 }), add(93, { endedAt: 1 }), add(94, { condType: 'questClear' })] }) as CompactServant;
+  expect(s.traits.filter((t) => [2821, 91, 92, 93, 94].includes(t))).toEqual([2821]);
+});
+
+it("after an NP that leaves the enemies invincible (Oberon's) only who ignores invincible hurts them", () => {
+  const sk = [{ id: 1, num: 1, priority: 1, coolDown: Array(10).fill(8), script: {}, functions: [f('addStateShort', 'self', { Turn: 3, Count: -1 }, { buffs: [{ ...buff('pierceInvincible'), vals: [{ id: 3059 }] }] })] }];
+  const s = compactServant({ ...(castoriaRaw as any), id: 9927, collectionNo: 9927, classPassive: [], appendPassive: [], skills: sk, noblePhantasms: [td(901, '1', 3000)] }) as CompactServant;
+  const b0 = initBattle([m(s)], mcCombat, 10, { waves: [[{ ...foe, hp: 1e9 }]] }, constants);
+  const b = { ...b0, front: b0.front.map((u) => u && { ...u, gauge: 10000 }), enemies: b0.enemies.map((e) => ({ ...e, invincible: true as const })) };
+  expect(fireNp(b, 'me').state.enemies[0]!.hp).toBe(1e9);
+  expect(fireNp(castSkill(b, 'me', 1), 'me').state.enemies[0]!.hp).toBeLessThan(1e9);
+});

@@ -1,7 +1,11 @@
+import { PIERCE } from '../data/status';
 import type { Effect, LevelVal, NoblePhantasm } from '../data/types';
 import { npDamage } from './damage';
 import { splitHits, hitsOnEnemy, npGainPerHit } from './npgain';
-import { MAX_STARS, affKey, effectActive, applyEffect, canNp, syncAuras, triangleOf, mods, buffApplies, charge, livingSlots, refillField, chooseTarget, npTarget, debuffSum, consumeDebuffs, type BattleState, type Buff, type EffectDraft, type Enemy } from './state';
+import { MAX_STARS, affKey, effectActive, applyEffect, canNp, syncAuras, triangleOf, mods, buffApplies, charge, livingSlots, refillField, chooseTarget, npTarget, debuffSum, consumeDebuffs, type BattleState, type Buff, type EffectDraft, type Enemy, type Unit } from './state';
+
+/** Its NP hurts invincible enemies (a pierceInvincible buff on it). */
+export const ignoresInvincible = (u: Unit): boolean => u.buffs.some((b) => b.kind === 'mark' && !!b.buffTraits?.includes(PIERCE));
 
 export interface NpResult { state: BattleState; killedAll: boolean; minMargin: number; }
 
@@ -115,6 +119,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   const mult = np.mult[ocLv - 1][npLv - 1];
   const used = new Set<Buff>();
   const enemies: Enemy[] = pre.enemies!.slice();
+  const pierces = ignoresInvincible(u);
   let gauge = u.gauge;
   let minMargin = Infinity;
   for (const ti of targets) {
@@ -127,8 +132,9 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
     const defMod = (t.defUp ?? 0) - debuffSum(t, 'defDown', np.card);
     for (const b of u.buffs) if (b.count > 0 && buffApplies(b, t, np.card)) used.add(b);
     const se = specificRate(np, u.svt.traits, t, (tab) => tab[ocLv - 1][npLv - 1], u.svt.rarity, u.buffs);
-    // Invincible (Oberon's NP earlier this turn): no damage, and no refund counted.
-    const damage = t.invincible ? 0 : npDamage({
+    // Invincible (Oberon's NP earlier this turn): no damage, and no refund counted, unless the shooter ignores it.
+    const safe = t.invincible && !pierces;
+    const damage = safe ? 0 : npDamage({
       atk: u.atk, mult, card: np.card, cardMod: m.cardMod,
       classAtk: a.classAtk, triangle: triangleOf(u, t, a.triangle), attribute: a.attribute,
       atkMod: m.atkMod, defMod, npDmgMod: m.npDmgMod, powerMod: m.powerMod,
@@ -136,7 +142,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
     });
     minMargin = Math.min(minMargin, damage / t.hp);
     const split = splitHits(damage, np.hits), { hits, hpLeft } = hitsOnEnemy(t.full ?? t.hp, split);
-    if (!t.invincible) {
+    if (!safe) {
       const gain = { npRate: np.npRate[npLv - 1], card: np.card, cardMod: m.cardMod, tdRate: t.tdRate, npGainMod: m.npGainMod };
       for (const h of hits) gauge = charge(npLv, gauge, npGainPerHit({ ...gain, overkill: h.overkill }));
     }

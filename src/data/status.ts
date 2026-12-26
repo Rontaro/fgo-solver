@@ -12,5 +12,7 @@
  * 3005 (ANY_DEBUFF): any debuff at all, DEF down and card resist down included
  * (Arjuna Alter S1, whose NP puts Buster resist down before it hits).
  */
+/** "Ignore Invincible" (pierceInvincible), kept as a mark: its holder's NP hurts enemies Oberon's NP made invincible. */
+export const PIERCE = 3059;
 export const ANY_DEBUFF = 3005;
 export const STATUS_TRAITS: ReadonlySet<number> = new Set([ANY_DEBUFF, 3010, 3011, 3012, 3015, 3025, 3026, 3039, 3045, 3047, 3049, 3052, 3087]);

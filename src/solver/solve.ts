@@ -1,11 +1,11 @@
 import type { Card, CompactMC, Constants, Effect, Skill } from '../data/types';
 import { inForm } from '../data/forms';
 import { npsOf, typesOf } from '../data/np-types';
-import { ANY_DEBUFF, STATUS_TRAITS } from '../data/status';
+import { ANY_DEBUFF, PIERCE, STATUS_TRAITS } from '../data/status';
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
 import { CARD_BUFF, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
-import { fireNp } from '../engine/np';
+import { fireNp, ignoresInvincible } from '../engine/np';
 import { npGainPerHit } from '../engine/npgain';
 import { cutUntil, damageBound, mcUpMost, statusMost, usesUntil, forDamage, type BoundCtx } from './bound';
 import type { UpgradeHints } from './upgrades';
@@ -491,6 +491,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const seals = (s: BattleState, m: Move) => effectsOf(s, m).some((e) => (e.kind === 'sealSkill' || e.kind === 'stun') && !e.deferred && e.target !== 'enemy' && e.target !== 'enemyAll');
   // Traits that conditions of the team check (Effect.holderTraits): marks carrying them matter.
   const markChecked = new Set(team.flatMap((m) => [...m.svt.skills.flatMap((k) => skillEffects(k)), ...(m.svt.np?.extra ?? []), ...(m.svt.supportNp?.extra ?? [])].flatMap((e) => e.holderTraits ?? [])));
+  // Ignoring invincible matters beside an NP that leaves the enemies invincible (Oberon).
+  if (team.some((m) => npsOf(m.svt).some((np) => np.extra.some((e) => e.kind === 'enemyInvincible')))) markChecked.add(PIERCE);
   /** Traits some skill of the team looks for among the allies on the field (Effect.allies). */
   const alliesAsked = new Set(team.flatMap((m) => m.svt.skills.flatMap(skillEffects).flatMap((e) => e.allies?.traits ?? [])));
   /** A card up counts for whoever has it, whatever its NP, when somebody's NP asks for one (Yui Shousetsu). */
@@ -1418,8 +1420,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         }
         cur().push(step);
         if (r.killedAll) waveCleared(r.state);
-        // Survivors made invincible (Oberon's NP): no later NP can clear this turn.
-        else if (depth + 1 < MAX_NP_PER_TURN && !r.state.field.some((ei) => ei >= 0 && r.state.enemies[ei].invincible)) fireSeq(r.state, used | (1 << slot), depth + 1, start, first);
+        // Survivors made invincible (Oberon's NP): no later NP can clear this turn, but one that ignores it.
+        else if (depth + 1 < MAX_NP_PER_TURN && (!r.state.field.some((ei) => ei >= 0 && r.state.enemies[ei].invincible)
+          || r.state.front.some((o, i) => o && i !== slot && !(used & (1 << i)) && o.gauge >= 10000 && ignoresInvincible(o)))) fireSeq(r.state, used | (1 << slot), depth + 1, start, first);
         else recordShort(r.state);
         cur().pop();
         if (firstStep) cur()[first] = firstStep;
