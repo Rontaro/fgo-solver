@@ -2,7 +2,7 @@ import type { CompactMC, Constants, Effect } from '../data/types';
 import { inForm } from '../data/forms';
 import { typesOf, withNp } from '../data/np-types';
 import { STATUS_TRAITS } from '../data/status';
-import { affKey, affinity, effectActive, isEnemyDebuff, layoutOf, skillEffects, usableServant, type BattleState, type Buff, type Enemy, type Quest, type Unit } from '../engine/state';
+import { affKey, affinity, effectActive, isEnemyDebuff, debuffLands, layoutOf, skillEffects, usableServant, type BattleState, type Buff, type Enemy, type Quest, type Unit } from '../engine/state';
 import { npDamage } from '../engine/damage';
 import { specificRate } from '../engine/np';
 
@@ -245,10 +245,10 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
       // Our debuffs on the enemies (not scaled by buffRate, which only acts on
       // its holder's buffs): any we may still cast reaches every debuffable
       // enemy (optimistic); the ones already on the wave's enemies count there.
-      const putDebuff = (x: { kind: string; cards?: readonly string[] }, v: number, only = -1) => {
+      const putDebuff = (x: { kind: string; cards?: readonly string[]; rate?: number }, v: number, only = -1) => {
         if (!isEnemyDebuff(x.kind as Effect['kind']) || (x.cards && !x.cards.includes(np.card))) return;
         const f = x.kind === 'defDown' ? DEF : RES;
-        for (let i = 0; i < ne; i++) if ((only < 0 || only === i) && !enemies[i]!.noDebuff) sum[i * FIELDS + f]! += v;
+        for (let i = 0; i < ne; i++) if ((only === i || (only < 0 && debuffLands(enemies[i]!, x)))) sum[i * FIELDS + f]! += v;
       };
       if (W === T) enemies.forEach((en, i) => { for (const d of en.debuffs ?? []) if (d.count !== 0) putDebuff(d, d.value, i); });
       // Live buffs still active on wave W (a buff on a back unit is frozen there: counted).

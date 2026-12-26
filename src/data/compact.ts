@@ -1214,6 +1214,8 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     if (opts.npExtras && sets.length === 5 && sets.some((s) => JSON.stringify(s) !== JSON.stringify(svals))) {
       e.oc = sets.map((s, i) => lvOf(s, setOk[i]));
     }
+    // The lowest Rate at any level and overcharge.
+    const sureRate = Math.min(...sets.flat().map((v: any) => v.Rate ?? 1000));
     if (isState) {
       const b = f.buffs[0];
       const self: number[] = (b.ckSelfIndv ?? []).map((t: any) => t.id);
@@ -1222,6 +1224,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
         // A condition on the enemy (charm: female only) or the attacker: dropped.
         if (self.length || op.length) { drop('holderTrait:' + c.kind); continue; }
         e.buffTraits = statusTraitsOf(f);
+        if (sureRate > 1000) e.rate = sureRate;
       } else if (c.kind === 'defDown' || c.kind === 'cardResDown') {
         // On the enemy: ckOpIndv = the attacking card (or attacker traits),
         // ckSelfIndv = traits the enemy must have. Only card conditions are
@@ -1229,6 +1232,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
         const cards = op.map((id) => CARD_BY_TRAIT[id]).filter(Boolean);
         if (self.length || cards.length !== op.length) { drop('holderTrait:' + c.kind); continue; }
         if (cards.length) e.cards = cards;
+        if (sureRate > 1000) e.rate = sureRate;
       } else if (self.length && self.every((id) => CARD_BY_TRAIT[id] || id === EXTRA_TRAIT)) {
         // On some cards (any kind of buff: Atlas Institute's Arts NP damage up).
         // Extra attacks only: never on an NP card, so nothing is lost.

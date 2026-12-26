@@ -4,7 +4,7 @@ import { npsOf, typesOf } from '../data/np-types';
 import { ANY_DEBUFF, STATUS_TRAITS } from '../data/status';
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
-import { CARD_BUFF, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit } from '../engine/state';
+import { CARD_BUFF, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
 import { fireNp } from '../engine/np';
 import { npGainPerHit } from '../engine/npgain';
 import { cutUntil, damageBound, mcUpMost, usesUntil, forDamage, type BoundCtx } from './bound';
@@ -832,7 +832,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         }
         if (!isEnemyDebuff(e.kind)) continue;
         const hit = e.target === 'enemyAll' ? s.field.filter((ei) => ei >= 0 && s.enemies[ei].hp > 0) : [soleTarget(s)].filter((ei) => ei >= 0);
-        if (hit.some((ei) => !s.enemies[ei].noDebuff) && s.front.some((u) => !!u && npsOf(u.svt).some((np) => statusChecked.has(ANY_DEBUFF) || !e.cards || e.cards.includes(np.card)))) relevant = true;
+        if (hit.some((ei) => debuffLands(s.enemies[ei], e)) && s.front.some((u) => !!u && npsOf(u.svt).some((np) => statusChecked.has(ANY_DEBUFF) || !e.cards || e.cards.includes(np.card)))) relevant = true;
         continue;
       }
       // A deferred effect runs at the end of turn wave + wait - 1: too late if that is the last turn or later.
@@ -1124,9 +1124,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     }
     return best === Infinity ? 10000 : best;
   }
-  /** The gauge u still misses for 100% after every charge left in moves[pos..] (gaugeShortfall). */
+  /** The gauge u still misses to fill (99% is enough: state.ts charge) after every charge left in moves[pos..] (gaugeShortfall). */
   function needOf(s: BattleState, pos: number, moves: readonly Move[], u: Unit, cut: number): number {
-    let need = 10000 - u.gauge;
+    let need = GAUGE_FULL_FROM - u.gauge;
     for (let p = pos; p < moves.length && need > 0; p++) {
       const m = moves[p];
       if (m.kind === 'skill') {
@@ -1233,7 +1233,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
           if (e.target === 'ptAll' || (e.target === 'ptOne' && x.target === u.key) ||
             (caster && (e.target === 'self' ? caster.key === u.key : e.target === 'ptOther' && caster.key !== u.key))) g += v;
         }
-        return g === 0 || Math.floor((u.gauge - g) / 10000) === Math.floor(u.gauge / 10000);
+        // Without it the 99% rounding (at most 1%) may be missing too: it only counts for the 200% and 300% levels.
+        const rest = u.gauge - g;
+        return g === 0 || Math.floor((rest < 20000 ? rest : rest - (10000 - GAUGE_FULL_FROM)) / 10000) === Math.floor(u.gauge / 10000);
       });
       if (wasted) return true;
     }
@@ -1325,7 +1327,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
             const n = usesUntil(from, W, Math.max(0, s.mcCd[i]! - (from - T)), k.cooldown[mcIdx]!, 0);
             if (n) got += n * Math.ceil(chargeTo(k.effects, mcIdx, null, u) * up / 1000);
           });
-          if (got < shots * 10000) { record({ wave: W + 1, turn: W + 1, reason: 'no NP charged', gaugeShort: shots * 10000 - got }); stats.boundPrunes++; return true; }
+          if (got < shots * GAUGE_FULL_FROM) { record({ wave: W + 1, turn: W + 1, reason: 'no NP charged', gaugeShort: shots * GAUGE_FULL_FROM - got }); stats.boundPrunes++; return true; }
         }
         if (W < lastWave && fires(key, W)) base += refundMost(start, u, W);
       }
@@ -1365,7 +1367,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     // A charged support NP that charges the others may fill a shooter.
     const fills = s.front.some((u) => !!u && u.gauge >= 10000 && canNp(u) && supportCharge(u) > 0);
     if (!shooters.some((u) => u.gauge >= 10000) && !(fills && shooters.length)) {
-      const short = shooters.length ? Math.min(...shooters.map((u) => 10000 - u.gauge)) : 10000;
+      const short = shooters.length ? Math.min(...shooters.map((u) => Math.max(1, GAUGE_FULL_FROM - u.gauge))) : 10000;
       record({ wave: s.wave + 1, turn: s.turn, reason: shooters.length ? 'no NP charged' : 'no damaging NP on the front line', gaugeShort: short });
       return;
     }

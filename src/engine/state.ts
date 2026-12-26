@@ -106,6 +106,10 @@ export interface EnemyDebuff {
 }
 export const isEnemyDebuff = (k: EffectKind): k is EnemyDebuff['kind'] => k === 'defDown' || k === 'cardResDown';
 
+/** Whether a debuff lands for sure: the enemy resists none, or less than what the debuff's Rate has above 100% (Chaldea: Rate - resist >= 1000). */
+export const debuffLands = (en: Pick<Enemy, 'noDebuff' | 'resist'>, e: Pick<Effect, 'rate'>): boolean =>
+  !en.noDebuff || (en.resist !== undefined && (e.rate ?? 1000) - en.resist >= 1000);
+
 /** Sum of the enemy's debuffs of this kind that apply to an attack with this card. */
 export function debuffSum(e: Enemy, kind: EnemyDebuff['kind'], card: Card): number {
   let v = 0;
@@ -314,6 +318,13 @@ export function refillField<S extends Pick<BattleState, 'enemies' | 'field' | 'r
  * (lib/app/battle/models/svt_entity.dart, getNPCap) on FULL_TD_POINT = 10000.
  */
 export const gaugeCap = (npLv: number): number => 10000 * (npLv <= 1 ? 1 : npLv < 5 ? 2 : 3);
+/** A charge that brings the gauge to 99% or more fills it to 100% (Chaldea npPityThreshold). */
+export const GAUGE_FULL_FROM = 9900;
+/** The gauge after one change: capped, never below 0, and rounded up to 100% from 99% when it is a charge. */
+export function charge(npLv: number, gauge: number, by: number): number {
+  const g = Math.max(0, Math.min(gaugeCap(npLv), gauge + by));
+  return by > 0 && g >= GAUGE_FULL_FROM && g < 10000 ? 10000 : g;
+}
 
 export interface Mods {
   atkMod: number; cardMod: number; npDmgMod: number; powerMod: number;
@@ -423,8 +434,8 @@ function effectOn(u: Unit, e: Effect, v: LevelVal): Unit {
     const p: Pending = { e, v, wait: delay ? e.deferred.turns : 1, times: delay ? 1 : e.deferred.turns };
     return { ...u, pending: [...u.pending, p] };
   }
-  if (e.kind === 'gainNp') return { ...u, gauge: Math.min(gaugeCap(u.npLv), u.gauge + v.value) };
-  if (e.kind === 'multiplyNp') return { ...u, gauge: Math.min(gaugeCap(u.npLv), u.gauge + Math.trunc(u.gauge * v.value / 1000)) };
+  if (e.kind === 'gainNp') return { ...u, gauge: charge(u.npLv, u.gauge, v.value) };
+  if (e.kind === 'multiplyNp') return { ...u, gauge: charge(u.npLv, u.gauge, Math.trunc(u.gauge * v.value / 1000)) };
   if (e.kind === 'lossNp') return { ...u, gauge: Math.max(0, u.gauge - v.value) };
   if (e.kind === 'clearBuffs') {
     // Positive buffs from skills / NPs go; passive ones, demerits (negative values,
@@ -450,7 +461,7 @@ function effectOn(u: Unit, e: Effect, v: LevelVal): Unit {
   }
   if (e.kind === 'gainNpPerBuff') {
     const n = u.buffs.filter((b) => b.kind === 'traitBuff' && b.buffTraits?.some((t) => e.buffTraits?.includes(t))).length;
-    return n ? { ...u, gauge: Math.min(gaugeCap(u.npLv), u.gauge + v.value * n) } : u;
+    return n ? { ...u, gauge: charge(u.npLv, u.gauge, v.value * n) } : u;
   }
   if (e.kind === 'traitBuff') {
     // At most stackMax buffs sharing one of its traits (Atlas SameBuffLimitNum): more fail.
@@ -542,7 +553,9 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     }
     const lands = (ei: number): boolean => {
       const { tries, fails = 0 } = es[ei];
-      if (tries === undefined) return !es[ei].noDebuff;
+      if (tries === undefined) return debuffLands(es[ei], e);
+      // Weighing a line (solver/likely.ts): one that beats the resistance is no try.
+      if (debuffLands({ ...es[ei], noDebuff: true }, e)) return true;
       es[ei] = { ...es[ei], tries: tries + 1 };
       return tries < 31 && !((fails >> tries) & 1);
     };
@@ -695,14 +708,14 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
         if (e.target === 'self' || e.target === 'ptAll' || e.target === 'ptOther') party.push({ e, v, holder: m.key, castBlocked });
         continue;
       }
-      if (e.kind === 'gainNp') gauge += v.value;
+      if (e.kind === 'gainNp') gauge = charge(m.npLv, gauge, v.value);
       // An entry trigger's buff is an ordinary (removable) buff, as in game.
       else if (isBuffKind(e.kind) && !castBlocked) buffs.push(e.entry ? toBuff(e, e.kind, v) : { ...toBuff(e, e.kind, v), passive: true });
     }
     return {
       key: m.key, svt, lv: m.lv, npLv: m.npLv, skillLv: [...m.skillLv],
       atk: m.svt.atkGrowth[m.lv - 1] + m.fou + (m.ce ? m.ce.atkGrowth[m.ceLv - 1] : 0),
-      gauge: Math.min(gaugeCap(m.npLv), gauge), cd: [0, 0, 0], buffs, pending: NO_PENDING,
+      gauge, cd: [0, 0, 0], buffs, pending: NO_PENDING,
       ...(reload > 0 && { reload, reloaded: 0 }),
       ...(m.svt.hp && { hp: m.svt.hp[m.lv - 1] }),
       ...(castBlocked && { castBlocked: true as const }),
@@ -719,7 +732,7 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
         : (e.full || i < 3) && (e.target === 'ptAll' || u.key !== holder);
       if (!reach || (e.holderTraits && !u.svt.traits.some((t) => e.holderTraits!.includes(t)))) return;
       if (e.kind === 'gainNp') {
-        if (!e.onField) units[i] = { ...u, gauge: Math.min(gaugeCap(u.npLv), u.gauge + v.value) };
+        if (!e.onField) units[i] = { ...u, gauge: charge(u.npLv, u.gauge, v.value) };
       } else if (isBuffKind(e.kind) && !castBlocked) {
         const b = toBuff(e, e.kind, v);
         (u.buffs as Buff[]).push(e.onField ? { ...b, src: holder, passive: true } : e.entry ? b : { ...b, passive: true });
@@ -898,7 +911,7 @@ function tick(u: Unit): Unit | null {
 function regainNp(u: Unit): Unit {
   let add = 0;
   for (const b of u.buffs) if (b.kind === 'regainNp') add += b.value;
-  return add ? { ...u, gauge: Math.max(0, Math.min(gaugeCap(u.npLv), u.gauge + add)) } : u;
+  return add ? { ...u, gauge: charge(u.npLv, u.gauge, add) } : u;
 }
 
 export function endTurn(state: BattleState): BattleState {
@@ -912,7 +925,7 @@ export function endTurn(state: BattleState): BattleState {
   const front = state.front.map((u) => (u ? tick(regainNp(u)) : null));
   // Charge at the turn end for everybody on the field (Deferred.aura).
   const all = state.front.reduce((n, u) => n + (u?.pending ?? []).reduce((a, p) => a + (p.e.deferred?.aura && p.wait <= 1 ? p.v.value : 0), 0), 0);
-  if (all) front.forEach((u, i) => { if (u) front[i] = { ...u, gauge: Math.min(gaugeCap(u.npLv), u.gauge + all) }; });
+  if (all) front.forEach((u, i) => { if (u) front[i] = { ...u, gauge: charge(u.npLv, u.gauge, all) }; });
   // Units whose retreat is due (Effect kind retreat) go to the end of the back
   // line, in slot order, unless alone on the field; the slot refills next wave.
   let back = state.back;

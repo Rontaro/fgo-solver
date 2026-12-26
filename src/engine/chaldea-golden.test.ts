@@ -127,9 +127,8 @@ describe('Chaldea battle_test.dart golden values (JP, quest 93000406/3)', () => 
   // fou, appends 10/10/10, Magical Girl of Sapphire lv 100 MLB; Kama S1,
   // Castoria (1) S2 S3, Castoria (2) S2 S3. Her NP (damageNpStateIndividualFix,
   // supereffective vs charmed enemies) at its base rate: the caster is not
-  // charmed. Chaldea's NP gauge after it, 124.22%, includes its NP "pity"
-  // rounding (a gauge of 99%+ counts as 100%, applied hit by hit), which we do
-  // not model (it only adds charge): ours may only be lower.
+  // charmed. Chaldea's NP gauge after it, 124.22%, includes the rounding of a
+  // gauge of 99%+ to 100%, hit by hit, and her 3.8% at the turn end.
   it('Kama (Avenger) with double Altria Caster: 82,618 on the sky caster', () => {
     const kama = compactServant(kamaRaw as any);
     const sapphire = compactCE(sapphireRaw as any);
@@ -142,7 +141,7 @@ describe('Chaldea battle_test.dart golden values (JP, quest 93000406/3)', () => 
     for (const c of ['c1', 'c2']) for (const n of [2, 3] as const) s = useSkill(s, c, n, 'kama');
     const r = shoot(s, 'kama');
     expect(r.dmg).toBe(82618);
-    expect(r.gauge).toBeLessThanOrEqual(12422);
+    expect(r.gauge + 380).toBe(12422);
   });
 });
 

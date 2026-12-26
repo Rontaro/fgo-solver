@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import castoriaRaw from '../../test/fixtures/castoria.json';
-import { endTurn, initBattle, useSkill, type Quest } from '../engine/state';
+import { endTurn, initBattle, useSkill as castSkill, type Quest } from '../engine/state';
 import { altria, constants, mcCombat, member } from '../engine/test-helpers';
 import { toFgaCommand } from '../fga/command';
 import { simulate, solve } from '../solver/solve';
@@ -38,15 +38,15 @@ describe('the NP type a skill picks', () => {
     expect(s.np!.card).toBe('arts');
   });
   it('lasts its turns, then the NP is the one it starts with', () => {
-    let s = useSkill(start(raw(2)), 'me', 2, undefined, false, 'quick');
+    let s = castSkill(start(raw(2)), 'me', 2, undefined, false, 'quick');
     expect(s.front[0]!.svt.np!.card).toBe('quick');
     s = endTurn({ ...s, enemies: [] });
     expect(s.front[0]!.svt.np!.card).toBe('quick');
     s = endTurn(s);
     expect(s.front[0]!.svt.np!.card).toBe('arts');
     expect(s.front[0]!.npPick).toBeUndefined();
-    expect(useSkill(start(raw()), 'me', 2, undefined, false, 'arts').front[0]!.svt.np!.card).toBe('arts');
-    expect(() => useSkill(start(raw()), 'me', 2, undefined, false, 'extra')).toThrow();
+    expect(castSkill(start(raw()), 'me', 2, undefined, false, 'arts').front[0]!.svt.np!.card).toBe('arts');
+    expect(() => castSkill(start(raw()), 'me', 2, undefined, false, 'extra')).toThrow();
   });
   it('a type that deals no damage is left out, and its place kept (BB Dubai)', () => {
     const info = { selectTreasureDeviceInfo: [{ treasureDevices: [{ id: 901, message: 'Attack Type' }, { id: 997, message: 'Defense Type' }] }] };
@@ -63,7 +63,7 @@ describe('the NP type a skill picks', () => {
     expect(s.skills[0]).toMatchObject({ npPick: 2, effects: [{ kind: 'npDmgUp' }, { kind: 'npType' }] });
     expect(s.skills[0]!.unsupported).toBeUndefined();
     expect(s.npTypes!.map((x) => [x.pick, x.np?.aoe])).toEqual([['all', undefined], ['one', false]]);
-    const u = useSkill(start(s), 'me', 2, undefined, false, 'one').front[0]!;
+    const u = castSkill(start(s), 'me', 2, undefined, false, 'one').front[0]!;
     expect([u.svt.np!.aoe, u.npPick]).toEqual([false, { pick: 'one', turns: 3 }]);
     const cmd = (pick: string) => toFgaCommand({ turns: [[{ kind: 'skill', unit: 'me', num: 2, pick }]], margins: [], actions: 1, usesSwap: false }, [{ key: 'me', svt: s }]);
     expect([cmd('all'), cmd('one')]).toEqual(['b[Ch2A]', 'b[Ch2B]']);
@@ -98,6 +98,18 @@ it('an NP damage down for the allies is a cost, not a skill lost (Meltryllis S3)
     skills: [{ id: 3, num: 3, priority: 1, coolDown: Array(10).fill(8), script: {}, functions: [
       f('addStateShort', 'self', { Turn: 2, Count: -1, Value: 300 }, { buffs: [buff('upNpdamage')] }), f('addStateShort', 'ptOther', { Turn: 1, Count: -1, Value: 500 }, { buffs: [buff('downNpdamage')], script: { funcIndividuality: [{ id: 3114 }] } })] }] }) as CompactServant;
   expect(s.skills[0]!.unsupported).toBeUndefined();
-  const b = useSkill(initBattle([m(s), m(full, 'a')], mcCombat, 10, waves(1), constants), 'me', 3);
+  const b = castSkill(initBattle([m(s), m(full, 'a')], mcCombat, 10, waves(1), constants), 'me', 3);
   expect(b.front.map((u) => u?.buffs.map((x) => [x.kind, x.value, x.turns]))).toEqual([[['npDmgUp', 300, 2]], [['npDmgUp', -500, 1]]].concat(b.front.length > 2 ? [undefined as never] : []));
+});
+
+it('a debuff whose Rate beats the resistance lands for sure (Yamato Takeru NP, 500%)', () => {
+  const down = (Rate: number) => f('addStateShort', 'enemyAll', { Rate, Turn: 3, Count: -1, Value: 300 }, { buffs: [buff('downDefence')] });
+  const s = compactServant({ ...(castoriaRaw as any), id: 9923, collectionNo: 9923, classPassive: [], appendPassive: [],
+    skills: [5000, 1500, 1000].map((Rate, i) => ({ id: i + 1, num: i + 1, priority: 1, coolDown: Array(10).fill(8), script: {}, functions: [down(Rate)] })) }) as CompactServant;
+  expect(s.skills.map((k) => k.effects[0]!.rate)).toEqual([5000, 1500, undefined]);
+  const debuffsAfter = (num: 1 | 2 | 3, over: object) => castSkill(initBattle([m(s)], mcCombat, 10, { waves: [[{ ...foe, ...over }]] }, constants), 'me', num).enemies[0]!.debuffs?.length ?? 0;
+  const guard = (resist?: number) => ({ noDebuff: true as const, ...(resist && { resist }) });
+  expect([debuffsAfter(3, {}), debuffsAfter(3, guard(200)), debuffsAfter(2, guard(200)), debuffsAfter(2, guard(600)), debuffsAfter(1, guard(600)), debuffsAfter(1, guard())]).toEqual([1, 0, 1, 0, 1, 0]);
+  // Weighing the odds: the sure one takes no try, the others do.
+  expect([debuffsAfter(1, { resist: 200, tries: 0, fails: 1 }), debuffsAfter(3, { resist: 200, tries: 0, fails: 1 }), debuffsAfter(3, { resist: 200, tries: 0, fails: 0 })]).toEqual([1, 0, 1]);
 });

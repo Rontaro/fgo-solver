@@ -1,7 +1,7 @@
 import type { Effect, LevelVal, NoblePhantasm } from '../data/types';
 import { npDamage } from './damage';
-import { splitHits, hitsOnEnemy, npRefund } from './npgain';
-import { MAX_STARS, affKey, effectActive, applyEffect, canNp, syncAuras, triangleOf, mods, buffApplies, gaugeCap, livingSlots, refillField, chooseTarget, npTarget, debuffSum, consumeDebuffs, type BattleState, type Buff, type EffectDraft, type Enemy } from './state';
+import { splitHits, hitsOnEnemy, npGainPerHit } from './npgain';
+import { MAX_STARS, affKey, effectActive, applyEffect, canNp, syncAuras, triangleOf, mods, buffApplies, charge, livingSlots, refillField, chooseTarget, npTarget, debuffSum, consumeDebuffs, type BattleState, type Buff, type EffectDraft, type Enemy } from './state';
 
 export interface NpResult { state: BattleState; killedAll: boolean; minMargin: number; }
 
@@ -111,7 +111,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   const mult = np.mult[ocLv - 1][npLv - 1];
   const used = new Set<Buff>();
   const enemies: Enemy[] = pre.enemies!.slice();
-  let refund = 0;
+  let gauge = u.gauge;
   let minMargin = Infinity;
   for (const ti of targets) {
     const t = enemies[ti];
@@ -132,9 +132,10 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
     });
     minMargin = Math.min(minMargin, damage / t.hp);
     const split = splitHits(damage, np.hits), { hits, hpLeft } = hitsOnEnemy(t.full ?? t.hp, split);
-    if (!t.invincible) refund += npRefund({
-      npRate: np.npRate[npLv - 1], card: np.card, cardMod: m.cardMod, tdRate: t.tdRate, npGainMod: m.npGainMod,
-    }, hits);
+    if (!t.invincible) {
+      const gain = { npRate: np.npRate[npLv - 1], card: np.card, cardMod: m.cardMod, tdRate: t.tdRate, npGainMod: m.npGainMod };
+      for (const h of hits) gauge = charge(npLv, gauge, npGainPerHit({ ...gain, overkill: h.overkill }));
+    }
     enemies[ti] = t.full === undefined ? { ...consumeDebuffs(t, np.card), hp: hpLeft } : { ...consumeDebuffs(t, np.card), hp: t.hp - (t.full - hpLeft), full: hpLeft };
   }
 
@@ -150,7 +151,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
     }
     buffs = kept;
   }
-  front[ui] = { ...u, buffs, gauge: Math.min(gaugeCap(u.npLv), u.gauge + refund) };
+  front[ui] = { ...u, buffs, gauge };
 
   const post: EffectDraft = { front, cond: pre.cond, enemies, field: state.field };
   applyExtras(post, np.extra, false, ocLv, npLv, unitKey, turnTarget);

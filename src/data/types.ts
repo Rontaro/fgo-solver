@@ -143,6 +143,8 @@ export interface Effect {
    * can target (only the ones in compact.ts RATE_TRAITS, to keep the data small).
    */
   buffTraits?: number[];
+  /** A debuff on enemies whose Rate (permille) is above 100%: it lands on an enemy that resists up to the excess (Enemy.resist). */
+  rate?: number;
   /** traitBuff: the most a unit can hold of buffs with these traits. */
   stackMax?: number;
   /**

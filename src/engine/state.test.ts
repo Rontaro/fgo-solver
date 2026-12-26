@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { CompactServant, Constants, Effect } from '../data/types';
 import {
-  initBattle, useSkill, useMc, endTurn, nextWave, mods, gaugeCap, usableServant, canNp, canSkill,
+  initBattle, useSkill, useMc, endTurn, nextWave, mods, charge, gaugeCap, usableServant, canNp, canSkill,
   type BattleState, type Enemy, type Unit, type TeamMember,
 } from './state';
 import { fireNp } from './np';
@@ -230,6 +230,10 @@ describe('useSkill', () => {
     expect(unit(useSkill(setGauge(team(), 'sieg', 9000), 'cas', 1), 'sieg').gauge).toBe(10000); // NP1: 100%
     expect(unit(useSkill(setGauge(team(), 'alt', 29000), 'cas', 1), 'alt').gauge).toBe(30000); // NP5: 300%
     expect(gaugeCap(3)).toBe(20000);
+  });
+  it('a charge that reaches 99% fills the gauge, a loss does not', () => {
+    expect([charge(5, 6900, 2999), charge(5, 6900, 3000), charge(5, 9000, 999), charge(5, 9000, 1500)]).toEqual([9899, 10000, 10000, 10500]);
+    expect([charge(5, 10000, -50), charge(5, 9950, 0), charge(5, 19000, 950), charge(1, 9000, 5000), charge(5, 100, -500)]).toEqual([9950, 9950, 19950, 10000, 0]);
   });
   it('throws on cooldown, for a unit not on the front line, and for a bad skill number', () => {
     const s = useSkill(team(), 'cas', 1);

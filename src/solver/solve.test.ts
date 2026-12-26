@@ -118,8 +118,8 @@ describe('solve: impossible quest', () => {
   it('no charge at all: gaugeShort on wave 1', () => {
     const r2 = run([member(altria, 'alt'), cas('cas')], mcCombat, quest([5000], [5000], [5000]));
     expect(r2.solutions).toEqual([]);
-    // Altria S3 + Castoria S1 + S2 give 80%; the MC gives nothing: 20% short.
-    expect(r2.best).toMatchObject({ wave: 1, turn: 1, reason: 'no NP charged', gaugeShort: 2000 });
+    // Altria S3 + Castoria S1 + S2 give 80%; the MC gives nothing: 20% short (19% fills it: charge).
+    expect(r2.best).toMatchObject({ wave: 1, turn: 1, reason: 'no NP charged', gaugeShort: 1900 });
   });
 });
 
