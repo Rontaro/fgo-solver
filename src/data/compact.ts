@@ -528,6 +528,8 @@ interface ConvOpts {
   crossTo?: number;
   /** Field traits the servant's own skills / NP add (addFieldChangeToField): see Effect.whenField. */
   ownFields?: Set<number>;
+  /** State traits the servant gives itself and asks for in another skill (ownStatesOf): Draco's Holy Grail. */
+  ownStates?: Set<number>;
 }
 
 /**
@@ -617,6 +619,8 @@ function pullTraits(funcs: any[]): Set<number> {
   return out;
 }
 
+/** artsBuff, busterBuff, quickBuff (engine CARD_BUFF). */
+const CARD_BUFF_TRAITS = new Set([3092, 3093, 3094]);
 /** Buff traits a mark carries (EffectKind mark): guts (3024), invincible (3022). */
 const MARK_TRAITS = new Set([3024, 3022]);
 const markTraitsOf = (f: any): number[] => (f.buffs?.[0]?.vals ?? []).map((t: any) => t.id).filter((id: number) => MARK_TRAITS.has(id));
@@ -629,6 +633,17 @@ function markNorm(f: any): any {
 
 // self: a condition on the caster itself, on a mark's trait (Charlemagne S1: when he is the one made invincible).
 const ALLY_TARGETS = new Set(['self', 'ptOne', 'ptAll', 'ptOther', 'ptFull', 'ptOtherFull']);
+/** A certain addIndividuality of one trait on the caster itself (Draco S2). */
+const givesState = (f: any): boolean => (f.funcType === 'addState' || f.funcType === 'addStateShort') && f.funcTargetType === 'self' && f.funcTargetTeam !== 'enemy'
+  && f.buffs?.[0]?.type === 'addIndividuality' && f.svals?.length > 0 && f.svals.every((v: any) => v.Value > 0 && v.Value === f.svals[0].Value && (v.Rate ?? 1000) >= 1000 && !isChancy(v));
+
+/** The state traits its skills / NPs give the servant and others of them ask it for (functvals on self): Draco S2 "Holy Grail", S3. */
+function ownStatesOf(parts: any[], selfTraits: Set<number>): Set<number> {
+  const fs: any[] = parts.flatMap((p) => p.functions ?? []);
+  const given = new Set<number>(fs.filter(givesState).map((f) => f.svals[0].Value));
+  return new Set(fs.filter((f) => f.funcTargetType === 'self').flatMap((f) => (f.functvals ?? []).map((t: any) => t.id as number)).filter((t) => given.has(t) && !selfTraits.has(t)));
+}
+
 /**
  * A function's functvals on an ally target (team player, a pt* target): the
  * traits the target must have (any of them), returned as Effect.holderTraits
@@ -637,13 +652,15 @@ const ALLY_TARGETS = new Set(['self', 'ptOne', 'ptAll', 'ptOther', 'ptFull', 'pt
  * trait only a buff grants is never met there, so the effect is skipped, as
  * when it was dropped (conservative). Positive ids only.
  */
-function allyCond(f: any): { f: any; holderTraits?: number[] } {
+function allyCond(f: any, ownStates?: Set<number>): { f: any; holderTraits?: number[] } {
   const tv: number[] = (f.functvals ?? []).map((t: any) => t.id);
   if (!tv.length || !tv.every((t) => t > 0) || f.funcTargetTeam === 'enemy' || !ALLY_TARGETS.has(f.funcTargetType)) return { f };
   // On the caster itself: only a trait a mark carries (fixed traits are checked by plain()).
-  if (f.funcTargetType === 'self' && !tv.every((t) => MARK_TRAITS.has(t))) return { f };
+  if (f.funcTargetType === 'self' && !tv.every((t) => MARK_TRAITS.has(t) || !!ownStates?.has(t))) return { f };
+  // Allies with a card up of a kind (Yui Shousetsu's NP), permanent ones aside: the engine looks at their buffs.
+  const cards = tv.every((t) => CARD_BUFF_TRAITS.has(t));
   // IncludePassiveIndividuality: passive buffs' traits count too; the engine checks marks (guts) as well.
-  const strip = (v: any) => { const { IncludePassiveIndividuality: _p, ...o } = v; return o; };
+  const strip = (v: any) => { const { IncludePassiveIndividuality: _p, ...o } = v; if (cards && o.ExcludeUnSubStateIndiv === 1) delete o.ExcludeUnSubStateIndiv; return o; };
   const out = { ...f, functvals: [] };
   for (const k of ['svals', ...OC_SVALS]) if (f[k]) out[k] = f[k].map(strip);
   return { f: out, holderTraits: tv };
@@ -952,12 +969,20 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     // by the engine on each target when the effect lands (allyCond).
     const { f: fw, whenField } = fieldCond(markNorm(stripped.f), opts.ownFields);
     const gc = opts.start ? { f: fw } : grantedCond(fw, granted);
-    const { f: f1, holderTraits } = opts.start ? holderCond(fw) : gc.holderTraits ? gc : allyCond(fw);
+    const { f: f1, holderTraits } = opts.start ? holderCond(fw) : gc.holderTraits ? gc : allyCond(fw, opts.ownStates);
     if ((fw.funcType === 'addState' || fw.funcType === 'addStateShort') && fw.funcTargetTeam !== 'enemy') {
       for (const t of stateTraitsOf(fw)) granted.set(t, { type: fw.funcTargetType, turns: (fw.svals ?? []).map((v: any) => v.Turn ?? -1) });
     }
     const { f: f2, stackMax } = traitBuffKeys(f1);
     const { f, grow } = opts.start ? growKeys(f2) : { f: f2, grow: undefined };
+    // A state of its own another skill asks for: a mark that lasts as long (never spent).
+    if (opts.ownStates && givesState(f) && opts.ownStates.has(f.svals[0].Value) && plain(f, opts.selfTraits)) {
+      prevOk = true;
+      const e: Effect = { kind: 'mark', target: 'self', lv: f.svals.map((v: any) => ({ value: 1, turns: v.Turn ?? -1, count: -1 })), buffTraits: [f.svals[0].Value] };
+      if (opts.npDamage && !afterDamage) e.pre = true;
+      out.push(e);
+      continue;
+    }
     // team=enemy: only runs when an enemy casts it. Never for our side.
     if (f.funcTargetTeam === 'enemy' || optionOnly(f)) { prevOk = false; continue; }
     const svals: any[] = f.svals ?? [];
@@ -1529,7 +1554,8 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
   for (const p of [...svt.skills, ...svt.noblePhantasms]) for (const f of p.functions ?? []) {
     if (f.funcType === 'addFieldChangeToField') for (const v of f.svals ?? []) for (const t of v.FieldIndividuality ?? []) ownFields.add(t);
   }
-  const base: ConvOpts = { selfTraits, triggers, hpMin: svt.hpBase, ...(cross && { crossTo: cross.id }), ...(ownFields.size && { ownFields }) };
+  const ownStates = ownStatesOf([...svt.skills, ...svt.noblePhantasms], selfTraits);
+  const base: ConvOpts = { selfTraits, triggers, hpMin: svt.hpBase, ...(ownStates.size && { ownStates }), ...(cross && { crossTo: cross.id }), ...(ownFields.size && { ownFields }) };
   // A form change (e.g. Mélusine, Ptolemaios) swaps skills and NP: the highest
   // priority skill/NP picked below may only exist after it. Checked on every
   // skill and NP variant, not only the chosen ones.

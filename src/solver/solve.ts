@@ -3,7 +3,7 @@ import { inForm } from '../data/forms';
 import { ANY_DEBUFF, STATUS_TRAITS } from '../data/status';
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
-import { initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit } from '../engine/state';
+import { CARD_BUFF, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit } from '../engine/state';
 import { fireNp } from '../engine/np';
 import { npGainPerHit } from '../engine/npgain';
 import { cutUntil, damageBound, mcUpMost, usesUntil, forDamage, type BoundCtx } from './bound';
@@ -487,7 +487,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   // A deferred seal / sleep lands at the turn end: it blocks nothing this turn.
   const seals = (s: BattleState, m: Move) => effectsOf(s, m).some((e) => (e.kind === 'sealSkill' || e.kind === 'stun') && !e.deferred && e.target !== 'enemy' && e.target !== 'enemyAll');
   // Traits that conditions of the team check (Effect.holderTraits): marks carrying them matter.
-  const markChecked = new Set(team.flatMap((m) => [...m.svt.skills.flatMap((k) => skillEffects(k)), ...(m.svt.np?.extra ?? [])].flatMap((e) => e.holderTraits ?? [])));
+  const markChecked = new Set(team.flatMap((m) => [...m.svt.skills.flatMap((k) => skillEffects(k)), ...(m.svt.np?.extra ?? []), ...(m.svt.supportNp?.extra ?? [])].flatMap((e) => e.holderTraits ?? [])));
+  /** A card up counts for whoever has it, whatever its NP, when somebody's NP asks for one (Yui Shousetsu). */
+  const cardAsked = (e: { kind: Effect['kind']; cards?: readonly Card[] }) => markChecked.size > 0 && e.kind === 'cardUp' && e.cards?.length === 1 && markChecked.has(CARD_BUFF[e.cards[0]!]);
   // Enemy statuses some buff of the team checks (Effect.opTraits), wherever it comes from.
   const statusChecked = new Set(team.flatMap((m) => [...(m.svt.forms ? [m.svt, inForm(m.svt, 'low'), inForm(m.svt, 'high')] : [m.svt]).flatMap((v) => [...v.skills.flatMap(skillEffects), ...(v.np?.extra ?? []), ...(v.supportNp?.extra ?? []), ...v.passives]),
     ...(m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : [])]).concat(mc.skills.flatMap((k) => k.effects)).flatMap((e) => e.opTraits ?? []).filter((t) => STATUS_TRAITS.has(t)));
@@ -786,7 +788,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     // A unit with forms: either kit's NP (it may transform before firing).
     (u.svt.forms ? [u.svt.np, inForm(u.svt, u.svt.form === 'low' ? 'high' : 'low').np] : [u.svt.np]).some((np) => {
       if (!np || np.noDamage) return false;
-      if (e.cards && !e.cards.includes(np.card)) return false;
+      if (e.cards && !e.cards.includes(np.card) && !cardAsked(e)) return false;
       if (e.kind === 'npGainUp' && np.card === 'buster') return false;
       return true;
     });

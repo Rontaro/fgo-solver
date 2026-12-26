@@ -826,6 +826,21 @@ describe('solve: what the others give', () => {
     const r = solve([charged('alt', { skills: [] }), lady], mcCombat, 10, quest([1000]), constants, { maxMs: 10_000 });
     expect(r.solutions[0]?.turns[0].map((x) => `${x.kind} ${x.unit}`)).toEqual(['skill lady', 'np lady', 'np alt']);
   });
+  it('a skill that asks for a state its caster gives itself comes after the one that gives it, whatever the slots (Draco S2, then S3)', () => {
+    const cup = skill(2, 5, { ...eff('mark', 'self', 1, 3), buffTraits: [2857] }), crowns = skill(1, 5, { ...eff('atkUp', 'self', 1000, 3), holderTraits: [2857] });
+    const team = [charged('alt', { skills: [crowns, cup, skill(3, 5, eff('gainNp', 'self', 10000))] })];
+    const r = solve(team, mcCombat, 10, between(0, 1000), constants, { maxMs: 10_000 });
+    expect((r.solutions[0]?.turns[0] ?? []).filter((x) => x.kind === 'skill' && x.num !== 3).map((x) => x.num)).toEqual([2, 1]);
+  });
+  it('a card up of another card counts when an NP asks its targets for one (Yui Shousetsu)', () => {
+    const other = altria.np!.card === 'quick' ? 'arts' as const : 'quick' as const, asks = other === 'arts' ? 3092 : 3094;
+    const yui = member({ ...castoria, id: 9835, collectionNo: 9835, passives: [], np: null, supportNp: { ...altria.np!, noDamage: true, extra: [{ ...eff('atkUp', 'ptAll', 1000, 3), holderTraits: [asks] }] },
+      skills: [skill(1, 5, { ...eff('cardUp', 'ptAll', 200, 3), cards: [other] }), skill(2, 5, eff('gainNp', 'self', 10000))] } as CompactServant, 'yui');
+    const r = solve([charged('alt'), yui], mcCombat, 10, between(0, 1000), constants, { maxMs: 10_000 });
+    const steps = (r.solutions[0]?.turns[0] ?? []).map((x) => `${x.kind} ${x.unit}${x.num ?? ''}`);
+    expect(steps).toContain('skill yui1');
+    expect(steps.slice(-2)).toEqual(['np yui', 'np alt']);
+  });
   const own = skill(2, 5, eff('atkUp', 'self', 1000, 3)), seal = skill(1, 5, eff('atkUp', 'ptOther', 1000, 3), eff('sealSkill', 'ptOther', 1, 3));
   it('the unit going out seals the others once they have used their skills (Cnoc na Riabh S2, then the swap)', () => {
     const team = [charged('one', { skills: [own] }), charged('two', { skills: [skill(1, 3, eff('gainNp', 'self', 10000)), own] }), aide(9833, seal), aide(9834, skill(1, 5, eff('gainNp', 'ptOne', 10000)))];

@@ -301,6 +301,21 @@ describe('convertFunctions', () => {
     const ally = buff('upAtk', 'ptOther', {}, { functvals: [{ id: 300 }] });
     expect(run([ally], { selfTraits: traits }).out[0]).toMatchObject({ kind: 'atkUp', target: 'ptOther', holderTraits: [300] });
   });
+  it('allies with a card up that can be removed (Yui Shousetsu NP): kept with the condition', () => {
+    const f = buff('upAtk', 'ptAll', { ExcludeUnSubStateIndiv: 1 }, { functvals: [{ id: 3094 }] });
+    expect(run([f]).out[0]).toMatchObject({ kind: 'atkUp', holderTraits: [3094] });
+    // On any other trait the key is a condition we do not read.
+    expect(run([buff('upAtk', 'ptAll', { ExcludeUnSubStateIndiv: 1 }, { functvals: [{ id: 2 }] })]).out).toEqual([]);
+  });
+  it('a state the servant gives itself, asked for in another skill (Draco S2, S3): a mark, and effects that need it', () => {
+    const lv = (v: object) => Array.from({ length: 10 }, () => ({ Rate: 1000, Turn: 3, Count: -1, ...v }));
+    const cup = buff('addIndividuality', 'self', {}, { svals: lv({ Value: 2857 }) }), dragon = buff('upAtk', 'self', {}, { svals: lv({ Value: 400 }), functvals: [{ id: 2857 }] });
+    const sk = (num: number, functions: any[]) => ({ ...(castoria as any).skills[0], num, functions });
+    const of = (...skills: any[]) => compactServant({ ...(castoria as any), skills, appendPassive: [], classPassive: [] }).skills.map((k) => k.effects);
+    expect(of(sk(2, [cup]), sk(3, [dragon]))).toMatchObject([[{ kind: 'mark', buffTraits: [2857], lv: [{ value: 1, turns: 3 }] }], [{ kind: 'atkUp', holderTraits: [2857] }]].map((e) => e.map((x: any) => (x.lv ? { ...x, lv: expect.anything() } : x))));
+    // Nobody gives it: dropped, as before.
+    expect(of(sk(3, [dragon]))).toEqual([[]]);
+  });
   it('functvals on an ally target become holderTraits (any of them); not on enemies, not negative ids', () => {
     const mary = buff('upAtk', 'ptAll', {}, { functvals: [{ id: 2 }, { id: 3 }] });
     expect(run([mary]).out[0]).toMatchObject({ kind: 'atkUp', target: 'ptAll', holderTraits: [2, 3] });

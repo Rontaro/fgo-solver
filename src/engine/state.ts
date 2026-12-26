@@ -345,8 +345,12 @@ const MOD_FIELD: Record<Exclude<BuffKind, 'buffRate' | 'sealNp' | 'sealSkill' | 
   npGainUp: 'npGainMod', ocUp: 'ocUp', dmgPlus: 'dmgPlus',
 };
 /** The unit's fixed traits, or a mark (guts) it holds, include one of these. */
+/** The buff trait of a card up (Atlas artsBuff, busterBuff, quickBuff), which Yui Shousetsu's NP asks for. */
+export const CARD_BUFF: Record<Card, number> = { arts: 3092, buster: 3093, quick: 3094 };
+/** A card up that can be removed (not a passive or a CE): conditions on its trait count it. */
+const cardBuffIn = (b: Buff, ts: readonly number[]) => b.kind === 'cardUp' && !b.passive && b.value > 0 && b.cards?.length === 1 && ts.includes(CARD_BUFF[b.cards[0]!]);
 export const hasTraits = (u: Unit, ts: readonly number[]): boolean =>
-  u.svt.traits.some((t) => ts.includes(t)) || u.buffs.some((b) => (b.kind === 'mark' || CONTROL.has(b.kind)) && !!b.buffTraits?.some((t) => ts.includes(t)));
+  u.svt.traits.some((t) => ts.includes(t)) || u.buffs.some((b) => ((b.kind === 'mark' || CONTROL.has(b.kind)) && !!b.buffTraits?.some((t) => ts.includes(t))) || cardBuffIn(b, ts));
 export const isBuffKind = (k: EffectKind): k is BuffKind => k in MOD_FIELD || k === 'buffRate' || k === 'classRel' || k === 'traitBuff' || k === 'regainStar' || k === 'regainNp' || k === 'mcValueUp' || k === 'mark' || k === 'afterNp' || CONTROL.has(k);
 const NO_PENDING: readonly Pending[] = [];
 
