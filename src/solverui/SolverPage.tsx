@@ -21,7 +21,7 @@ import { defaultMc, describeTurns, formatTurns, otherSwapMcs, ownedToMember, slo
 import { QuestPicker, type PickedQuest, type QuestPreset } from './QuestPicker';
 import { cePoolFor, eventCeFill, withFriendCes, usualCes, eventCesFor } from './eventCes';
 import { compareFound, spreadTeams } from './order';
-import { classLabel } from '../catalog/catalog';
+import { clearName } from '../catalog/catalog';
 import { friendNeed, type FriendNeed } from './friendNeed';
 import { BonusChips, dropTotal, teamBonus } from './eventBonus';
 import { shareTeam } from '../saved/share';
@@ -182,7 +182,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     ? [...withBonus].sort((a, b) => dropTotal(b.bonus) - dropTotal(a.bonus) || compareFound(a.f, b.f))
     : withBonus.filter((x) => sorted.includes(x.f)).sort((a, b) => sorted.indexOf(a.f) - sorted.indexOf(b.f))).slice(0, MAX_SHOWN);
 
-  const name = (k: string | undefined) => (k ? memberAt(k)?.svt.name ?? k : '?');
+  const name = (k: string | undefined) => { const s = k && memberAt(k)?.svt; return s ? clearName(s, data.servants) : k ?? '?'; };
   const unit = (k: string | undefined) => (k ? memberAt(k) : undefined);
 
   const start = (seconds = maxS, swapTo?: CompactMC) => {
@@ -228,7 +228,9 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
         ownKeys: [...map.keys()].filter((k) => k.startsWith('r')), eventId: quest.eventId, cePool: cePoolFor(data.ces, eventCes, ownedCes, rosterCes),
         maxPerTeam: Math.max(1000, Math.min(5000, common.maxMs / 10)) } };
     } else {
-      msg = { type: 'solve', id, payload: { ...common, kind: 'team', team, eventId: quest.eventId, cePool: cePoolFor(data.ces, eventCes, ownedCes, rosterCes), ownKeys: team.filter((m) => m.key.startsWith('r')).map((m) => m.key) } };
+      const usual = usualCes(data.ces, ownedCes, rosterCes);
+      ceFill = { roster: [], support: null, usual };
+      msg = { type: 'solve', id, payload: { ...common, kind: 'team', team, usual, eventId: quest.eventId, cePool: cePoolFor(data.ces, eventCes, ownedCes, rosterCes), ownKeys: team.filter((m) => m.key.startsWith('r')).map((m) => m.key) } };
     }
     members.current = map;
     lastRun.current = { common: { mc, mcLv: MC_LV, constants: data.constants, rawQuest: quest.raw }, teams: isAuto ? [] : [team.map((m) => m.key)] };
@@ -326,7 +328,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     // Support keys: s<slot> (locked support slot), p<collectionNo> (autocomplete pool) or l<slot>-<collectionNo> (list).
     const sup = team.find((m) => /^[spl]\d/.test(m.key));
     const json = toFgaConfig(f.solution, team, run.quest,
-      sup ? { collectionNo: sup.svt.collectionNo, ceCollectionNo: sup.ce?.collectionNo, ceMlb: sup.ceMlb } : null, fgaRounds());
+      sup ? { collectionNo: sup.svt.collectionNo, ceCollectionNo: sup.ce?.collectionNo, ceMlb: sup.ceMlb } : null, fgaRounds(), run.mc.name);
     void saveFga(json, `${f.solution.hold ? '4T' : '3T'}-${run.quest.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_')}-${n}.fga`);
   };
   const copyFga = (f: Found, keys: string[]) => {
@@ -375,8 +377,6 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   /** "Kaleidoscope (not MLB is fine) or The Black Grail MLB": each CE once, in the easiest version that does. */
   const ceList = (l: readonly CeFillChoice[]) => [...new Set(l.map((c) => c.ce.name))]
     .map((n) => (l.some((c) => c.ce.name === n && !c.mlb) ? `${n} (${t.notMlbToo})` : `${n} MLB`)).join(t.or);
-  /** With the class: two servants may have the same name (Altria Caster). */
-  const friendName = (k: string | undefined) => { const s = k && unit(k)?.svt; return s ? `${s.name} (${classLabel(s.className)})` : name(k); };
   /** Every 3T found hangs on the friend's CE: the ones that do. */
   const onlyWith = found.length > 0 && found.every((f) => Array.isArray(f.need)) ? found.flatMap((f) => f.need as CeFillChoice[]) : null;
   const solutionCard = (f: Found, i: number, bonus: ReturnType<typeof teamBonus>) => {
@@ -399,24 +399,29 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
           </span>
         </div>
         {f.team && (
-          <div className="flex flex-wrap items-center gap-1.5 text-gold-300">
-            <span className="text-xs uppercase tracking-wider">{t.team}</span>
-            {f.team.map((k) => (
-              <span key={k} className="flex items-center">
-                <FaceIcon face={unit(k)?.svt.face} name={name(k)} size={32} className={isSupportKey(k) ? 'ring-1 ring-emerald-400' : ''} />
-                {unit(k)?.ce && <FaceIcon face={unit(k)!.ce!.face} name={unit(k)!.ce!.name} size={24} className="-ml-1.5 mt-3 ring-1 ring-night-950" />}
-              </span>
-            ))}
-            {f.team.some((k) => unit(k)?.ce) && (
-              <span className="basis-full text-xs text-night-300">
-                {f.team.flatMap((k) => { const m = unit(k); return m?.ce ? [`${m.ce.name}${m.ceMlb ? ' MLB' : ''} ${t.ceOn(m.svt.name)}`] : []; }).join(' · ')}
-              </span>
-            )}
+          <div className="space-y-1.5">
+            <p className="text-xs uppercase tracking-wider text-gold-300">{t.team}</p>
+            <ul className="grid gap-1.5 sm:grid-cols-2">
+              {f.team.map((k) => {
+                const m = unit(k), ce = m?.ce;
+                return (
+                  <li key={k} className="flex min-w-0 items-center gap-2">
+                    <FaceIcon face={m?.svt.face} name={name(k)} size={36} className={`shrink-0 ${isSupportKey(k) ? 'ring-1 ring-emerald-400' : ''}`} />
+                    {ce && <FaceIcon face={ce.face} name={ce.name} size={28} className="shrink-0" />}
+                    <span className="min-w-0 flex-1 text-xs">
+                      <span className="block text-night-50">{name(k)}{isSupportKey(k) && <span className="text-emerald-300"> · {t.friendTag}</span>}</span>
+                      {ce ? <span className="block text-night-300">{ce.name} <b className={`whitespace-nowrap ${m.ceMlb ? 'text-gold-300' : 'text-night-200'}`}>{m.ceMlb ? 'MLB' : t.notMlb}</b></span>
+                        : <span className="block text-night-500">{t.anyCe}</span>}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         )}
         {f.need && (f.need === true
           ? <p className="text-xs text-emerald-300">{t.friendAny}</p>
-          : <p className="rounded border border-amber-400/50 bg-amber-950/30 px-2 py-1 text-xs text-amber-200">{t.friendNeeds(friendName(tk.find(isSupportKey)), ceList(f.need))}</p>)}
+          : <p className="rounded border border-amber-400/50 bg-amber-950/30 px-2 py-1 text-xs text-amber-200">{t.friendNeeds(name(tk.find(isSupportKey)), ceList(f.need))}</p>)}
         <TurnSteps turns={describeTurns(f.solution.turns, front, back, run.mc, (k) => unit(k)?.svt.collectionNo)} unit={unit}
           enemyAt={(t, slot) => holdNames(run.slotNames, hold, t, slot)} hold={hold} />
         {showText && (

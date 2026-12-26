@@ -96,3 +96,16 @@ export function applyCeFilter<T extends CompactCE>(ces: readonly T[], f: CeFilte
 /** Short text of a value: "+50%", "3". */
 export const fmtValue = (g: CeGroup, v: number): string =>
   groupUnit(g) === '%' ? `${g === 'np' ? '' : '+'}${Math.round(v * 10) / 10}%` : String(Math.round(v * 10) / 10);
+
+/** The effects the solver models, at this MLB state, in words. */
+export function describeCe(c: Pick<CompactCE, 'effects' | 'effectsMlb'>, mlb: boolean,
+  t: { ceCards: Record<Card, string>; ceGroups: Record<CeGroup, string>; ceTargets: Record<CeTarget, string>; ceCond: string; ceNoEffects: string }): string {
+  const parts = ceEffects(c, mlb).flatMap((e) => {
+    const g = groupOf(e);
+    if (!g) return [];
+    const cards = e.cards?.length ? ` ${e.cards.map((x) => t.ceCards[x]).join('/')}` : '';
+    const v = g === 'classRel' ? '' : ` ${fmtValue(g, displayValue(e))}`;
+    return [`${t.ceGroups[g]}${cards}${v}${e.target === 'self' ? '' : ` (${t.ceTargets.party})`}${isConditional(e) ? ` [${t.ceCond}]` : ''}`];
+  });
+  return parts.length ? parts.join(' · ') : t.ceNoEffects;
+}

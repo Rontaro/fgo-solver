@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Card, CompactServant } from '../data/types';
 import {
-  EMPTY_FILTERS, activeFilterCount, classLabel, classesOf, filterServants, groupServants, parsePrefs,
+  EMPTY_FILTERS, activeFilterCount, classLabel, clearName, classesOf, filterServants, groupServants, parsePrefs,
   servantType, toggle, type CatalogFilters,
 } from './catalog';
 
@@ -108,5 +108,12 @@ describe('parsePrefs', () => {
     expect(parsePrefs(null)).toEqual({ groupBy: 'class', filters: EMPTY_FILTERS });
     expect(parsePrefs({ groupBy: 'rarity', filters: { cards: ['arts', 'bad'], rarities: [5, 9, 'x'], owned: ['in'], hideUnsupported: true } }))
       .toEqual({ groupBy: 'rarity', filters: f({ cards: ['arts'], rarities: [5], owned: ['in'], hideUnsupported: true }) });
+  });
+});
+
+describe('clearName', () => {
+  it('adds the class only to names that two servants share', () => {
+    const of = (name: string, className: string) => ({ name, className }), all = new Map([of('Altria Caster', 'caster'), of('Altria Caster', 'berserker'), of('Oberon', 'pretender')].map((s, i) => [i, s]));
+    expect([...all.values()].map((s) => clearName(s, all))).toEqual(['Altria Caster (Caster)', 'Altria Caster (Berserker)', 'Oberon']);
   });
 });

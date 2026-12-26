@@ -7,6 +7,7 @@ import type { SolverLoad } from '../solverui/SolverPage';
 import { emptySlot, type SlotState } from '../solverui/TeamBuilder';
 import { MarginBars, TurnSteps } from '../solverui/TurnSteps';
 import { BonusChips, teamBonus } from '../solverui/eventBonus';
+import { clearName } from '../catalog/catalog';
 import { useT } from '../i18n';
 import { statsOf } from '../solverui/slotStats';
 import { download, parseResults } from './io';
@@ -30,7 +31,7 @@ function ResultCard({ r, onLoad, onRename, onDelete }: {
   r: SavedResult; onLoad: () => void; onRename: () => void; onDelete: () => void;
 }) {
   const { region, data } = useRegionData();
-  const t = useT().saved;
+  const tt = useT(), t = tt.saved;
   const [open, setOpen] = useState(false);
   const [verdict, setVerdict] = useState<Verdict | 'running' | null>(null);
   const team = useMemo(() => (data ? membersOf(r, data) : null), [r, data]);
@@ -49,17 +50,22 @@ function ResultCard({ r, onLoad, onRename, onDelete }: {
         <h3 className="font-semibold text-night-50">{r.name}</h3>
         <span className="text-xs text-night-400">{r.quest.label} · {new Date(r.createdAt).toLocaleDateString()}</span>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <ul className="grid gap-1.5 sm:grid-cols-2">
         {[...r.front, ...r.back].map((k, i) => {
           const m = unit(k);
           return (
-            <span key={k} className={`flex flex-col items-center gap-0.5 ${i === r.front.length ? 'ml-3' : ''}`}>
-              <FaceIcon face={m?.svt.face} name={m ? `${m.svt.name} · lv ${m.lv} · NP${m.npLv} · ${m.skillLv.join('/')}` : '?'} size={44} />
-              {m?.ce && <FaceIcon face={m.ce.face} name={`${m.ce.name} lv ${m.ceLv}${m.ceMlb ? ' MLB' : ''}`} size={24} />}
-            </span>
+            <li key={k} className="flex min-w-0 items-center gap-2 text-xs" title={m && `lv ${m.lv} · NP${m.npLv} · ${m.skillLv.join('/')}`}>
+              <span className="w-5 shrink-0 text-center text-night-500">{i < r.front.length ? i + 1 : `B${i - r.front.length + 1}`}</span>
+              <FaceIcon face={m?.svt.face} name={m?.svt.name ?? '?'} size={36} className="shrink-0" />
+              {m?.ce && <FaceIcon face={m.ce.face} name={m.ce.name} size={28} className="shrink-0" />}
+              <span className="min-w-0">
+                <span className="block text-night-50">{m ? clearName(m.svt, data.servants) : '?'}</span>
+                {m?.ce && <span className="block text-night-300">{m.ce.name} <b className={`whitespace-nowrap ${m.ceMlb ? 'text-gold-300' : 'text-night-200'}`}>{m.ceMlb ? 'MLB' : tt.solver.notMlb}</b></span>}
+              </span>
+            </li>
           );
         })}
-      </div>
+      </ul>
       <div className="flex flex-wrap items-center gap-3 text-xs text-night-300">
         {mc && <span>{mc.name}</span>}
         <span>{t.actions(r.actions)}{r.usesSwap ? t.orderChange : ''}</span>

@@ -49,7 +49,7 @@ export interface CeFill { roster: readonly CeFillChoice[]; support: CeFillChoice
   /** What a friend's attacker may wear instead of `support` (@f<index>), for the suggested teams. */
   friend?: readonly CeFillChoice[] }
 
-const withCe = (m: TeamMember, c: CeFillChoice, tag: string): TeamMember =>
+export const withCe = (m: TeamMember, c: CeFillChoice, tag: string): TeamMember =>
   ({ ...m, ce: c.ce, ceLv: Math.min(c.lv, c.ce.atkGrowth.length), ceMlb: c.mlb, key: `${m.key}@${tag}` });
 
 /**

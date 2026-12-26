@@ -61,6 +61,18 @@ const CLASS_ORDER = [
 const CLASS_LABEL: Record<string, string> = { alterEgo: 'Alter Ego', moonCancer: 'Moon Cancer' };
 
 /** "saber" -> "Saber", "alterEgo" -> "Alter Ego", "beastIII" -> "Beast III". */
+const shared = new WeakMap<object, Set<string>>();
+/** The name, with the class when another servant is called the same (Altria Caster: a Caster and a Berserker). */
+export function clearName(svt: { name: string; className: string }, servants: ReadonlyMap<number, { name: string }>): string {
+  let twice = shared.get(servants);
+  if (!twice) {
+    const once = new Set<string>();
+    twice = new Set();
+    for (const s of servants.values()) (once.has(s.name) ? twice : once).add(s.name);
+    shared.set(servants, twice);
+  }
+  return twice.has(svt.name) ? `${svt.name} (${classLabel(svt.className)})` : svt.name;
+}
 export const classLabel = (c: string): string =>
   CLASS_LABEL[c] ?? (c.charAt(0).toUpperCase() + c.slice(1)).replace(/([a-z])([A-Z])/g, '$1 $2');
 

@@ -1,5 +1,6 @@
 import { Fragment } from 'react';
 import { FaceIcon } from '../app/ServantIcon';
+import { isJapanese } from '../events/atlas';
 import type { TeamMember } from '../engine/state';
 import type { HoldView } from './hold';
 import type { TurnItem } from './members';
@@ -37,11 +38,12 @@ function Item({ it, unit, enemy }: { it: TurnItem; unit: Lookup; enemy: (slot: n
   const at = (k: string | undefined) => (k ? it.pos?.[k] : undefined);
   const who = (k: string | undefined) => (unit(k)?.svt.name ?? '?') + (at(k) ? ` (${at(k)})` : '');
   if (it.kind === 'target') {
-    const name = enemy(it.slot);
+    // The names of a node still to open on NA are in Japanese: the place says it better.
+    const found = enemy(it.slot), name = found && !isJapanese(found) ? found : undefined;
     const text = name ? t.targetNamed(it.slot + 1, name) : t.targetPos(it.slot + 1);
     return (
       <span title={t.targetTitle(it.slot + 1)}
-        className="inline-flex h-6 max-w-48 items-center truncate rounded-full bg-red-950/60 px-2 text-[11px] text-red-200 ring-1 ring-red-800">
+        className="inline-block h-6 max-w-48 truncate rounded-full bg-red-950/60 px-2 text-[11px] leading-6 text-red-200 ring-1 ring-red-800">
         {text}
       </span>
     );

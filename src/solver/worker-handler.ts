@@ -5,11 +5,11 @@ import { findClosest, further, solve, type Partial, type Solution, type SolveRes
 import { findCePairs, findCes, findUsual, type CeHint, type CePool } from './ces';
 import { waveHolds } from '../engine/enemy-turn';
 import { solveHold, type HoldResult, type HoldSolution } from './hold';
-import { suggestTeams } from './suggest';
+import { dressTeam, suggestTeams, type Loadout } from './suggest';
 import { likelyQuest, solveLikely } from './likely';
 import { findUpgrades } from './upgrades';
 import { checkInvests, investNode, type Invest, type InvestNode, type InvestResult } from './invest';
-import { autocomplete, teamKey, type AutocompleteDeps, type AutocompleteResult, type CeFill, type Part, type Slot } from './autocomplete';
+import { autocomplete, teamKey, withCe, type AutocompleteDeps, type AutocompleteResult, type CeFill, type CeFillChoice, type Part, type Slot } from './autocomplete';
 
 /*
  * Worker message protocol, as a pure function so it runs without a Worker.
@@ -28,6 +28,8 @@ interface Common { mc: CompactMC; mcLv: number; constants: Constants }
 export type SolvePayload = Common & QuestInput & { kind: 'team'; team: TeamMember[]; maxMs: number; maxSolutions?: number;
   /** Keys of the user's own servants: upgrade hints may raise their stats (others only their CE). */
   ownKeys?: string[];
+  /** The user's free CEs (CeFill.usual): tried on the own servants without one before saying there is no 3T. */
+  usual?: readonly CeFillChoice[];
   /** CEs to try on the team when it has no 3T (none: no CE hints), and the event of the quest. */
   cePool?: CePool; eventId?: number };
 export type AutocompletePayload = Common & QuestInput & {
@@ -73,6 +75,8 @@ export type OutMsg =
 
 export const PROGRESS_EVERY_MS = 250;
 const UPGRADE_MAX_MS = 30_000;
+/** A team chosen by hand: first as it is, for this long at most, then with the user's CEs (time for each, share of the whole when the round ends). */
+const BARE_MS = 4_000, DRESS_ROUNDS = [[1200, 0.6], [8000, 0.85]] as const;
 const USUAL_MAX_MS = 45_000, CE_MAX_MS = 20_000, PAIR_MAX_MS = 15_000;
 /** Teams kept by autocomplete for the CE hints, and the hints that are enough. */
 const NEAR_TEAMS = 3, NEAR_HINTS = 6;
@@ -134,12 +138,30 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
       return;
     }
     if (p.kind === 'team') {
-      const result = solveLikely(p.team, p.mc, p.mcLv, quest, p.constants, {
-        maxMs: p.maxMs, maxSolutions: p.maxSolutions, cancel,
-        onSolution: (solution) => post({ type: 'solution', id, solution }),
-      }, deps.solve);
       // The hints may count the debuffs that almost always land, as the search does.
-      const soft = likelyQuest(quest) ?? quest;
+      const soft = likelyQuest(quest) ?? quest, t0 = performance.now(), left = () => p.maxMs - (performance.now() - t0);
+      const told = new Set<string>();
+      const bare = (maxMs: number, noSure = false) => solveLikely(p.team, p.mc, p.mcLv, quest, p.constants, { maxMs, maxSolutions: p.maxSolutions, cancel, ...(noSure && { noSure }),
+        onSolution: (solution) => { const k = JSON.stringify(solution.turns); if (!told.has(k)) { told.add(k); post({ type: 'solution', id, solution }); } } }, deps.solve);
+      const setups = p.usual?.length ? dressTeam({ team: p.team, ownKeys: p.ownKeys ?? [], usual: p.usual, mc: p.mc, mcLv: p.mcLv, quest: soft, constants: p.constants }) : [];
+      let result = bare(setups.length ? Math.min(p.maxMs / 4, BARE_MS) : p.maxMs);
+      // It works as it is: the rest of the time is for its other lines.
+      if (setups.length && result.solutions.length && !result.exhausted && !cancel.cancelled && left() > 500) result = bare(left());
+      if (setups.length && !result.solutions.length) {
+        const first = result, over = new Set<Loadout>();
+        for (const [per, until] of DRESS_ROUNDS) for (const setup of setups) {
+          await (deps.yieldNow ?? (() => new Promise<void>((r) => setTimeout(r, 0))))();
+          if (cancel.cancelled || result.solutions.length || left() < p.maxMs * (1 - until)) break;
+          if (over.has(setup)) continue;
+          const team = p.team.map((m) => { const x = setup.find((l) => l.key === m.key); return x ? withCe(m, p.usual![x.ce]!, `k${x.ce}`) : m; }), keys = team.map((m) => m.key);
+          const r = solveLikely(team, p.mc, p.mcLv, quest, p.constants, { maxMs: Math.min(per, left()), maxSolutions: p.maxSolutions, cancel, ...(per !== DRESS_ROUNDS[0][0] && { noSure: true }),
+            onSolution: (solution) => post({ type: 'solution', id, solution, team: keys }) }, deps.solve);
+          if (r.exhausted) over.add(setup);
+          if (r.solutions.length) result = r;
+        }
+        // Nothing with the user's CEs: what is left of the time goes to the team as it is.
+        if (!result.solutions.length && !first.exhausted && !cancel.cancelled && left() > 500) result = bare(left(), true);
+      }
       // No 3T: a second search for the closest line, with the same time limit.
       if (!result.solutions.length && !cancel.cancelled && !deps.solve) {
         post({ type: 'hints', id });
@@ -175,10 +197,11 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
     // The teams without a 3T that came closest.
     let near: Near[] = p.look ?? [];
     const came = (team: readonly TeamMember[], best: Partial | null) => { near = nearest([...near, { team, best }]); };
+    const teams = suggestTeams({ slots: p.slots, roster: p.roster, supportPool: p.supportPool, usual: p.ceFill?.usual, friendCe: p.ceFill?.support, friendCes: p.ceFill?.friend, mc: p.mc, mcLv: p.mcLv, quest: likelyQuest(quest) ?? quest, constants: p.constants, ownKeys: p.ownKeys });
     const result: AutocompleteResult = p.look ? { results: [], triedTeams: 0, exhausted: false } : await autocomplete({
       slots: p.slots, roster: p.roster, supportPool: p.supportPool, supportKeys: p.supportKeys,
       mc: p.mc, mcLv: p.mcLv, quest, constants: p.constants, maxCandidates: p.maxCandidates, ceFill: p.ceFill, cache, part: p.part,
-      suggested: suggestTeams({ slots: p.slots, roster: p.roster, supportPool: p.supportPool, usual: p.ceFill?.usual, friendCe: p.ceFill?.support, friendCes: p.ceFill?.friend, mc: p.mc, mcLv: p.mcLv, quest: likelyQuest(quest) ?? quest, constants: p.constants }),
+      suggested: teams,
       opts: {
         maxMs: p.maxMs, maxPerTeam: p.maxPerTeam, cancel,
         onSolution: (solution, team) => { solutions++; post({ type: 'solution', id, solution, team: team.map((m) => m.key) }); },

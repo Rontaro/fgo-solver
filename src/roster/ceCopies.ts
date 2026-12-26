@@ -17,6 +17,12 @@ export function setCopies(owned: readonly OwnedCE[], ce: Pick<CompactCE, 'collec
   return [...owned.filter((o) => !same(o)), ...mine];
 }
 
+/** The list with the level of one copy changed (i counts the user's copies of that CE). */
+export function setCopyLevel(owned: readonly OwnedCE[], no: number, i: number, lv: number): OwnedCE[] {
+  let n = -1;
+  return owned.map((o) => (o.collectionNo === no && ++n === i ? { ...o, lv } : o));
+}
+
 const DAY = 86_400;
 /** The events open now that end within three months (the others are permanent), with the CEs that have a bonus or an effect there, newest first. */
 export function eventCesNow(ces: readonly CompactCE[], wars: readonly QuestWar[], now: number): { eventId: number; name: string; traits: readonly number[]; ces: CompactCE[] }[] {

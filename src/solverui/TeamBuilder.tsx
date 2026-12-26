@@ -53,6 +53,8 @@ interface Props {
 type Picking = { slot: number; what: 'servant' | 'ce' | 'list' | 'stats' };
 
 export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, setMcId, maxS, setMaxS, isAuto, defaultMaxS, onSaveTeam, onShareTeam, ownedCes = [], eventCes = [], advise }: Props) {
+  /** Without a CE of its own the solver may put one of the user's. */
+  const autoCe = (s: SlotState) => s.kind === 'roster' && ownedCes.length > 0;
   const tt = useT();
   const t = tt.team;
   const sup = getSettings().support;
@@ -192,7 +194,8 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
             {ce ? <FaceIcon face={ce.face} name={ce.name} size={32} />
               : <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-dashed border-night-600 text-night-500">+</span>}
             <span className="min-w-0 flex-1 text-xs">
-              <span className="block truncate text-night-200">{ce ? ce.name : t.noCe}</span>
+              <span className="block truncate text-night-200">{ce ? ce.name : autoCe(s) ? t.autoCe : t.noCe}</span>
+              {!ce && autoCe(s) && <span className="block text-night-400">{t.autoCeAbout}</span>}
               {ce && <span className="block text-night-400">lv {s.ceLv}{s.ceMlb ? ' · MLB' : ''}</span>}
             </span>
           </button>
@@ -267,7 +270,7 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
           onClose={() => setPicking(null)} />
       )}
       {p && ps && p.what === 'ce' && (
-        <CePicker title={t.pickCe(label(p.slot))} ces={ces} value={ps as CeValue} ownedCes={ownedCes} eventCes={eventCes}
+        <CePicker title={t.pickCe(label(p.slot))} ces={ces} value={ps as CeValue} ownedCes={ownedCes} eventCes={eventCes} auto={autoCe(ps)}
           onChange={(patch) => update(p.slot, patch)} onClose={() => setPicking(null)} />
       )}
     </section>

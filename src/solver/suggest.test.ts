@@ -4,7 +4,8 @@ import type { Quest, TeamMember } from '../engine/state';
 import { altria, castoria, siegfried, kaleidoscope, mcCombat, constants, member } from '../engine/test-helpers';
 import { autocomplete, type AutocompleteRequest, type Slot } from './autocomplete';
 import { solve } from './solve';
-import { suggestTeams, type SuggestRequest } from './suggest';
+import { dressTeam, suggestTeams, type SuggestRequest } from './suggest';
+import { handleMessage, type OutMsg } from './worker-handler';
 
 const fill = (value: number) => Array.from({ length: 10 }, () => ({ value, turns: 3, count: -1 }));
 const effect = (kind: Effect['kind'], value: number, over: Partial<Effect> = {}): Effect => ({ kind, target: 'ptOne', lv: fill(value), ...over });
@@ -122,5 +123,29 @@ describe('autocomplete with suggested teams', () => {
     expect(times[1]!).toBeGreaterThan(times[0]!);
     expect(result.triedTeams).toBe(2); // with the CE, and the plain combination
     expect(result.exhausted).toBe(false);
+  });
+});
+
+describe("the user's CEs on servants chosen by hand", () => {
+  const usual = [{ ce: kaleidoscope, lv: 100, mlb: true }, { ce: kaleidoscope, lv: 20, mlb: false }];
+  const common = { mc: mcCombat, mcLv: 10, quest, constants, usual };
+  it('a chosen servant of the user without a CE wears one of theirs, a friend or one with a CE does not', () => {
+    const slots: Slot[] = [{ locked: saber }, { free: true }, { free: true }, { support: true }], worn = (ownKeys?: string[]) => suggestTeams({ ...base, slots, usual, ownKeys }).some((x) => x.loadout.some((l) => l.key === 'r-saber'));
+    expect(worn(['r-saber'])).toBe(true);
+    expect(worn()).toBe(false);
+  });
+  it('one copy each, nothing for who has a CE already', () => {
+    const l = dressTeam({ ...common, team: [saber, other, buffer], ownKeys: ['r-saber', 'r-other', 'r-buffer'] });
+    expect(l[0]).toHaveLength(1);
+    expect(l.some((x) => x.length === 2)).toBe(true);
+    for (const x of l) expect(new Set(x.map((y) => y.ce)).size).toBe(x.length);
+    expect(dressTeam({ ...common, team: [{ ...saber, ce: kaleidoscope }, buffer], ownKeys: ['r-saber', 'r-buffer'] })).toEqual([]);
+    expect(dressTeam({ ...common, team: [saber], ownKeys: [] })).toEqual([]);
+  });
+  it('a team that needs one gets it, and says so with the key of who wears it', async () => {
+    const slow = member({ ...siegfried, skills: [], passives: [], id: 7100, collectionNo: 7100 } as unknown as CompactServant, 'r-slow'), one: Quest = { waves: [[enemy(20_000)]] };
+    const run = async (extra: object) => { const out: OutMsg[] = []; await handleMessage({ type: 'solve', id: 1, payload: { kind: 'team', team: [slow], ownKeys: ['r-slow'], maxMs: 2000, mc: mcCombat, mcLv: 10, constants, quest: one, ...extra } }, (m) => out.push(m)); return out.flatMap((m) => (m.type === 'solution' ? [m.team] : [])); };
+    expect(await run({})).toEqual([]);
+    expect((await run({ usual }))[0]).toEqual(['r-slow@k0']);
   });
 });

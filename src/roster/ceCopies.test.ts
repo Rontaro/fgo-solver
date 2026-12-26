@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CompactCE, QuestWar } from '../data/types';
-import { copiesOf, eventCesNow, eventGain, setCopies } from './ceCopies';
+import { copiesOf, eventCesNow, eventGain, setCopies, setCopyLevel } from './ceCopies';
 
 const ce = { collectionNo: 34, atkGrowth: Array.from({ length: 100 }, (_, i) => i) };
 const other = { collectionNo: 48, lv: 60, mlb: false };
@@ -33,5 +33,12 @@ describe('CEs of the events open now', () => {
     const [ev] = eventCesNow([bonus(10, 1), sion], [{ ...war(1, -2, 5), traits: [94000168] }], NOW);
     expect(ev!.ces.map((c) => [c.collectionNo, eventGain(c, ev!)])).toEqual([[9, { power: 200, drops: 0 }], [10, { power: 0, drops: 2 }]]);
     expect(eventCesNow([sion], [war(1, -2, 5)], NOW)).toEqual([]);
+  });
+});
+
+describe('setCopyLevel', () => {
+  it('changes one copy of that CE only', () => {
+    const own = [{ collectionNo: 1, lv: 20, mlb: false }, { collectionNo: 2, lv: 20, mlb: false }, { collectionNo: 1, lv: 20, mlb: true }];
+    expect(setCopyLevel(own, 1, 1, 80).map((o) => o.lv)).toEqual([20, 20, 80]);
   });
 });

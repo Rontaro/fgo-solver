@@ -6,7 +6,7 @@ import { commonCes } from '../solverui/picker';
 import { copiesOf, eventCesNow, eventGain, setCopies } from './ceCopies';
 import type { OwnedCE } from './types';
 
-function Stepper({ label, value, onChange, ce }: { label: string; value: number; onChange: (n: number) => void; ce: string }) {
+export function Stepper({ label, value, onChange, ce }: { label: string; value: number; onChange: (n: number) => void; ce: string }) {
   const btn = 'min-h-9 min-w-9 rounded bg-night-800 text-base hover:bg-night-700 disabled:opacity-30';
   return (
     <span className="flex items-center gap-1.5 text-xs">

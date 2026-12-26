@@ -8,7 +8,7 @@ import { Modal } from './Modal';
 import { commonCes, filterCes } from './picker';
 import type { Card } from '../data/types';
 import {
-  applyCeFilter, CE_GROUPS, ceEffects, emptyCeFilter, fmtValue, groupOf, groupUnit, groupValue, isConditional, isFilterEmpty,
+  applyCeFilter, CE_GROUPS, describeCe, emptyCeFilter, fmtValue, groupUnit, groupValue, isFilterEmpty,
   type CeFilter, type CeGroup,
 } from './ceFilter';
 
@@ -24,7 +24,8 @@ export interface CeValue { ceNo: number | null; ceLv: number; ceMlb: boolean }
  * CE grid with search and a "commonly used" row; level and MLB are set here
  * too. A CE of the roster (ownedCes) comes with its saved level and MLB.
  */
-export function CePicker({ title, ces, value, onChange, onClose, ownedCes = [], eventCes = [] }: {
+export function CePicker({ title, ces, value, onChange, onClose, ownedCes = [], eventCes = [], auto = false }: {
+  /** Without a CE the solver puts one of the user's. */ auto?: boolean;
   title: string; ces: readonly CompactCE[]; value: CeValue;
   onChange: (patch: Partial<CeValue>) => void; onClose: () => void; ownedCes?: readonly OwnedCE[];
   /** CEs with effects tied to the chosen quest (eventCesFor): shown first. */
@@ -49,17 +50,7 @@ export function CePicker({ title, ces, value, onChange, onClose, ownedCes = [], 
     .sort((a, b) => Number(a.unsupported.length > 0) - Number(b.unsupported.length > 0)), [ces, query, filter, value.ceMlb, ownedNos]);
   const first = filter.groups[0];
   // Tooltip: the effects the solver models, at this MLB state.
-  const describe = (c: CompactCE) => {
-    const parts = ceEffects(c, value.ceMlb).flatMap((e) => {
-      const g = groupOf(e);
-      if (!g) return [];
-      const cards = e.cards?.length ? ` ${e.cards.map((x) => t.ceCards[x]).join('/')}` : '';
-      const v = g === 'classRel' ? '' : ` ${fmtValue(g, groupValue({ effects: [e], effectsMlb: [e] }, false, g))}`;
-      const who = e.target === 'self' ? '' : ` (${t.ceTargets.party})`;
-      return [`${t.ceGroups[g]}${cards}${v}${who}${isConditional(e) ? ` [${t.ceCond}]` : ''}`];
-    });
-    return parts.length ? parts.join(' · ') : t.ceNoEffects;
-  };
+  const describe = (c: CompactCE) => describeCe(c, value.ceMlb, t);
   const shown = found.slice(0, MAX_SHOWN);
 
   const pick = (no: number | null) => {
@@ -102,7 +93,7 @@ export function CePicker({ title, ces, value, onChange, onClose, ownedCes = [], 
           <input type="checkbox" checked={value.ceMlb} onChange={(e) => onChange({ ceMlb: e.target.checked })} /> MLB
         </label>
         <button type="button" onClick={() => pick(null)}
-          className="ml-auto rounded border border-night-700 bg-night-800 px-3 py-1 text-night-200 hover:border-night-500">{tt.team.noCe}</button>
+          className="ml-auto rounded border border-night-700 bg-night-800 px-3 py-1 text-night-200 hover:border-night-500">{auto ? tt.team.autoCe : tt.team.noCe}</button>
       </div>
       <div className="flex gap-2">
         <input type="search" autoFocus value={query} onChange={(e) => setQuery(e.target.value)}

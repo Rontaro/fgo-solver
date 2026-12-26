@@ -1,3 +1,4 @@
+import { classLabel } from '../catalog/catalog';
 import type { TeamMember } from '../engine/state';
 import type { Solution } from '../solver/solve';
 import { toFgaCommand } from './command';
@@ -17,11 +18,12 @@ const ceNames: Record<string, string> = names.ces;
  * Support servants are FGA asset folder names, CEs asset file names (.png).
  */
 export function toFgaConfig(solution: Solution, team: readonly TeamMember[], questName: string,
-  supportInfo: SupportInfo | null, rounds?: readonly (boolean | undefined)[]): string {
-  const label = (m: TeamMember) => m.svt.name + (m.ce ? ` [${m.ce.name}${m.ceMlb ? ' MLB' : ''}]` : '');
+  supportInfo: SupportInfo | null, rounds?: readonly (boolean | undefined)[], mcName?: string): string {
+  const label = (m: TeamMember) => `${m.svt.name} (${classLabel(m.svt.className)})${m.ce ? ` [${m.ce.name}, ${m.ceMlb ? 'MLB' : 'non MLB'}]` : ''}${/^[spl]\d/.test(m.key) ? ' [support]' : ''}`;
   const notes = [
     `Front: ${team.slice(0, 3).map(label).join(', ')}`,
     team.length > 3 ? `Back: ${team.slice(3).map(label).join(', ')}` : '',
+    mcName ? `Mystic Code: ${mcName}` : '',
     'Generato da fgo-solver.',
   ].filter(Boolean).join('\n');
   const cfg: Record<string, string | number | boolean | string[]> = {

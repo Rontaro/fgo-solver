@@ -84,6 +84,8 @@ export interface Suggestion { team: (TeamMember | null)[]; loadout: Loadout; /**
 
 export interface SuggestRequest {
   slots: readonly Slot[]; roster: readonly TeamMember[]; supportPool: readonly TeamMember[]; usual?: readonly CeFillChoice[];
+  /** Keys of the user's own servants: a chosen one without a CE wears one of `usual` too. */
+  ownKeys?: readonly string[];
   /** The CE a friend picked here will wear (CeFill.support). */
   friendCe?: CeFillChoice | null;
   /** What a friend's attacker may wear instead (CeFill.friend). */
@@ -95,7 +97,7 @@ interface Share { boss: Wave[]; other: Wave[]; /** The waves of the second attac
 interface Plan { hit: TeamMember; opener: TeamMember | null; closer: TeamMember | null; share?: Share; mine: TeamMember[]; friend: TeamMember | null }
 
 /** The likeliest teams for the free slots, each with a CE setup, best first. */
-export function suggestTeams({ slots, roster, supportPool, usual = [], friendCe, friendCes = [], mc, mcLv, quest, constants }: SuggestRequest): Suggestion[] {
+export function suggestTeams({ slots, roster, supportPool, usual = [], friendCe, friendCes = [], mc, mcLv, quest, constants, ownKeys = [] }: SuggestRequest): Suggestion[] {
   const nFree = slots.filter((s) => 'free' in s).length, nSup = slots.filter((s) => 'support' in s).length;
   if (!nFree && !nSup || nSup > 1 || slots.some((s) => 'pool' in s)) return [];
   const locked = slots.flatMap((s) => ('locked' in s ? [s.locked] : []));
@@ -213,7 +215,6 @@ export function suggestTeams({ slots, roster, supportPool, usual = [], friendCe,
   }
 
   // 4. The CEs: the user's best for damage and for charge, by what they do, measured again on the likeliest teams.
-  const chargeOf = (c: CeFillChoice) => (c.mlb ? c.ce.effectsMlb : c.ce.effects).reduce((a, e) => a + (e.kind === 'gainNp' && e.target === 'self' && !e.deferred ? e.lv[0]?.value ?? 0 : 0), 0);
   const chargers = usual.map((c, i) => ({ i, v: chargeOf(c) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v).map((x) => x.i);
   const worn = (m: TeamMember, i: number): TeamMember => wear(m, usual[i]!);
   const damageCe = new Map<string, number>();
@@ -227,7 +228,7 @@ export function suggestTeams({ slots, roster, supportPool, usual = [], friendCe,
   /** The friend attacks: with friendCe, or each of the other CEs a friend is likely to wear. */
   const lent = (m: TeamMember | null | undefined): Loadout[] => [[], ...(m && isFriend.has(m) && !bare.get(m.key)!.ce ? friendCes.map((_, i): Loadout => [{ key: m.key, ce: i, friend: true }]) : [])];
   const dress = ({ hit, opener, closer, share, mine: rest }: Plan): Loadout[] => {
-    const can = (x: TeamMember | null | undefined): x is TeamMember => !!x && isMine.has(x) && !x.ce;
+    const can = (x: TeamMember | null | undefined): x is TeamMember => !!x && (isMine.has(x) || ownKeys.includes(x.key)) && !x.ce;
     if (closer) {
       const a = [can(hit) ? hit : undefined, can(closer) ? closer : undefined], dmg = usual.length && a[1] ? hardest(a[1], share!.boss) : -1;
       const wear = (...is: (number | undefined)[]): Loadout => a.flatMap((m, k) => (m && is[k] !== undefined && is[k]! >= 0 ? [{ key: m.key, ce: is[k]! }] : []));
@@ -287,6 +288,35 @@ export function suggestTeams({ slots, roster, supportPool, usual = [], friendCe,
   return Array.from({ length: Math.max(...byShape.map((l) => l.length)) }, (_, i) => byShape.flatMap((l) => (l[i] ? [l[i]] : [])))
     // The friends without their CE again: autocomplete puts it on, with a key of its own.
     .flat().map(({ team, loadout, fire }) => ({ fire, team: team.map((m) => (m && isFriend.has(m) ? bare.get(m.key)! : m)), loadout }));
+}
+
+/** NP charge at the start, from the CE alone. */
+const chargeOf = (c: CeFillChoice) => (c.mlb ? c.ce.effectsMlb : c.ce.effects).reduce((a, e) => a + (e.kind === 'gainNp' && e.target === 'self' && !e.deferred ? e.lv[0]?.value ?? 0 : 0), 0);
+
+/**
+ * The CEs of the user's worth trying on a team chosen by hand, on the own servants (ownKeys) without one: damage or
+ * charge on who hits, alone or with a charge on another whose NP is needed too. The likeliest first.
+ */
+export function dressTeam({ team, ownKeys, usual, mc, mcLv, quest, constants }: { team: readonly TeamMember[]; ownKeys: readonly string[]; usual: readonly CeFillChoice[] } & Pick<SuggestRequest, 'mc' | 'mcLv' | 'quest' | 'constants'>): Loadout[] {
+  const bare = team.filter((m) => ownKeys.includes(m.key) && !m.ce && usable(m) && m.svt.np && !m.svt.np.noDamage && !m.svt.np.unsupported?.length);
+  if (!bare.length || !usual.length) return [];
+  const waves = wavesOf(quest), last = waves.slice(-1);
+  // Copies that are the same count once here; who comes second takes the next copy.
+  const kind = (c: CeFillChoice) => `${c.ce.collectionNo} ${c.lv} ${c.mlb}`, first = usual.flatMap((c, i) => (usual.findIndex((x) => kind(x) === kind(c)) === i ? [i] : []));
+  const byCharge = usual.map((c, i) => ({ i, v: chargeOf(c) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v).map((x) => x.i);
+  const hurts = (m: TeamMember) => Math.min(...(strike(m, team.filter((x) => x !== m && helps(x)).slice(0, 2), last, mc, mcLv, constants)?.margins ?? [0]));
+  const hitters = bare.filter((m) => !leavesField(m)).map((m) => ({ m, v: hurts(m) })).sort((a, b) => b.v - a.v).slice(0, 2).map((x) => x.m);
+  const out: Loadout[] = [], put = (...l: [TeamMember, number | undefined][]) => { if (l.every(([, i]) => i !== undefined)) out.push(l.map(([m, ce]) => ({ key: m.key, ce: ce! }))); };
+  const charge = (used: number) => byCharge.find((i) => i !== used);
+  for (const m of hitters) {
+    const damage = first.map((i) => ({ i, v: hurts(wear(m, usual[i]!)) })).sort((a, b) => b.v - a.v).slice(0, 2).map((x) => x.i);
+    const on = [...new Set([...(byCharge.length ? [byCharge[0]!] : []), ...damage])];
+    for (const i of on) put([m, i]);
+    for (const i of on) for (const o of bare) if (o !== m) put([m, i], [o, charge(i)]);
+  }
+  // The friend hits: the others only need their charge.
+  for (const o of bare) if (!hitters.includes(o) || hitters.length < bare.length) put([o, byCharge[0]]);
+  return out.filter((l, i) => out.findIndex((x) => JSON.stringify(x) === JSON.stringify(l)) === i).sort((a, b) => a.length - b.length);
 }
 
 const wear = (m: TeamMember, c: CeFillChoice): TeamMember => ({ ...m, ce: c.ce, ceLv: Math.min(c.lv, c.ce.atkGrowth.length), ceMlb: c.mlb });

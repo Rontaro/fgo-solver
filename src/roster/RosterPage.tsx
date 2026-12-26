@@ -7,6 +7,7 @@ import { queryWords, servantScore } from '../data/search';
 import type { CompactServant } from '../data/types';
 import { type ChaldeaAccount, type ChaldeaOptions, parseChaldeaBackup, readChaldeaFile } from './chaldea';
 import { ImportDialog } from './ImportDialog';
+import { CeRoster } from './CeRoster';
 import { KeyCes } from './KeyCes';
 import { useT } from '../i18n';
 import { IdbRosterStore, RosterValidationError, exportJson, importJson } from './store';
@@ -79,6 +80,7 @@ export function RosterPage() {
     timer.current = setTimeout(flush, SAVE_DELAY_MS);
   };
 
+  const [view, setView] = useState<'servants' | 'ces'>('servants');
   const servants = data?.servants;
   const owned = useMemo(() => new Set(doc?.servants.map((s) => s.collectionNo)), [doc]);
 
@@ -165,12 +167,14 @@ export function RosterPage() {
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
+        {view === 'servants' && <>
         <ServantSearch items={addable} onPick={(s) => add(s.collectionNo)} limit={MAX_RESULTS}
           placeholder={t.roster.addPlaceholder} className="w-full sm:w-72" />
         <input
           value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t.roster.filterPlaceholder}
           className={`${input} sm:w-48`}
         />
+        </>}
         <div className="flex gap-2 sm:ml-auto">
           <button onClick={doExport} className={btn}>{t.roster.exportJson}</button>
           <button onClick={() => fileInput.current?.click()} className={btn}>{t.roster.importJson}</button>
@@ -189,7 +193,24 @@ export function RosterPage() {
         </div>
       )}
 
-      {data && <KeyCes ces={data.ces} wars={data.quests} owned={doc.ces} onChange={(ces) => update({ ...doc, ces })} />}
+      <div className="flex gap-2" role="tablist">
+        {(['servants', 'ces'] as const).map((v) => (
+          <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)}
+            className={`min-h-11 flex-1 rounded-lg border px-3 text-sm font-semibold sm:flex-none sm:px-6 ${view === v ? 'border-gold-500 bg-gold-900/60 text-gold-200' : 'border-night-700 bg-night-800 text-night-300 hover:border-night-500'}`}>
+            {v === 'servants' ? t.roster.count(doc.servants.length) : t.roster.countCes(doc.ces.length)}
+          </button>
+        ))}
+      </div>
+
+      {view === 'ces' && data && (
+        <>
+          <KeyCes ces={data.ces} wars={data.quests} owned={doc.ces} onChange={(ces) => update({ ...doc, ces })} />
+          <CeRoster ces={data.ces} owned={doc.ces} onChange={(ces) => update({ ...doc, ces })} />
+          <p className="text-xs text-night-500">{saving ? t.roster.saving : t.roster.saved}</p>
+        </>
+      )}
+
+      {view === 'servants' && <>
 
       <div className="overflow-x-auto rounded-xl border border-gold-500/25 bg-night-900">
         <table className="w-full text-sm">
@@ -251,6 +272,7 @@ export function RosterPage() {
       <p className="text-xs text-night-500">
         {t.roster.count(doc.servants.length)} · {saving ? t.roster.saving : t.roster.saved}
       </p>
+      </>}
 
       {chaldeaPick && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true">
