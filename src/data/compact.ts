@@ -769,7 +769,15 @@ function deferredOf(f: any, at: Deferred['at'], opts: ConvOpts): Effect[] | stri
   const skill = opts.triggers.get(id);
   if (!skill) return 'missing:' + id;
   const levelOf = (v: any) => (v.Value2 ?? 1) - 1;
-  const out = innerOf(skill, svals.map(levelOf), opts, 0);
+  const lvs = svals.map(levelOf), inner: any[] = (skill.functions ?? []).filter((g: any) => g.funcTargetTeam !== 'enemy');
+  // NP charge for the whole field.
+  if (at === 'turnEnd' && f.funcTargetType === 'self' && inner.length === 1 && inner[0].funcType === 'gainNp' && inner[0].funcTargetType === 'ptAll') {
+    const vs = lvs.map((i) => inner[0].svals?.[i] ?? inner[0].svals?.[0]);
+    if (vs.every((v) => v && v.Value > 0 && (v.Rate ?? 1000) >= 1000 && !isChancy(v)) && plain(inner[0], new Set())) {
+      return [{ kind: 'gainNp', target: 'ptAll', lv: vs.map((v) => ({ value: v.Value, turns: -1, count: -1 })), deferred: { at, turns, aura: true } }];
+    }
+  }
+  const out = innerOf(skill, lvs, opts, 0);
   if (typeof out === 'string') return out;
   return out.map((e) => ({ ...e, target, deferred: { at, turns } }));
 }
@@ -1546,7 +1554,8 @@ const passivesOf = (svt: any, opts: ConvOpts, unsupported: string[], drops: stri
     const tv = castBlockOf(f);
     if (tv) tv.forEach((t) => castBlock.add(t));
     return !tv;
-  }), unsupported, { ...opts, drops }));
+    // For others, or while its owner is on the field: an aura like a bond CE's (Tenochtitlan: allies' Arts up).
+  }), unsupported, { ...opts, drops, ...(p.functions.some((f: any) => f.funcTargetTeam !== 'enemy' && (f.funcTargetType !== 'self' || f.svals?.some((v: any) => v.OnField))) && { start: true }) }));
 
 /**
  * `triggers`: skills run by trigger buffs (built by scripts/build-data.mjs).

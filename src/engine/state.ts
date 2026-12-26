@@ -437,7 +437,8 @@ function effectOn(u: Unit, e: Effect, v: LevelVal): Unit {
     if (!e.toForm) return u;
     const next = usableServant(inForm(u.svt, e.toForm));
     if (next === u.svt) return u;
-    return { ...u, svt: next, atk: u.atk + next.atkGrowth[u.lv - 1] - u.svt.atkGrowth[u.lv - 1] };
+    // What it held for the whole field goes (Aoko's NP takes S2 away).
+    return { ...u, ...(u.pending.some((p) => p.e.deferred?.aura) && { pending: u.pending.filter((p) => !p.e.deferred?.aura) }), svt: next, atk: u.atk + next.atkGrowth[u.lv - 1] - u.svt.atkGrowth[u.lv - 1] };
   }
   if (e.kind === 'afterNp') {
     // Its effects at the same level index as this LevelVal (passed as e.lv[i]: NO_VALUE_UP).
@@ -550,6 +551,12 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     d.enemies = es;
     return;
   }
+  // Held by the caster, for everybody (Deferred.aura).
+  if (e.deferred?.aura) {
+    const i = d.front.findIndex((u) => u?.key === casterKey);
+    if (i >= 0 && !d.front[i]!.castBlocked) d.front[i] = effectOn(d.front[i]!, e, v);
+    return;
+  }
   const f = d.front;
   // A caster whose buffs fail (castBlocked): its buffs, and the trigger buffs
   // behind deferred effects, are dropped; a deferred NP drain is kept (conservative).
@@ -644,11 +651,14 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
 
     const buffs: Buff[] = [];
     let gauge = m.append2Lv > 0 ? m.svt.append2[m.append2Lv - 1] : 0;
-    // Passives and CEs use index 0. Only self-targeted ones are applied: a
-    // party-wide passive/CE effect is skipped (conservative, they only help).
+    // Passives and CEs use index 0. Those for the party, or that need their owner on the field, are applied below.
     for (const e of svt.passives) {
       const v = e.lv[0];
       if (castBlocked) break; // conservative: its own passive buffs are dropped too
+      if (v && v.value !== 0 && (e.target !== 'self' || e.onField)) {
+        if (v.turns === -1 && isBuffKind(e.kind) && effectActive(e, cond) && (e.target === 'self' || e.target === 'ptAll' || e.target === 'ptOther')) party.push({ e, v, holder: m.key, castBlocked });
+        continue;
+      }
       // An NP charge at battle start (Lady Avalon's 高速詠唱（妖）: 20%).
       if (v && e.kind === 'gainNp' && e.target === 'self' && !e.holderTraits && effectActive(e, cond)) { gauge += v.value; continue; }
       if (v && v.value !== 0 && v.turns === -1 && e.target === 'self' && isBuffKind(e.kind) && effectActive(e, cond)) buffs.push({ ...toBuff(e, e.kind, v), passive: true });
@@ -848,7 +858,7 @@ function tick(u: Unit): Unit | null {
     for (const p of due) {
       // A deferred death: the unit leaves the field (the back line fills the slot at the next wave).
       if (p.e.kind === 'selfDeath') return null;
-      if (p.e.kind === 'retreat') continue; // done by endTurn
+      if (p.e.kind === 'retreat' || p.e.deferred?.aura) continue; // done by endTurn
       out = effectOn(out, { ...p.e, deferred: undefined }, p.v);
     }
   }
@@ -876,6 +886,9 @@ export function endTurn(state: BattleState): BattleState {
   let stars = state.starsNext;
   for (const u of state.front) for (const b of u?.buffs ?? []) if (b.kind === 'regainStar') stars += b.value;
   const front = state.front.map((u) => (u ? tick(regainNp(u)) : null));
+  // Charge at the turn end for everybody on the field (Deferred.aura).
+  const all = state.front.reduce((n, u) => n + (u?.pending ?? []).reduce((a, p) => a + (p.e.deferred?.aura && p.wait <= 1 ? p.v.value : 0), 0), 0);
+  if (all) front.forEach((u, i) => { if (u) front[i] = { ...u, gauge: Math.min(gaugeCap(u.npLv), u.gauge + all) }; });
   // Units whose retreat is due (Effect kind retreat) go to the end of the back
   // line, in slot order, unless alone on the field; the slot refills next wave.
   let back = state.back;

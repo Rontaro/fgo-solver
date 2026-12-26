@@ -633,8 +633,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   };
   // Deferred effects still to run before the last wave's NPs (the others never matter).
   const pendingHash = (u: Unit, wave: number) => u.pending
-    .filter((p) => wave + p.wait <= lastWave && (u.svt.np || u.svt.supportNp || p.e.kind === 'shortenSkill'))
-    .map((p) => intern(`${p.e.kind},${p.v.value},${p.v.turns},${p.v.count},${p.wait},${p.times},${p.e.cards?.join('') ?? ''},${p.e.opTraits?.join('.') ?? ''},${p.e.rateOf ?? ''},${p.e.buffTraits ?? ''}`))
+    .filter((p) => wave + p.wait <= lastWave && (p.e.deferred?.aura || u.svt.np || u.svt.supportNp || p.e.kind === 'shortenSkill'))
+    .map((p) => intern(`${p.e.kind},${p.v.value},${p.v.turns},${p.v.count},${p.wait},${p.times},${p.e.cards?.join('') ?? ''},${p.e.opTraits?.join('.') ?? ''},${p.e.rateOf ?? ''},${p.e.buffTraits ?? ''}${p.e.deferred?.aura ? '@' : ''}`))
     .sort((x, y) => x - y).join('.');
   // Per wave: the normalisation above depends on it.
   const unitHashes = quest.waves.map(() => new WeakMap<Unit, { cut: number; h: string }>());
@@ -643,7 +643,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   // the others are in their buffs, its star regeneration in starHash). Not
   // when a death of its own is pending (its slot would free up).
   const asleepForGood = (u: Unit) =>
-    u.buffs.some((b) => b.kind === 'stun' && b.turns < 0) && u.buffs.some((b) => b.noSwap) && !u.pending.some((p) => p.e.kind === 'selfDeath' || p.e.kind === 'retreat');
+    u.buffs.some((b) => b.kind === 'stun' && b.turns < 0) && u.buffs.some((b) => b.noSwap) && !u.pending.some((p) => p.e.kind === 'selfDeath' || p.e.kind === 'retreat' || p.e.deferred?.aura);
   // Gauge and buffs only matter on a unit with a damaging NP.
   const unitHash = (u: Unit | null, wave: number, cut: number) => {
     if (!u) return '-';
@@ -1286,7 +1286,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const gift = (w: number) => units.reduce((a, c) => a + (c === u || !fires(c.key, w) ? 0 : (c.svt.np?.extra ?? []).reduce((b, e) => b + (e.kind === 'gainNp' && reach(e, c.key, u) ? top(e, c.npLv - 1) : 0), 0)), 0);
       for (const c of units) for (const e of c.svt.np?.extra ?? []) if (e.kind === 'regainNp' && reach(e, c.key, u)) base += top(e, c.npLv - 1) * (lastWave - T + 1) * (lastWave - T);
       if (after) base += gift(T);
-      for (const p of u.pending) if (p.e.kind === 'gainNp' || p.e.kind === 'regainNp') base += Math.max(0, p.v.value) * Math.max(1, p.times, lastWave - T + 1);
+      for (const c of units) for (const p of c.pending) if (c === u ? p.e.kind === 'gainNp' || p.e.kind === 'regainNp' : p.e.deferred?.aura) base += Math.max(0, p.v.value) * Math.max(1, p.times, lastWave - T + 1);
       for (const b of u.buffs) if (b.kind === 'regainNp' && b.value > 0) base += b.value * (lastWave - T);
       if (after) base += refundMost(start, u, T);
       let shots = 0;

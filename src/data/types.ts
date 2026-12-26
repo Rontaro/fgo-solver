@@ -201,8 +201,10 @@ export interface Effect {
  * - 'turnEnd' (selfturnendFunction, e.g. Oberon S2's NP drain): runs at the
  *   end of each of turns T .. T + turns - 1.
  * Ticks only while the holder is on the front line (back units are frozen).
+ * aura: held by the caster alone, runs on everybody on the field with it (NP
+ * charge at the turn end: Barghest S3, Aoko S2, who loses it when she transforms).
  */
-export interface Deferred { at: 'delay' | 'turnEnd'; turns: number; }
+export interface Deferred { at: 'delay' | 'turnEnd'; turns: number; aura?: true }
 
 /**
  * An event bonus of a CE or a servant (Atlas eventDropUp & co.): in quests of

@@ -95,3 +95,13 @@ describe('Aoko', () => {
     expect(replay(team, mcCombat, 10, q, constants, sol)).toHaveLength(2);
   });
 });
+
+it('her S2 charges everybody at the turn end, until her NP takes it away', () => {
+  const skill = { id: 970498, functions: [{ funcType: 'gainNp', funcTargetType: 'ptAll', funcTargetTeam: 'player', functvals: [], buffs: [], svals: Array.from({ length: 10 }, (_, i) => ({ Rate: 1000, Value: 1000 + i * 1000 / 9 | 0 })) }] };
+  const a = compactServant(raw.svt, new Map([...triggers, [970498, skill]]), undefined, others);
+  expect(a.skills.find((k) => k.num === 2)!.effects).toContainEqual(expect.objectContaining({ kind: 'gainNp', target: 'ptAll', deferred: { at: 'turnEnd', turns: 3, aura: true } }));
+  let s = initBattle([member(a, 'aoko', { lv, ...full })], mcCombat, 10, { waves: [[foe(100_000)]] }, constants);
+  s = useSkill(s, 'aoko', 2);
+  expect(s.front[0]!.pending).toHaveLength(1);
+  expect(fireNp(s, 'aoko').state.front[0]!.pending).toHaveLength(0);
+});
