@@ -54,6 +54,11 @@ function freeCopies(ces: readonly CompactCE[], owned: readonly OwnedCE[], usedBy
   });
 }
 
+/** The user's free copies the automatic teams may wear: the ones that give damage or charge, the best of each once or more. */
+export function usualCes(ces: readonly CompactCE[], owned: readonly OwnedCE[], usedByRoster: readonly number[]): CeFillChoice[] {
+  return freeCopies(ces.filter(canHelp), owned, usedByRoster);
+}
+
 /** The CEs to try on a team without a 3T: the user's free copies, then the ones easy to have, then every other of the game (MLB). */
 export function cePoolFor(ces: readonly CompactCE[], eventCes: readonly CompactCE[], owned: readonly OwnedCE[], usedByRoster: readonly number[]): CePool {
   const best = (ce: CompactCE): CeFillChoice => ({ ce, mlb: true, lv: ce.atkGrowth.length });

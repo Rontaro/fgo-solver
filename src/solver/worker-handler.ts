@@ -5,10 +5,11 @@ import { findClosest, further, solve, type Partial, type Solution, type SolveRes
 import { findCePairs, findCes, findUsual, type CeHint, type CePool } from './ces';
 import { waveHolds } from '../engine/enemy-turn';
 import { solveHold, type HoldResult, type HoldSolution } from './hold';
+import { suggestTeams } from './suggest';
 import { likelyQuest, solveLikely } from './likely';
 import { findUpgrades } from './upgrades';
 import { checkInvests, investNode, type Invest, type InvestNode, type InvestResult } from './invest';
-import { autocomplete, type AutocompleteDeps, type AutocompleteResult, type CeFill, type Slot } from './autocomplete';
+import { autocomplete, teamKey, type AutocompleteDeps, type AutocompleteResult, type CeFill, type Slot } from './autocomplete';
 
 /*
  * Worker message protocol, as a pure function so it runs without a Worker.
@@ -77,7 +78,7 @@ const baseKey = (k: string) => k.split('@')[0]!;
 function freePool(pool: CePool, team: readonly TeamMember[]): CePool {
   const own = [...pool.own];
   for (const m of team) {
-    if (!/@\d+$/.test(m.key)) continue;
+    if (!/@k?\d+$/.test(m.key)) continue;
     const i = own.findIndex((c) => c.ce.collectionNo === m.ce?.collectionNo && c.mlb === m.ceMlb);
     if (i >= 0) own.splice(i, 1);
   }
@@ -150,7 +151,8 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
     }
     const now = deps.now ?? (() => performance.now());
     const t0 = now();
-    let last = t0, triedTeams = 0, solutions = 0;
+    let last = t0, solutions = 0;
+    const tried = new Set<string>();
     const cache = new Map<string, readonly Solution[]>(p.cache ?? []);
     const known = new Set(cache.keys());
     // The teams without a 3T that came closest.
@@ -163,6 +165,7 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
     const result = await autocomplete({
       slots: p.slots, roster: p.roster, supportPool: p.supportPool, supportKeys: p.supportKeys,
       mc: p.mc, mcLv: p.mcLv, quest, constants: p.constants, maxCandidates: p.maxCandidates, ceFill: p.ceFill, cache,
+      suggested: suggestTeams({ slots: p.slots, roster: p.roster, supportPool: p.supportPool, usual: p.ceFill?.usual, mc: p.mc, mcLv: p.mcLv, quest: likelyQuest(quest) ?? quest, constants: p.constants }),
       opts: {
         maxMs: p.maxMs, maxPerTeam: p.maxPerTeam, cancel,
         onSolution: (solution, team) => { solutions++; post({ type: 'solution', id, solution, team: team.map((m) => m.key) }); },
@@ -171,10 +174,10 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
       ...deps,
       solve: (...args) => {
         const [team, mc, mcLv, q, constants, opts] = args, r = solveLikely(team, mc, mcLv, q, constants, opts, deps.solve);
-        triedTeams++;
-        if (!r.solutions.length) came(args[0], r.best);
+        tried.add(teamKey(team));
+        if (!r.solutions.length) came(team, r.best);
         const t = now();
-        if (t - last >= PROGRESS_EVERY_MS) { last = t; post({ type: 'progress', id, stats: { triedTeams, solutions, ms: t - t0 } }); }
+        if (t - last >= PROGRESS_EVERY_MS) { last = t; post({ type: 'progress', id, stats: { triedTeams: tried.size, solutions, ms: t - t0 } }); }
         return r;
       },
     });

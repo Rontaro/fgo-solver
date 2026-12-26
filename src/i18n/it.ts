@@ -273,7 +273,7 @@ export const it: Messages = {
     showText: 'mostra testo',
     sortByBonus: 'ordina per bonus evento (oggetti in più per drop)',
     eventCeHint: 'Questo nodo ha CE con bonus evento che non stai usando (sceglili in uno slot CE):',
-    autoEventCes: "Nodo evento: i servant scelti in automatico indossano le sue CE evento (le tue copie, prima il bonus migliore; i support la migliore MLB).",
+    autoEventCes: "Nodo evento: i servant scelti in automatico indossano le sue CE evento (le tue copie, prima il bonus migliore; i support la migliore MLB), oppure le altre CE del tuo roster quando quelle evento non bastano.",
     closestTitle: (pct: string) => `Linea più vicina: resta il ${pct}% degli HP di un nemico dopo l'ultimo NP`,
     closestNote: "Non è un 3T: le carte giocate dopo l'NP possono chiudere l'ondata, ma niente lo garantisce (carte pescate, roll del danno).",
     runningHints: 'Per ora niente: provo altre CE e potenziamenti…',

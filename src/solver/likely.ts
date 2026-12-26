@@ -62,20 +62,25 @@ const DEBUFFS = /"kind":"(?:defDown|cardResDown|enemyStatus)"/;
 const debuffs = (team: readonly TeamMember[], mc: CompactMC) => DEBUFFS.test(JSON.stringify([team.map((m) => [m.svt, m.ce]), mc]));
 
 /**
- * solve(), then, when nothing certain is found, the lines that work at least
- * MIN_CHANCE of the time (Solution.chance), with the same time again.
+ * solve(), then, when nothing certain is found, the lines that work at least MIN_CHANCE of the time (Solution.chance).
+ * When such lines are possible the certain search gets a third of the time and theirs all of it: it sees every
+ * certain line too, so nothing is lost, and nobody waits a whole search for a team that needs its debuff.
  */
 export function solveLikely(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
   opts: SolveOptions, run: typeof solve = solve): SolveResult {
-  const sure = run(team, mc, mcLv, quest, constants, opts);
-  const likely = sure.solutions.length || opts.cancel?.cancelled ? null : likelyQuest(quest);
-  if (!likely || !debuffs(team, mc)) return sure;
-  const weigh = (s: Solution): Solution => ({ ...s, chance: chanceOf(team, mc, mcLv, quest, constants, s.turns) });
+  const soft = likelyQuest(quest), likely = soft && debuffs(team, mc) ? soft : null;
+  const sure = run(team, mc, mcLv, quest, constants, likely ? { ...opts, maxMs: opts.maxMs / 3 } : opts);
+  if (!likely || sure.solutions.length || opts.cancel?.cancelled) return sure;
+  const weigh = (s: Solution): Solution => {
+    const chance = chanceOf(team, mc, mcLv, quest, constants, s.turns);
+    return chance >= 1 ? s : { ...s, chance };
+  };
+  const good = (s: Solution) => (s.chance ?? 1) >= MIN_CHANCE;
   const r = run(team, mc, mcLv, likely, constants, { ...opts,
-    onSolution: opts.onSolution && ((s) => { const w = weigh(s); if (w.chance! >= MIN_CHANCE) opts.onSolution!(w); }) });
+    onSolution: opts.onSolution && ((s) => { const w = weigh(s); if (good(w)) opts.onSolution!(w); }) });
   return {
-    ...sure, exhausted: sure.exhausted && r.exhausted,
-    solutions: r.solutions.map(weigh).filter((s) => s.chance! >= MIN_CHANCE).sort((a, b) => b.chance! - a.chance!),
+    ...sure, exhausted: r.exhausted,
+    solutions: r.solutions.map(weigh).filter(good).sort((a, b) => (b.chance ?? 1) - (a.chance ?? 1)),
     stats: { ...r.stats, nodes: sure.stats.nodes + r.stats.nodes, memoHits: sure.stats.memoHits + r.stats.memoHits, ms: sure.stats.ms + r.stats.ms },
   };
 }

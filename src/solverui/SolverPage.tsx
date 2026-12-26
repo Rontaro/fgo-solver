@@ -6,7 +6,7 @@ import type { CompactMC, Constants } from '../data/types';
 import type { TeamMember } from '../engine/state';
 import { IdbRosterStore } from '../roster/store';
 import type { OwnedCE, OwnedServant } from '../roster/types';
-import { compareSolutions, type NearMiss, type Partial, type Solution, type SolveStats } from '../solver/solve';
+import { type NearMiss, type Partial, type Solution, type SolveStats } from '../solver/solve';
 import { equippedMember, type CeFill, type Slot } from '../solver/autocomplete';
 import type { InMsg, OutMsg, Progress } from '../solver/worker-handler';
 import { waveHolds } from '../engine/enemy-turn';
@@ -16,7 +16,8 @@ import type { UpgradeHints } from '../solver/upgrades';
 import type { CeHint } from '../solver/ces';
 import { defaultMc, describeTurns, formatTurns, ownedToMember, slotEnemyNames, supportMember, SUPPORT_POOL_CAP, type CeChoice } from './members';
 import { QuestPicker, type PickedQuest, type QuestPreset } from './QuestPicker';
-import { cePoolFor, eventCeFill, eventCesFor } from './eventCes';
+import { cePoolFor, eventCeFill, usualCes, eventCesFor } from './eventCes';
+import { compareFound, spreadTeams } from './order';
 import { BonusChips, dropTotal, teamBonus } from './eventBonus';
 import { shareTeam } from '../saved/share';
 import { addResult, addTeam, type SavedQuest } from '../saved/store';
@@ -115,7 +116,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   useEffect(() => { if (data && mcId === null) setMcId((cur) => cur ?? defaultMc(data.mcs)?.id ?? null); }, [data, mcId]);
   useEffect(() => () => worker.current?.terminate(), []);
 
-  const sorted = useMemo(() => [...found].sort((a, b) => compareSolutions(a.solution, b.solution)).slice(0, MAX_SHOWN), [found]);
+  const sorted = useMemo(() => spreadTeams(found).slice(0, MAX_SHOWN), [found]);
   if (!data) return null;
   const mc = data.mcs.find((m) => m.id === mcId);
   // Event bonus CEs of the chosen node, and the ones the team does not use yet (improvement hint).
@@ -156,8 +157,8 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   }) : [];
   const hasBonus = withBonus.some((x) => x.bonus.length > 0);
   const shown = (byBonus && hasBonus
-    ? [...withBonus].sort((a, b) => dropTotal(b.bonus) - dropTotal(a.bonus) || compareSolutions(a.f.solution, b.f.solution))
-    : withBonus.filter((x) => sorted.includes(x.f)).sort((a, b) => compareSolutions(a.f.solution, b.f.solution))).slice(0, MAX_SHOWN);
+    ? [...withBonus].sort((a, b) => dropTotal(b.bonus) - dropTotal(a.bonus) || compareFound(a.f, b.f))
+    : withBonus.filter((x) => sorted.includes(x.f)).sort((a, b) => sorted.indexOf(a.f) - sorted.indexOf(b.f))).slice(0, MAX_SHOWN);
 
   const name = (k: string | undefined) => (k ? memberAt(k)?.svt.name ?? k : '?');
   const unit = (k: string | undefined) => (k ? memberAt(k) : undefined);
@@ -191,7 +192,9 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
         : s.kind === 'free' ? [{ free: true }] : s.kind === 'supportAuto' ? [{ support: true }]
         : s.kind === 'list' ? [{ pool: listMembers(s, i) }] : []));
       // Event node: auto-picked members wear the event CEs (owned copies; the support the best one MLB).
-      ceFill = eventCes.length ? eventCeFill(eventCes, ownedCes, rosterCes, quest.eventId) : undefined;
+      // The suggested teams can wear any other copy of the user's instead.
+      const fill = eventCes.length ? eventCeFill(eventCes, ownedCes, rosterCes, quest.eventId) : { roster: [], support: null };
+      ceFill = { ...fill, usual: usualCes(data.ces, ownedCes, rosterCes) };
       // Same data, quest, MC and support stats: reuse the complete solves of earlier runs.
       const scope = JSON.stringify([dataVersionOf(data), quest.id, quest.phase, quest.eventId, mc.id, MC_LV, getSettings().support]);
       if (solveCache.current.scope !== scope) solveCache.current = { scope, entries: new Map() };
@@ -262,22 +265,23 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
 
   const isSupportKey = (k: string) => /^[spl]\d/.test(k);
   const ceOn = (h: CeHint, key: string | undefined) => [h, ...(h.and ? [h.and] : [])].find((x) => x.key === key);
-  /** Puts the suggested CEs on their servants; a team found by autocomplete takes the slots it was tried in. */
-  const wearCe = (h: CeHint & { team?: string[] }) => {
-    const put = (s: SlotState, key: string | undefined): SlotState => {
-      const c = ceOn(h, key);
-      return c ? { ...s, ceNo: c.ceNo, ceLv: c.lv, ceMlb: c.mlb } : s;
-    };
-    if (!h.team) { setSlots(slots.map((s, i) => put(s, locked[i]?.key))); return; }
-    const keys = [...h.team];
+  /** Puts a team found by autocomplete in the slots it was tried in, with a suggested CE where there is one. */
+  const putTeam = (team: readonly string[], h?: CeHint) => {
+    const keys = [...team];
     setSlots(slots.map((s, i) => {
       if (s.kind === 'empty') return s;
       const key = keys.shift(), m = key !== undefined ? memberAt(key) : undefined;
       if (key === undefined || !m) return emptySlot();
-      if (locked[i]?.key === key) return put(s, key);
-      return put({ kind: isSupportKey(key) ? 'support' : 'roster', collectionNo: m.svt.collectionNo, ceNo: m.ce?.collectionNo ?? null, ceLv: m.ceLv, ceMlb: m.ceMlb, ...(s.form && { form: s.form }) }, key);
+      if (locked[i]?.key === key) return putCe(s, h, key);
+      return putCe({ kind: isSupportKey(key) ? 'support' : 'roster', collectionNo: m.svt.collectionNo, ceNo: m.ce?.collectionNo ?? null, ceLv: m.ceLv, ceMlb: m.ceMlb, ...(s.form && { form: s.form }) }, h, key);
     }));
   };
+  const putCe = (s: SlotState, h: CeHint | undefined, key: string | undefined): SlotState => {
+    const c = h && ceOn(h, key);
+    return c ? { ...s, ceNo: c.ceNo, ceLv: c.lv, ceMlb: c.mlb } : s;
+  };
+  /** Puts the suggested CEs on their servants. */
+  const wearCe = (h: CeHint & { team?: string[] }) => (h.team ? putTeam(h.team, h) : setSlots(slots.map((s, i) => putCe(s, h, locked[i]?.key))));
   const ceFrom = (h: CeHint) => (h.from === 'own' ? t.ceOwn : isSupportKey(h.key) ? t.ceFriend
     : ownedCes.some((o) => o.collectionNo === h.ceNo) ? t.ceUpgrade : t.ceMissing);
 
@@ -339,6 +343,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     if (!run) return null;
     const hold = viewOf(f.solution), id = hold ? `h${JSON.stringify(f.solution.turns)}` : `s${i}`;
     const tk = f.team ?? [...run.front, ...run.back];
+    const useTeam = f.team && <button type="button" disabled={running} onClick={() => putTeam(f.team!)} className="rounded-md border border-gold-500/40 px-2.5 py-1 text-xs text-gold-300 hover:border-gold-400 disabled:opacity-40">{t.ceUseTeam}</button>;
     const front = f.team ? tk.slice(0, 3) : run.front, back = f.team ? tk.slice(3) : run.back;
     return (
       <div key={id} className="space-y-3 rounded-lg border border-gold-500/25 bg-night-950/60 p-4 text-sm">
@@ -356,7 +361,17 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
         {f.team && (
           <div className="flex flex-wrap items-center gap-1.5 text-gold-300">
             <span className="text-xs uppercase tracking-wider">{t.team}</span>
-            {f.team.map((k) => <FaceIcon key={k} face={unit(k)?.svt.face} name={name(k)} size={28} />)}
+            {f.team.map((k) => (
+              <span key={k} className="flex items-center">
+                <FaceIcon face={unit(k)?.svt.face} name={name(k)} size={32} className={isSupportKey(k) ? 'ring-1 ring-emerald-400' : ''} />
+                {unit(k)?.ce && <FaceIcon face={unit(k)!.ce!.face} name={unit(k)!.ce!.name} size={24} className="-ml-1.5 mt-3 ring-1 ring-night-950" />}
+              </span>
+            ))}
+            {f.team.some((k) => unit(k)?.ce) && (
+              <span className="basis-full text-xs text-night-300">
+                {f.team.flatMap((k) => { const m = unit(k); return m?.ce ? [`${m.ce.name}${m.ceMlb ? ' MLB' : ''} ${t.ceOn(m.svt.name)}`] : []; }).join(' · ')}
+              </span>
+            )}
           </div>
         )}
         <TurnSteps turns={describeTurns(f.solution.turns, front, back, run.mc, (k) => unit(k)?.svt.collectionNo)} unit={unit}
@@ -366,11 +381,13 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
             {formatTurns(f.solution.turns, front, back, name, run.mc, tt.turns, (k) => unit(k)?.svt.collectionNo).map((l, j) => <p key={j}>{l}</p>)}
           </div>
         )}
+        {!FGA_ENABLED && useTeam}
         {FGA_ENABLED && (
           <div className="pt-1">
             <div className="flex flex-wrap gap-2">
               <button onClick={() => downloadFga(f, tk, i + 1)} className="rounded-md border border-gold-500/40 px-2.5 py-1 text-xs text-gold-300 hover:border-gold-400">{t.downloadFga}</button>
               <button onClick={() => copyFga(f, tk)} className="rounded-md border border-gold-500/40 px-2.5 py-1 text-xs text-gold-300 hover:border-gold-400">{t.copyCommand}</button>
+              {useTeam}
             </div>
             <p className="mt-1 text-xs text-night-500">{t.fgaWarning}</p>
           </div>

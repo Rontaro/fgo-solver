@@ -1,5 +1,6 @@
 import type { CompactCE, CompactMC, Constants, EffectKind } from '../data/types';
 import type { Quest, TeamMember } from '../engine/state';
+import type { Loadout, Suggestion } from './suggest';
 import { solve as realSolve, type Solution, type SolveResult } from './solve';
 
 /*
@@ -32,13 +33,16 @@ import { solve as realSolve, type Solution, type SolveResult } from './solve';
  * Event CEs (req.ceFill, event nodes): an auto-picked member without a CE is
  * equipped before its solve. Supports get ceFill.support (any friend can bring
  * it); roster picks take ceFill.roster in order, each owned copy once per team.
+ * Suggested teams (req.suggested, suggest.ts) wear the user's own CEs of ceFill.usual instead, one copy each (@k<index>).
  * An equipped member's key gets a suffix (@s, or @<roster index>) so a key
  * still names one exact member: equippedMember rebuilds it from the base key.
  */
 
 /** A CE to equip on auto-picked members (event nodes). */
 export interface CeFillChoice { ce: CompactCE; lv: number; mlb: boolean }
-export interface CeFill { roster: readonly CeFillChoice[]; support: CeFillChoice | null }
+export interface CeFill { roster: readonly CeFillChoice[]; support: CeFillChoice | null;
+  /** The user's other free copies, for the suggested teams. */
+  usual?: readonly CeFillChoice[] }
 
 const withCe = (m: TeamMember, c: CeFillChoice, tag: string): TeamMember =>
   ({ ...m, ce: c.ce, ceLv: Math.min(c.lv, c.ce.atkGrowth.length), ceMlb: c.mlb, key: `${m.key}@${tag}` });
@@ -53,7 +57,7 @@ export function equippedMember(key: string, base: (k: string) => TeamMember | un
   if (at < 0) return null;
   const m = base(key.slice(0, at));
   const tag = key.slice(at + 1);
-  const c = tag === 's' ? fill.support : /^\d+$/.test(tag) ? fill.roster[Number(tag)] : undefined;
+  const c = tag === 's' ? fill.support : /^\d+$/.test(tag) ? fill.roster[Number(tag)] : /^k\d+$/.test(tag) ? fill.usual?.[Number(tag.slice(1))] : undefined;
   return m && c ? withCe(m, c, tag) : null;
 }
 
@@ -93,6 +97,8 @@ export interface AutocompleteRequest {
    * added to it.
    */
   cache?: Map<string, readonly Solution[]>;
+  /** Teams to try before the combinations (suggest.ts), the likeliest first. */
+  suggested?: readonly Suggestion[];
 }
 
 /** A team's identity for SolveCache: every member's key and stats, in slot order. */
@@ -142,6 +148,11 @@ export function candidateScore(m: TeamMember, lockedHasDps: boolean): number | n
   if (!helpful) return null;
   return battery + buffs + (!lockedHasDps && isDps(m) ? DPS_BONUS : 0);
 }
+
+/** Suggested teams: a quick look at each, a deeper one at those it did not settle, and the share of the whole time they get. */
+const QUICK_MS = 700, DEEP_MS = 10_000, QUICK_SHARE = 0.25, SUGGESTED_SHARE = 0.85;
+/** Lines wanted from one suggested team: more teams are worth more than more lines. */
+const PER_SUGGESTED = 5;
 
 interface Cand { m: TeamMember; score: number }
 
@@ -213,48 +224,75 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
     .flatMap((pick) => base.map((c) => ({ ...c, pool: pick })));
 
   const results: AutocompleteResult['results'] = [];
-  let triedTeams = 0;
   let allExhausted = true;
   // A cache hit takes no time: yield only after a real solve (a timer per hit would cost more than the hit saves).
   let solved = false;
-  for (let c = 0; c < combos.length; c++) {
-    if (solved) { await yieldNow(); solved = false; }
-    const remaining = opts.maxMs - (now() - t0);
-    if (opts.cancel?.cancelled || remaining <= 0) return { results, triedTeams, exhausted: false };
+  const left = () => opts.maxMs - (now() - t0), stop = () => !!opts.cancel?.cancelled || left() <= 0;
+  const friends = new Set(req.supportPool.map((m) => m.key));
+  /** The same party: the front line in any order, then the back line. */
+  const partyKey = (team: readonly TeamMember[]) => { const k = teamKey(team).split('|'); return [...k.slice(0, 3).sort(), ...k.slice(3)].join('|'); };
+  /** The teams tried so far, by partyKey, and whether nothing is left to look for in them. */
+  const seen = new Map<string, { at: number; closed: boolean }>();
 
-    const combo = combos[c];
-    // Picks are already in descending score order (candidate lists are sorted, subsets lexicographic).
-    const freePicks = [...combo.free], supportPicks = [...combo.support], listPicks = [...combo.pool];
-    const team: TeamMember[] = [];
+  const equip = (picked: readonly (TeamMember | null | undefined)[], loadout: Loadout = []): TeamMember[] => {
     let nextCe = 0;
-    for (const s of slots) {
-      let m = 'locked' in s ? s.locked : 'pool' in s ? listPicks.shift()
-        : ('free' in s ? freePicks.shift() : supportPicks.shift())?.m;
-      if (m && req.ceFill && !m.ce && ('free' in s || 'support' in s)) {
-        if ('support' in s) { if (req.ceFill.support) m = withCe(m, req.ceFill.support, 's'); }
-        else if (nextCe < req.ceFill.roster.length) { m = withCe(m, req.ceFill.roster[nextCe], String(nextCe)); nextCe++; }
-      }
-      if (m) team.push(m);
-    }
-
-    const key = req.cache && teamKey(team);
-    const hit = key !== undefined ? req.cache!.get(key) : undefined;
+    return slots.flatMap((s, i) => {
+      const m = picked[i];
+      if (!m) return [];
+      const c = loadout.find((x) => x.key === m.key), choice = c && req.ceFill?.usual?.[c.ce];
+      if (choice) return [withCe(m, choice, `k${c.ce}`)];
+      if ('locked' in s || 'pool' in s) return [m];
+      if (req.ceFill && !m.ce && friends.has(m.key) && req.ceFill.support) return [withCe(m, req.ceFill.support, 's')];
+      // The event CEs only when the user's others are not on: they would take the same copies.
+      if (req.ceFill && !m.ce && !friends.has(m.key) && !loadout.length && nextCe < req.ceFill.roster.length) return [withCe(m, req.ceFill.roster[nextCe]!, String(nextCe++))];
+      return [m];
+    });
+  };
+  const solvedBy = (team: readonly TeamMember[]) => { const x = seen.get(partyKey(team)); return !!x && results[x.at]!.solutions.length > 0; };
+  const attempt = (team: TeamMember[], maxMs: number, maxSolutions?: number): void => {
+    const key = teamKey(team), party = partyKey(team), before = seen.get(party);
+    if (before?.closed) return;
+    const put = (solutions: Solution[], closed: boolean) => {
+      if (before) results[before.at] = { team, solutions }; else results.push({ team, solutions });
+      seen.set(party, { at: before?.at ?? results.length - 1, closed });
+    };
+    const hit = req.cache?.get(key);
     if (hit) {
       for (const s of hit) opts.onSolution?.(s, team);
-      triedTeams++;
-      results.push({ team, solutions: [...hit] });
-      continue;
+      put([...hit], true);
+      return;
     }
     solved = true;
     const r: SolveResult = solve(team, req.mc, req.mcLv, req.quest, req.constants, {
-      maxMs: Math.min(opts.maxPerTeam, remaining),
-      cancel: opts.cancel,
+      maxMs: Math.min(maxMs, left()), cancel: opts.cancel, ...(maxSolutions && { maxSolutions }),
       onSolution: opts.onSolution && ((s) => opts.onSolution!(s, team)),
     });
-    triedTeams++;
-    if (!r.exhausted) allExhausted = false;
-    else if (key !== undefined) req.cache!.set(key, r.solutions);
-    results.push({ team, solutions: r.solutions });
+    if (r.exhausted) req.cache?.set(key, r.solutions);
+    else if (r.solutions.length || !maxSolutions) allExhausted = false;
+    put(r.solutions, r.exhausted || r.solutions.length > 0);
+  };
+
+  // 1. The suggested teams.
+  const queue = (req.suggested ?? []).map((x) => ({ ...x, team: equip(x.team, x.loadout), id: x.team.map((m) => m?.key ?? '').join('|') }));
+  /** Same members, and a CE setup that already works is part of this one: nothing new to learn. */
+  const works = (x: (typeof queue)[number]) => queue.some((y) => y !== x && y.id === x.id && y.loadout.length < x.loadout.length
+    && y.loadout.every((l) => x.loadout.some((k) => k.key === l.key && k.ce === l.ce)) && solvedBy(y.team));
+  for (const [perTeam, share] of [[QUICK_MS, QUICK_SHARE], [DEEP_MS, SUGGESTED_SHARE]] as const) {
+    for (const x of queue) {
+      if (solved) { await yieldNow(); solved = false; }
+      if (stop() || now() - t0 > opts.maxMs * share) break;
+      if (!works(x)) attempt(x.team, perTeam, PER_SUGGESTED);
+    }
   }
-  return { results, triedTeams, exhausted: allExhausted };
+
+  // 2. Every combination.
+  for (const combo of combos) {
+    if (solved) { await yieldNow(); solved = false; }
+    if (stop()) { allExhausted = false; break; }
+    // Picks are already in descending score order (candidate lists are sorted, subsets lexicographic).
+    const freePicks = [...combo.free], supportPicks = [...combo.support], listPicks = [...combo.pool];
+    attempt(equip(slots.map((s) => ('locked' in s ? s.locked : 'pool' in s ? listPicks.shift()
+      : ('free' in s ? freePicks.shift() : supportPicks.shift())?.m))), opts.maxPerTeam);
+  }
+  return { results, triedTeams: results.length, exhausted: allExhausted && [...seen.values()].every((x) => x.closed) };
 }
