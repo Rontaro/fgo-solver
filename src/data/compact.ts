@@ -1319,8 +1319,8 @@ function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
   return [...byNum.values()].sort((a, b) => a.num - b.num).map((s) => {
     // Per skill: what it cannot model makes only this skill unavailable.
     const unsupported: string[] = [], restrict: string[] = [], drops: string[] = [];
-    const pick = base.npTypes && (s.functions as any[]).find(picksNp);
-    const effects = convertFunctions(pick ? s.functions.filter((f: any) => f.funcTargetType !== NP_CARD) : s.functions, unsupported, { ...base, restrict, drops });
+    const pick = base.npTypes && npPicker(s);
+    const effects = convertFunctions(pick ? s.functions.filter((f: any) => f !== pick && f.funcTargetType !== NP_CARD) : s.functions, unsupported, { ...base, restrict, drops });
     // Only when there is a choice: with one type it is the NP she has already.
     if (pick && base.npTypes!.list.length > 1) effects.push({ kind: 'npType', target: 'self', lv: pick.svals.map((v: any) => ({ value: 1, turns: v.Turn ?? -1, count: -1 })) });
     const starOption = starOptionOf(s, base);
@@ -1455,6 +1455,12 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
 const NP_CARD = 'commandTypeSelfTreasureDevice';
 const picksNp = (f: any) => f.funcTargetType === NP_CARD && f.funcTargetTeam !== 'enemy' && f.buffs?.[0]?.type === 'tdTypeChange';
 const CARD_ORDER: Card[] = ['quick', 'arts', 'buster'];
+/** The second of a skill's two free options changes the NP to the other one of the same card (UDK-Barghest S3: all enemies / one). */
+const swapsNp = (s: any) => (f: any) => f.funcTargetType === 'self' && ['tdTypeChangeArts', 'tdTypeChangeBuster', 'tdTypeChangeQuick'].includes(f.buffs?.[0]?.type)
+  && !f.functvals?.length && f.svals?.length > 0 && f.svals.every((v: any) => v.ActSelectIndex === 1 && (v.Rate ?? 1000) >= 1000)
+  && s.script?.SelectAddInfo?.length > 0 && s.script.SelectAddInfo.every((lv: any) => lv?.btn?.length === 2 && lv.btn.every((b: any) => (b.conds ?? []).every((c: any) => c.cond === 'NONE')));
+/** The function with which a skill picks the NP, if it has one. */
+const npPicker = (s: any) => (s.functions as any[]).find((f) => picksNp(f) || swapsNp(s)(f));
 /**
  * The NPs a skill of the servant picks among (tdTypeChange; the enemy-side
  * functions beside it are a random pick, not ours). By card, in the game's
@@ -1464,10 +1470,15 @@ const CARD_ORDER: Card[] = ['quick', 'arts', 'buster'];
  * differ in more than damage and card. Null: no such skill, or not its shape.
  */
 function npTypesOf(svt: any, base: ConvOpts, current: NoblePhantasm | null): { of: number; list: NonNullable<CompactServant['npTypes']> } | null {
-  const skill = (svt.skills as any[]).find((s) => s.functions.some(picksNp)), now = currentNp(svt);
+  const skill = (svt.skills as any[]).find(npPicker), now = currentNp(svt);
   if (!skill || !current || current.unsupported?.length || !Array.isArray(now?.script?.tdTypeChangeIDs)) return null;
   const info: any = skill.script?.selectTreasureDeviceInfo, asked = (Array.isArray(info) ? info[0] : info)?.treasureDevices as any[] | undefined;
   const byId = (id: number) => svt.noblePhantasms.find((n: any) => n.id === id);
+  if (!skill.functions.some(picksNp)) {
+    const ids: number[] = now.script.tdTypeChangeIDs, other = byId(ids.find((id) => id !== now.id)!);
+    const np = ids.length === 2 && ids.includes(now.id) && other?.card === now.card ? npOf(svt, [], base, undefined, other) : null;
+    return np && !np.unsupported?.length && current.aoe && !np.aoe ? { of: 2, list: [{ pick: 'all', slot: 0 }, { pick: 'one', slot: 1, np }] } : null;
+  }
   const all: { pick: string; raw: any }[] = asked ? asked.map((x) => ({ pick: String(x.message), raw: byId(x.id) }))
     : now.script.tdTypeChangeIDs.map((id: number) => ({ pick: CARD_BY_ID[String(byId(id)?.card)] ?? '', raw: byId(id) }))
       .sort((a: any, b: any) => CARD_ORDER.indexOf(a.pick) - CARD_ORDER.indexOf(b.pick));

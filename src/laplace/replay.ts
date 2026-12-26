@@ -63,8 +63,10 @@ function pin(raw: any, s: CorpusSvt): any {
     if (!id) return true;
     return k.id === id || !raw.skills.some((x: any) => x.num === k.num && x.id === id);
   });
-  const nps = s.tdId && raw.noblePhantasms.some((n: any) => n.id === s.tdId)
-    ? raw.noblePhantasms.filter((n: any) => n.id === s.tdId) : raw.noblePhantasms;
+  // The other NPs a skill can change it to stay too, after it (a skill that picks the NP type).
+  const mine = s.tdId ? raw.noblePhantasms.find((n: any) => n.id === s.tdId) : undefined;
+  const types: number[] = mine?.script?.tdTypeChangeIDs ?? [];
+  const nps = mine ? [{ ...mine, priority: 999 }, ...raw.noblePhantasms.filter((n: any) => n !== mine && types.includes(n.id))] : raw.noblePhantasms;
   return { ...raw, skills, noblePhantasms: nps };
 }
 
@@ -161,16 +163,17 @@ export function replayTeam(t: CorpusTeam, b: Built, constants: Constants): Repla
           const num = ((a.skill ?? 0) + 1) as 1 | 2 | 3;
           const skill = u.svt.skills.find((k) => k.num === num);
           if (!skill) return fail(`${u.svt.name} has no skill ${num}`);
-          let opt = false;
+          let opt = false, type: string | undefined;
           if (b.selectSkills.get(u.key)?.has(num)) {
             const pick = sel.shift();
-            if (pick === 1 && !skill.starOption) return fail(`${u.svt.name} S${num}: choice not modelled`);
-            opt = pick === 1;
+            if (skill.npPick) type = (u.svt.npBase ?? u.svt).npTypes?.find((x) => x.slot === pick)?.pick;
+            if (pick === 1 && !skill.starOption && type === undefined) return fail(`${u.svt.name} S${num}: choice not modelled`);
+            opt = pick === 1 && type === undefined;
           }
           const effects = opt ? skillEffects(skill) : skill.effects;
           const target = effects.some((e) => e.target === 'ptOne') ? keyAt(a.options?.playerTarget) : undefined;
-          s = useSkill(s, u.key, num, target, opt);
-          cur.push({ kind: 'skill', unit: u.key, num, ...(target && { target }), ...(opt && { opt: true as const }) });
+          s = useSkill(s, u.key, num, target, opt, type);
+          cur.push({ kind: 'skill', unit: u.key, num, ...(target && { target }), ...(opt && { opt: true as const }), ...(type !== undefined && { pick: type }) });
         }
         continue;
       }

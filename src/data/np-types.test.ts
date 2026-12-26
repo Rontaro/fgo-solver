@@ -54,6 +54,20 @@ describe('the NP type a skill picks', () => {
     expect(s.skills[0]).toMatchObject({ npPick: 2, effects: [{ kind: 'npDmgUp' }] });
     expect(s.npTypes).toEqual([{ pick: 'Attack Type', slot: 0 }]);
   });
+  it('two options of the same card: the NP on all enemies or on one (UDK-Barghest S3)', () => {
+    const script = { SelectAddInfo: Array(10).fill({ btn: [{ name: 'no', conds: [{ cond: 'NONE' }] }, { name: 'yes', conds: [{ cond: 'NONE' }] }] }) }, ids = { tdTypeChangeIDs: [998, 901] };
+    const one = td(998, '1', 6000, { script: ids });
+    one.functions[0]!.funcTargetType = 'enemy';
+    const s = raw(3, { script, functions: [f('addStateShort', 'self', { Turn: 3, Count: -1, Value: 300 }, { buffs: [buff('upNpdamage')] }),
+      f('addStateShort', 'self', { Turn: 3, Count: -1, ShowState: 2, ActSelectIndex: 1 }, { buffs: [buff('tdTypeChangeArts')] })] }, [td(901, '1', 3000, { script: ids }), one]);
+    expect(s.skills[0]).toMatchObject({ npPick: 2, effects: [{ kind: 'npDmgUp' }, { kind: 'npType' }] });
+    expect(s.skills[0]!.unsupported).toBeUndefined();
+    expect(s.npTypes!.map((x) => [x.pick, x.np?.aoe])).toEqual([['all', undefined], ['one', false]]);
+    const u = useSkill(start(s), 'me', 2, undefined, false, 'one').front[0]!;
+    expect([u.svt.np!.aoe, u.npPick]).toEqual([false, { pick: 'one', turns: 3 }]);
+    const cmd = (pick: string) => toFgaCommand({ turns: [[{ kind: 'skill', unit: 'me', num: 2, pick }]], margins: [], actions: 1, usesSwap: false }, [{ key: 'me', svt: s }]);
+    expect([cmd('all'), cmd('one')]).toEqual(['b[Ch2A]', 'b[Ch2B]']);
+  });
   it('the solver finds the type that clears', () => {
     // The servant alone, full gauge: only the quick NP is strong enough.
     const svt = { ...raw(), append2: Array(10).fill(10000) } as CompactServant, team = [{ ...m(svt), append2Lv: 10 }];
