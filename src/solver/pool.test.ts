@@ -52,6 +52,8 @@ describe('SolverPool', () => {
     expect(r.out.filter((m) => m.type === 'hints')).toHaveLength(1);
     expect(r.out.some((m) => m.type === 'ce')).toBe(true);
     expect(r.out.at(-1)!.type).toBe('done');
+    // The closest team is told with where it stopped.
+    expect(r.out.at(-1)).toMatchObject({ near: [expect.anything(), expect.anything(), expect.anything()], far: { wave: 1 } });
     // Only the first worker was asked again.
     expect(r.sent.map((x) => x.length)).toEqual([2, 1, 1]);
   });

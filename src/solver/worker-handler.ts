@@ -68,6 +68,7 @@ export type OutMsg =
   | { type: 'progress'; id: number; stats: Progress | SolveStats }
   /** Autocomplete only: cache = the complete solves this run added; near = the teams without a 3T that came closest (keys). */
   | { type: 'done'; id: number; result: SolveResult | AutocompleteResult; cache?: [string, Solution[]][]; near?: string[][];
+    /** Where the first of them stopped. */ far?: Partial | null;
     /** The same teams with how far they got (a part of the search only). */ reached?: Near[] }
   | { type: 'hold'; id: number; solution: HoldSolution; team: string[] }
   | { type: 'holdDone'; id: number; result: Omit<HoldResult, 'solutions'> }
@@ -249,7 +250,7 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
           { maxMs: PAIR_MAX_MS, eventId: p.eventId, cancel, onHint: (hint) => post({ type: 'ce', id, hint, team: keys }) });
       }
     }
-    post({ type: 'done', id, result, cache: added, near: near.map((n) => n.team.map((m) => m.key)), ...(p.part && { reached: near }) });
+    post({ type: 'done', id, result, cache: added, near: near.map((n) => n.team.map((m) => m.key)), far: near[0]?.best ?? null, ...(p.part && { reached: near }) });
   } catch (e) {
     post({
       type: 'error', id, message: e instanceof Error ? e.message : String(e),

@@ -158,7 +158,7 @@ export function candidateScore(m: TeamMember, lockedHasDps: boolean): number | n
 }
 
 /** Suggested teams: a quick look at each, then a deeper one at those it did not settle, every team once before any of its other CE setups. Time per team, the share of the whole time gone when the round ends, and whether the team keeps to its plan (who fires on which waves): most teams are played as they were thought of, and the lines to try are far fewer. */
-const ROUNDS = [[700, 0.2, true], [7000, 0.65, true], [7000, 0.9, false]] as const;
+const ROUNDS = [[300, 0.15, true], [7000, 0.65, true], [7000, 0.9, false]] as const;
 /** Lines wanted from one suggested team: more teams are worth more than more lines. */
 const PER_SUGGESTED = 5;
 

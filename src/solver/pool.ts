@@ -68,7 +68,7 @@ export class SolverPool {
       const ok = done.filter((x) => !!x);
       if (!ok.length) { this.onerror?.({ message }); return; }
       const near = nearest(ok.flatMap((x) => x.reached ?? []));
-      const all: Done = { type: 'done', id, cache: ok.flatMap((x) => x.cache ?? []), near: near.map((x) => x.team.map((y) => y.key)),
+      const all: Done = { type: 'done', id, cache: ok.flatMap((x) => x.cache ?? []), near: near.map((x) => x.team.map((y) => y.key)), far: near[0]?.best ?? null,
         result: { results: [], triedTeams: ok.reduce((a, x) => a + ('triedTeams' in x.result ? x.result.triedTeams : 0), 0), exhausted: ok.length === n && ok.every((x) => x.result.exhausted) } };
       const first = this.workers[done.findIndex((x) => !!x)]!;
       if (solutions || !p.cePool || !near.length || this.cancelled) { this.send(all); return; }

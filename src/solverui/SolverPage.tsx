@@ -86,6 +86,8 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
   const [stats, setStats] = useState<Progress | SolveStats | null>(null);
   const [best, setBest] = useState<Partial | null | undefined>(undefined);
   const [closest, setClosest] = useState<NearMiss | null>(null);
+  /** Autocomplete without a 3T: the team that came closest, and where it stopped. */
+  const [nearTeam, setNearTeam] = useState<{ team: string[]; best: Partial } | null>(null);
   const [ceHints, setCeHints] = useState<(CeHint & { team?: string[] })[]>([]);
   const [hinting, setHinting] = useState(false);
   const [upgrades, setUpgrades] = useState<UpgradeHints | null>(null);
@@ -266,7 +268,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
     setRun({ kind: isAuto ? 'autocomplete' : 'team', front: k.slice(0, 3), back: k.slice(3), mc, quest: quest.label,
       q: { id: quest.id, phase: quest.phase, label: quest.label, eventId: quest.eventId }, slotNames: slotEnemyNames(quest.raw) });
     setSavedKeys(new Set()); setOpened(new Map()); setLimit(LIST_STEP);
-    setFound([]); setHolds(null); setStats(null); setBest(undefined); setClosest(null); setCeHints([]); setHinting(false); setUpgrades(null); setExhausted(null); setStoppedByUser(false); setError(null); setRunning(true);
+    setFound([]); setHolds(null); setStats(null); setBest(undefined); setClosest(null); setNearTeam(null); setCeHints([]); setHinting(false); setUpgrades(null); setExhausted(null); setStoppedByUser(false); setError(null); setRunning(true);
 
     let weighed = 0;
     const needOf = (solution: Solution, keysOf: readonly string[]): FriendNeed | null => {
@@ -285,6 +287,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
         if ('best' in m.result) { setBest(m.result.best); setClosest(m.result.closest ?? null); setUpgrades(m.result.upgrades ?? null); setStats(m.result.stats); }
         else setStats((s) => ({ triedTeams: (m.result as { triedTeams: number }).triedTeams, solutions: s && 'solutions' in s ? s.solutions : 0, ms: s?.ms ?? 0 }));
         if (m.near && lastRun.current) lastRun.current.teams = m.near;
+        if (m.near?.[0] && m.far) setNearTeam({ team: m.near[0], best: m.far });
         if (m.cache) {
           const entries = solveCache.current.entries;
           for (const [k, v] of m.cache) entries.set(k, v);
@@ -407,6 +410,26 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
     .map((n) => (l.some((c) => c.ce.name === n && !c.mlb) ? `${n} (${t.notMlbToo})` : `${n} MLB`)).join(t.or);
   /** Every 3T found hangs on the friend's CE: the ones that do. */
   const onlyWith = found.length > 0 && found.every((f) => Array.isArray(f.need)) ? found.flatMap((f) => f.need as CeFillChoice[]) : null;
+  /** The members with what they wear. friendAny: the friend does without the CE it was tried with. */
+  const memberTiles = (team: readonly string[], friendAny = false) => (
+    <ul className="grid gap-1.5 sm:grid-cols-2">
+      {team.map((k) => {
+        const m = unit(k), ce = friendAny && isSupportKey(k) ? null : m?.ce;
+        return (
+          <li key={k} className="flex min-w-0 items-center gap-2">
+            <FaceIcon face={m?.svt.face} name={name(k)} size={36} className={`shrink-0 ${isSupportKey(k) ? 'ring-1 ring-emerald-400' : ''}`} />
+            {ce && <FaceIcon face={ce.face} name={ce.name} size={28} className="shrink-0" />}
+            <span className="min-w-0 flex-1 text-xs">
+              <span className="block text-night-50">{name(k)}{isSupportKey(k) && <span className="text-emerald-300"> · {t.friendTag}</span>}</span>
+              {ce ? <span className="block text-night-300">{ce.name} <b className={`whitespace-nowrap ${m?.ceMlb ? 'text-gold-300' : 'text-night-200'}`}>{m?.ceMlb ? 'MLB' : t.notMlb}</b></span>
+                : friendAny && isSupportKey(k) ? <span className="block text-emerald-300">{t.friendAny}</span>
+                : <span className="block text-night-500">{t.anyCe}</span>}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
   const solutionCard = (f: Found, i: number, bonus: ReturnType<typeof teamBonus>, first = false) => {
     if (!run) return null;
     const hold = viewOf(f.solution), id = hold ? `h${JSON.stringify(f.solution.turns)}` : `s${i}`;
@@ -414,6 +437,8 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
     const useTeam = f.team && <button type="button" disabled={running} onClick={() => putTeam(f.team!)} className="min-h-9 rounded-md border border-gold-500/40 px-3 text-xs text-gold-300 hover:border-gold-400 disabled:opacity-40">{t.ceUseTeam}</button>;
     const front = f.team ? tk.slice(0, 3) : run.front, back = f.team ? tk.slice(3) : run.back;
     const open = opened.get(id) ?? first, sure = f.solution.chance === undefined || f.solution.chance >= 1;
+    /** The CE worth showing: a friend that does without the one it was tried with shows none. */
+    const worn = (k: string) => (f.need === true && isSupportKey(k) ? null : unit(k)?.ce);
     const steps = () => describeTurns(f.solution.turns, front, back, run.mc, (k) => unit(k)?.svt.collectionNo);
     const enemyAt = (tn: number, slot: number) => holdNames(run.slotNames, hold, tn, slot);
     return (
@@ -424,7 +449,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
               {tk.map((k) => (
                 <span key={k} className="relative mr-1.5">
                   <FaceIcon face={unit(k)?.svt.face} name={name(k)} size={34} className={isSupportKey(k) ? 'ring-1 ring-emerald-400' : ''} />
-                  {f.team && unit(k)?.ce && <FaceIcon face={unit(k)!.ce!.face} name={unit(k)!.ce!.name} size={18} className="absolute -bottom-1 -right-1 ring-1 ring-night-950" />}
+                  {f.team && worn(k) && <FaceIcon face={worn(k)!.face} name={worn(k)!.name} size={18} className="absolute -bottom-1 -right-1 ring-1 ring-night-950" />}
                 </span>
               ))}
             </span>
@@ -445,27 +470,12 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
         {f.team && (
           <div className="space-y-1.5">
             <p className="text-xs uppercase tracking-wider text-gold-300">{t.team}</p>
-            <ul className="grid gap-1.5 sm:grid-cols-2">
-              {f.team.map((k) => {
-                const m = unit(k), ce = m?.ce;
-                return (
-                  <li key={k} className="flex min-w-0 items-center gap-2">
-                    <FaceIcon face={m?.svt.face} name={name(k)} size={36} className={`shrink-0 ${isSupportKey(k) ? 'ring-1 ring-emerald-400' : ''}`} />
-                    {ce && <FaceIcon face={ce.face} name={ce.name} size={28} className="shrink-0" />}
-                    <span className="min-w-0 flex-1 text-xs">
-                      <span className="block text-night-50">{name(k)}{isSupportKey(k) && <span className="text-emerald-300"> · {t.friendTag}</span>}</span>
-                      {ce ? <span className="block text-night-300">{ce.name} <b className={`whitespace-nowrap ${m.ceMlb ? 'text-gold-300' : 'text-night-200'}`}>{m.ceMlb ? 'MLB' : t.notMlb}</b></span>
-                        : <span className="block text-night-500">{t.anyCe}</span>}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
+            {memberTiles(f.team, f.need === true)}
           </div>
         )}
-        {f.need && (f.need === true
-          ? <p className="text-xs text-emerald-300">{t.friendAny}</p>
-          : <p className="rounded border border-amber-400/50 bg-amber-950/30 px-2 py-1 text-xs text-amber-200">{t.friendNeeds(name(tk.find(isSupportKey)), ceList(f.need))}</p>)}
+        {f.need === true && !f.team && <p className="text-xs text-emerald-300">{name(tk.find(isSupportKey))}: {t.friendAny}</p>}
+        {f.need && f.need !== true && (
+          <p className="rounded border border-amber-400/50 bg-amber-950/30 px-2 py-1 text-xs text-amber-200">{t.friendNeeds(name(tk.find(isSupportKey)), ceList(f.need))}</p>)}
         <TurnSteps turns={steps()} unit={unit} enemyAt={enemyAt} hold={hold} />
         <button type="button" onClick={() => setPlaying({ turns: steps(), unit, name, enemyAt, hold, mcName: run.mc.name, title: run.quest })} className="btn-primary min-h-11 w-full py-1.5 text-sm">▶ {tt.play.open}</button>
         {showText && (
@@ -545,6 +555,15 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
               ? t.missingDamage(best.wave, (best.missingDamagePct * 100).toFixed(1))
               : t.npNotCharged(best.wave)) : ''}
           </p>
+        )}
+        {!running && run && found.length === 0 && !error && nearTeam && (
+          <div className="space-y-3 rounded-lg border border-amber-500/40 bg-night-950/60 p-4 text-sm">
+            <p className="font-semibold text-amber-200">{t.nearTitle}</p>
+            {memberTiles(nearTeam.team)}
+            <p className="text-night-100">{nearTeam.best.missingDamagePct !== undefined ? t.nearDamage(nearTeam.best.wave, Math.max(1, Math.round(nearTeam.best.missingDamagePct * 100))) : t.npNotCharged(nearTeam.best.wave)}</p>
+            <p className="text-xs text-night-300">{t.nearNote}</p>
+            <button type="button" onClick={() => putTeam(nearTeam.team)} className="btn-ghost min-h-11">{t.ceUseTeam}</button>
+          </div>
         )}
         {!running && run && found.length === 0 && !error && !(holds?.found.length || holds?.done?.exhausted) && (
           <div className="flex flex-wrap items-center gap-3">
