@@ -359,7 +359,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
     // Support keys: s<slot> (locked support slot), p<collectionNo> (autocomplete pool) or l<slot>-<collectionNo> (list).
     const sup = team.find((m) => /^[spl]\d/.test(m.key));
     const json = toFgaConfig(f.solution, team, run.quest,
-      sup ? { collectionNo: sup.svt.collectionNo, ceCollectionNo: sup.ce?.collectionNo, ceMlb: sup.ceMlb } : null, fgaRounds(), run.mc.name);
+      sup ? { collectionNo: sup.svt.collectionNo, ceCollectionNo: sup.ce?.collectionNo, ceMlb: sup.ceMlb } : null, fgaRounds(), { region, mc: run.mc });
     void saveFga(json, `${f.solution.hold ? '4T' : '3T'}-${run.quest.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_')}-${n}.fga`);
   };
   const copyFga = (f: Found, keys: string[]) => {
