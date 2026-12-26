@@ -8,6 +8,7 @@ import { emptySlot, type SlotState } from '../solverui/TeamBuilder';
 import { MarginBars, TurnSteps } from '../solverui/TurnSteps';
 import { BonusChips, teamBonus } from '../solverui/eventBonus';
 import { useT } from '../i18n';
+import { statsOf } from '../solverui/slotStats';
 import { download, parseResults } from './io';
 import { loadResults, newId, saveResults, type SavedResult } from './store';
 import { dataVersionOf, membersOf, verifyResult, type Verdict } from './verify';
@@ -18,7 +19,9 @@ function slotsOf(r: SavedResult): SlotState[] {
   [...r.front, ...r.back].forEach((k, i) => {
     const m = r.members.find((x) => x.key === k);
     if (!m || i >= 6) return;
-    slots[i] = { kind: m.support ? 'support' : 'roster', collectionNo: m.collectionNo, ceNo: m.ceNo, ceLv: m.ceLv, ceMlb: m.ceMlb, ...(m.form && { form: m.form }) };
+    slots[i] = { kind: m.support ? 'support' : 'roster', collectionNo: m.collectionNo, ceNo: m.ceNo, ceLv: m.ceLv, ceMlb: m.ceMlb, ...(m.form && { form: m.form }),
+      // The user's own follow the roster; the others keep the levels they were solved with.
+      ...(!m.key.startsWith('r') && { stats: statsOf(m) }) };
   });
   return slots;
 }

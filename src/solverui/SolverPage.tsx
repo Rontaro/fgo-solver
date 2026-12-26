@@ -23,7 +23,7 @@ import { addResult, addTeam, type SavedQuest } from '../saved/store';
 import { dataVersionOf, toSavedMember } from '../saved/verify';
 import { EXAMPLE } from './example';
 import { emptySlot, TeamBuilder, type SlotState } from './TeamBuilder';
-import { defaultMaxS, noSolutionKind, oneSupport, takesSupport } from './picker';
+import { DEFAULT_MAX_S, noSolutionKind, oneSupport, takesSupport } from './picker';
 import { MarginBars, TurnSteps } from './TurnSteps';
 import { FaceIcon } from '../app/ServantIcon';
 import { toFgaCommand } from '../fga/command';
@@ -111,7 +111,8 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     store.load(region).then((d) => { if (alive) { setOwned(d.servants); setOwnedCes(d.ces); } });
     return () => { alive = false; };
   }, [region]);
-  useEffect(() => { if (data && mcId === null) setMcId(defaultMc(data.mcs)?.id ?? null); }, [data, mcId]);
+  // Asked again inside: a link opened with the page has just set its own.
+  useEffect(() => { if (data && mcId === null) setMcId((cur) => cur ?? defaultMc(data.mcs)?.id ?? null); }, [data, mcId]);
   useEffect(() => () => worker.current?.terminate(), []);
 
   const sorted = useMemo(() => [...found].sort((a, b) => compareSolutions(a.solution, b.solution)).slice(0, MAX_SHOWN), [found]);
@@ -125,16 +126,18 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   const memberOf = (s: SlotState, i: number): TeamMember | null => {
     const svt = s.collectionNo !== null ? data.servants.get(s.collectionNo) : undefined;
     if (!svt) return null;
-    if (s.kind === 'support') return supportMember(svt, `s${i}`, ceOf(s), s.form);
+    if (s.kind !== 'support' && s.kind !== 'roster') return null;
     const o = owned.find((x) => x.collectionNo === s.collectionNo);
-    if (s.kind !== 'roster') return null;
+    // "r" = one of the user's own, "g" = one they do not have, "s" = the friend's.
+    if (s.stats) return ownedToMember({ ...s.stats, collectionNo: svt.collectionNo }, svt, s.kind === 'support' ? `s${i}` : `${o ? 'r' : 'g'}${svt.collectionNo}`, ceOf(s), s.form);
+    if (s.kind === 'support') return supportMember(svt, `s${i}`, ceOf(s), s.form);
     return o ? ownedToMember(o, svt, `r${svt.collectionNo}`, ceOf(s), s.form) : supportMember(svt, `g${svt.collectionNo}`, ceOf(s), s.form);
   };
 
   const locked = slots.map(memberOf);
   const keys = locked.flatMap((m) => (m ? [m.key] : []));
   const isAuto = slots.some((s) => s.kind === 'free' || s.kind === 'supportAuto' || s.kind === 'list');
-  const maxS = maxSOverride ?? defaultMaxS(isAuto);
+  const maxS = maxSOverride ?? DEFAULT_MAX_S;
   const problem = !quest ? t.noQuest
     : quest.unsupported ? t.unsupportedNode
     : !mc ? t.noMc
@@ -397,7 +400,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
       )}
       <QuestPicker region={region} wars={data.quests} onChange={setQuest} preset={preset} />
       <TeamBuilder slots={slots} setSlots={setSlots} servants={data.servants} ces={data.ces} mcs={data.mcs} owned={owned}
-        mcId={mcId} setMcId={setMcId} maxS={maxS} setMaxS={setMaxS} isAuto={isAuto} defaultMaxS={defaultMaxS(isAuto)} onSaveTeam={saveTeam} onShareTeam={share} ownedCes={ownedCes} eventCes={eventCes} />
+        mcId={mcId} setMcId={setMcId} maxS={maxS} setMaxS={setMaxS} isAuto={isAuto} defaultMaxS={DEFAULT_MAX_S} onSaveTeam={saveTeam} onShareTeam={share} ownedCes={ownedCes} eventCes={eventCes} />
       {note && <p role="status" className="text-sm text-gold-300">{note}</p>}
       <section className={`panel space-y-4 ${sorted.length > 0 ? 'border-gold-500 shadow-[0_0_40px_rgba(217,184,108,0.12)]' : ''}`}>
         <h2 className="flex items-baseline gap-3"><span className="panel-num" aria-hidden="true">III</span><span className="panel-title">{t.heading}</span></h2>

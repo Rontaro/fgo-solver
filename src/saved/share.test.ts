@@ -21,6 +21,13 @@ describe('team links', () => {
     const bare = { ...team, mcId: null, quest: null };
     expect(readTeam(teamHash(bare))).toEqual(bare);
   });
+  it('keeps the levels typed by hand, and refuses impossible ones', () => {
+    const stats = { lv: 90, npLv: 5, skillLv: [10, 10, 10] as [number, number, number], append2Lv: 10, append3Lv: 0, append5Lv: 0, fou: 1000 };
+    const mine = { ...team, slots: [s({ kind: 'roster', collectionNo: 142, ceNo: 48, ceLv: 100, ceMlb: true, stats }), ...team.slots.slice(1)] };
+    expect(teamHash(mine)).toContain('r142:48:100m*90-5-10-10-10-10-0-0-1000_');
+    expect(readTeam(teamHash(mine))).toEqual(mine);
+    expect(readTeam('#t=NA.20..r142*90-7-10-10-10-10-0-0-1000_____')).toBeNull();
+  });
   it('refuses anything damaged', () => {
     for (const h of ['', '#x', '#t=NA.20..r300', '#t=EU.20..r1_____', '#t=NA.20..r_____', '#t=NA.20..z1_____', '#t=NA.20..r1:34_____', '#t=NA.20..l_____', '#t=%']) expect(readTeam(h)).toBeNull();
   });

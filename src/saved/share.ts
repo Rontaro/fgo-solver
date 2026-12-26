@@ -5,9 +5,10 @@
  * region . mystic code . quest-phase . slots, joined by "_" (empty = no servant).
  * A slot: r roster, s support, f any of the roster, a any support, l a list
  * (l r300+s215); then "h" / "o" for the high / low starting form, then
- * :CE:level and "m" for MLB.
+ * :CE:level and "m" for MLB, then * and the levels typed by hand (slotStats.ts).
  */
 import type { Region } from '../data/types';
+import { readStats, statsCode } from '../solverui/slotStats';
 import { oneSupport } from '../solverui/picker';
 import { emptySlot, type SlotState } from '../solverui/TeamBuilder';
 
@@ -21,7 +22,7 @@ const slotCode = (s: SlotState): string => {
   if (s.kind === 'empty') return '';
   const who = s.kind === 'list' ? (s.list ?? []).map((x) => `${x.tab === 'roster' ? 'r' : 's'}${x.no}`).join('+') : s.collectionNo ?? '';
   const form = s.form === 'high' ? 'h' : s.form === 'low' ? 'o' : '';
-  return `${letter(s.kind)}${who}${form}${s.ceNo === null ? '' : `:${s.ceNo}:${s.ceLv}${s.ceMlb ? 'm' : ''}`}`;
+  return `${letter(s.kind)}${who}${form}${s.ceNo === null ? '' : `:${s.ceNo}:${s.ceLv}${s.ceMlb ? 'm' : ''}`}${s.stats ? `*${statsCode(s.stats)}` : ''}`;
 };
 
 export const teamHash = (t: SharedTeam): string =>
@@ -30,8 +31,10 @@ export const teamLink = (t: SharedTeam): string => `${window.location.origin}/ap
 
 function readSlot(code: string): SlotState | null {
   if (!code) return emptySlot();
-  const m = /^([rsfal])((?:[rs]\d{1,5}\+?)*|\d{0,5})([ho]?)(?::(\d{1,5}):(\d{1,3})(m?))?$/.exec(code);
+  const m = /^([rsfal])((?:[rs]\d{1,5}\+?)*|\d{0,5})([ho]?)(?::(\d{1,5}):(\d{1,3})(m?))?(?:\*([\d-]+))?$/.exec(code);
   if (!m) return null;
+  const stats = m[7] ? readStats(m[7]) : undefined;
+  if (stats === null) return null;
   const kind = KINDS[m[1] as keyof typeof KINDS];
   const list = kind === 'list' ? m[2].split('+').filter(Boolean).map((x) => ({ tab: x[0] === 'r' ? 'roster' as const : 'support' as const, no: Number(x.slice(1)) })) : null;
   const one = kind === 'roster' || kind === 'support';
@@ -40,6 +43,7 @@ function readSlot(code: string): SlotState | null {
     ...emptySlot(), kind, ...(one && { collectionNo: Number(m[2]) }), ...(list && { list }),
     ...(m[3] && { form: FORMS[m[3] as keyof typeof FORMS] }),
     ...(m[4] && { ceNo: Number(m[4]), ceLv: Math.min(100, Math.max(1, Number(m[5]))), ceMlb: m[6] === 'm' }),
+    ...(stats && one && { stats }),
   };
 }
 

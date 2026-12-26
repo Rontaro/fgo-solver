@@ -9,6 +9,8 @@ import { FaceIcon } from '../app/ServantIcon';
 import { useT } from '../i18n';
 import { CePicker, type CeValue } from './CePicker';
 import { addRecent, availablePresets, loadRecent, oneSupport, partialParts, PRESET_SLOTS, saveRecent, takesSupport } from './picker';
+import { StatsEditor } from './StatsEditor';
+import { statsOf, type SlotStats } from './slotStats';
 import { ServantPicker, type PickerTab } from './ServantPicker';
 
 export type SlotKind = 'empty' | 'roster' | 'support' | 'free' | 'supportAuto' | 'list';
@@ -18,6 +20,8 @@ export interface SlotState {
   form?: 'low' | 'high';
   /** kind 'list': the servants to try in this slot, one by one (roster or support). */
   list?: { tab: 'roster' | 'support'; no: number }[];
+  /** Levels typed by hand (kind roster or support); absent = the roster's, or the support ones of Settings. */
+  stats?: SlotStats;
 }
 export const emptySlot = (): SlotState => ({ kind: 'empty', collectionNo: null, ceNo: null, ceLv: 100, ceMlb: false });
 
@@ -42,7 +46,7 @@ interface Props {
   eventCes?: readonly CompactCE[];
 }
 
-type Picking = { slot: number; what: 'servant' | 'ce' | 'list' };
+type Picking = { slot: number; what: 'servant' | 'ce' | 'list' | 'stats' };
 
 export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, setMcId, maxS, setMaxS, isAuto, defaultMaxS, onSaveTeam, onShareTeam, ownedCes = [], eventCes = [] }: Props) {
   const tt = useT();
@@ -73,7 +77,7 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
   };
 
   const pickServant = (i: number, tab: PickerTab, no: number) => {
-    update(i, { kind: tab, collectionNo: no });
+    update(i, { kind: tab, collectionNo: no, stats: undefined });
     saveRecent(addRecent(loadRecent(), no));
     setPicking(null);
   };
@@ -83,6 +87,11 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
 
   const supportTaken = (i: number) => slots.some((s, j) => j !== i && takesSupport(s));
 
+  const statsFor = (s: SlotState): SlotStats => {
+    const o = s.kind === 'roster' && s.collectionNo !== null ? ownedBy.get(s.collectionNo) : undefined;
+    return s.stats ?? statsOf(o ?? { ...sup, append2Lv: 0 });
+  };
+
   const card = (s: SlotState, i: number) => {
     const v = s.collectionNo !== null ? servants.get(s.collectionNo) : undefined;
     const o = s.kind === 'roster' && v ? ownedBy.get(v.collectionNo) : undefined;
@@ -91,7 +100,7 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
     const auto = s.kind === 'free' || s.kind === 'supportAuto';
     const ce = s.ceNo !== null ? ceBy.get(s.ceNo) : undefined;
     const parts = v ? partialParts(v) : [];
-    const stats = o ? `lv ${o.lv} · NP${o.npLv} · ${o.skillLv.join('/')}` : s.kind === 'support' || guest ? t.supportStats(sup.lv, sup.npLv, sup.skillLv.join('/')) : '';
+    const st = statsFor(s);
     return (
       <div key={i} className={`relative flex flex-col gap-2 rounded-lg border p-2 ${i < 3
         ? 'border-gold-500/40 bg-night-950/60 shadow-[inset_3px_0_0_#d9b86c]'
@@ -141,9 +150,8 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
             {locked ? (
               <>
                 <span className="block truncate text-night-100">{v.name}</span>
-                <span className="block truncate text-xs text-night-400">{stats}</span>
                 <span className="flex flex-wrap gap-1 pt-0.5">
-                  {o && isDefaultOwned(o) && <span title={t.defaultsTitle} className="rounded bg-night-700 px-1 text-[10px] text-night-200">{t.defaults}</span>}
+                  {o && !s.stats && isDefaultOwned(o) && <span title={t.defaultsTitle} className="rounded bg-night-700 px-1 text-[10px] text-night-200">{t.defaults}</span>}
                   {parts.length > 0 && (
                     <span title={tt.picker.partialTitle(parts.map((p) => (p.part === 'np' ? tt.picker.np : tt.picker.skill(p.num ?? 0))).join(', '))}
                       className="rounded bg-amber-800/70 px-1 text-[10px] text-amber-100">{tt.picker.partial}</span>
@@ -153,6 +161,15 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
             ) : <span className="block text-night-400">{auto ? t.anyHint : t.addServant}</span>}
           </span>
         </button>
+        )}
+        {locked && (
+          <button type="button" onClick={() => setPicking({ slot: i, what: 'stats' })} title={t.stats.title(v.name)} aria-label={t.stats.title(v.name)}
+            className="flex min-h-9 items-center justify-between gap-2 rounded bg-night-800/70 px-2 text-left text-xs text-night-200 hover:bg-night-700">
+            <span className={`min-w-0 truncate ${s.stats ? 'text-gold-200' : ''}`}>
+              {t.supportStats(Math.min(st.lv, v.atkGrowth.length), st.npLv, st.skillLv.join('/'))}{st.append2Lv ? ` · A2 ${st.append2Lv}` : ''}
+            </span>
+            <span className="shrink-0 text-gold-300">{t.stats.edit}</span>
+          </button>
         )}
         {locked && v.forms && !v.formLocked && (
           <label className="flex items-center gap-2 px-1 text-xs text-night-300">{t.startForm}
@@ -192,6 +209,7 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
           </span>
         )}
       </div>
+      {!owned.length && <p className="text-sm text-night-300">{t.noRosterNeeded}</p>}
       {presets.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5" title={t.presetTitle}>
           <span className="text-xs text-night-400">{t.presets}</span>
@@ -221,10 +239,14 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
           <NumberInput min={1} max={600} className={`${inp} w-20`} value={maxS} empty={defaultMaxS} onChange={setMaxS} />
         </label>
       </div>
+      {p && ps && p.what === 'stats' && ps.collectionNo !== null && servants.get(ps.collectionNo) && (
+        <StatsEditor name={servants.get(ps.collectionNo)!.name} stats={statsFor(ps)} maxLv={servants.get(ps.collectionNo)!.atkGrowth.length} custom={!!ps.stats}
+          onChange={(stats) => update(p.slot, { stats })} onReset={() => update(p.slot, { stats: undefined })} onClose={() => setPicking(null)} />
+      )}
       {p && ps && p.what === 'servant' && (
         <ServantPicker title={t.pickServant(label(p.slot))} servants={servants} owned={owned} usedRoster={usedRoster(p.slot)}
           supportTaken={supportTaken(p.slot)}
-          initialTab={ps.kind === 'support' || ps.kind === 'supportAuto' ? 'support' : owned.length ? 'roster' : supportTaken(p.slot) ? 'guest' : 'support'}
+          initialTab={ps.kind === 'support' || ps.kind === 'supportAuto' ? 'support' : owned.length ? 'roster' : 'guest'}
           onPick={(tab, no) => pickServant(p.slot, tab, no)} onClose={() => setPicking(null)} />
       )}
       {p && ps && p.what === 'list' && (

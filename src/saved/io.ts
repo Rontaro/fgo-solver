@@ -1,4 +1,5 @@
 /** JSON export / import of saved teams and results (light validation: malformed entries are dropped). */
+import { okStats } from '../solverui/slotStats';
 import type { SavedResult, SavedTeam } from './store';
 
 export function download(name: string, value: unknown): void {
@@ -18,7 +19,7 @@ function list(text: string): unknown[] {
 }
 
 const okSlot = (s: unknown) => isObj(s) && typeof s.kind === 'string' && (s.collectionNo === null || isInt(s.collectionNo))
-  && (s.ceNo === null || isInt(s.ceNo)) && isInt(s.ceLv) && typeof s.ceMlb === 'boolean';
+  && (s.ceNo === null || isInt(s.ceNo)) && isInt(s.ceLv) && typeof s.ceMlb === 'boolean' && (s.stats === undefined || okStats(s.stats));
 
 export function parseTeams(text: string): SavedTeam[] {
   return list(text).filter((x): x is SavedTeam => isObj(x) && typeof x.name === 'string' && typeof x.createdAt === 'string'

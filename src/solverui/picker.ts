@@ -130,8 +130,8 @@ export function filterCes<T extends Pick<CompactCE, 'name' | 'collectionNo'>>(ce
     .sort((a, b) => b.collectionNo - a.collectionNo);
 }
 
-/** Default max time: autocomplete searches many teams, so it gets more. */
-export const defaultMaxS = (auto: boolean): number => (auto ? 60 : 40);
+/** Default max time, in seconds: enough on a slow phone too. */
+export const DEFAULT_MAX_S = 60;
 
 /**
  * Which "no solution" wording applies. exhausted is the run's result (null
