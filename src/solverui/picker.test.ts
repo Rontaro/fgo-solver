@@ -4,7 +4,7 @@ import { en } from '../i18n/en';
 import { it as itDict } from '../i18n/it';
 import { isDefaultOwned, newOwned } from '../roster/defaults';
 import {
-  addRecent, availablePresets, commonCes, filterCes, noSolutionKind, oneSupport, partialParts, PRESETS, resolvePreset,
+  addRecent, availablePresets, commonCes, filterCes, noSolutionKind, oneSupport, partialParts, PRESETS, resolvePreset, sortForNode,
 } from './picker';
 import type { SlotState } from './TeamBuilder';
 
@@ -105,5 +105,25 @@ describe('one support per party', () => {
   });
   it('leaves a team with one support alone', () => {
     expect(kinds([s('roster', 1), s('support', 1), s('free')])).toEqual(['roster', 'support', 'free']);
+  });
+});
+
+describe('sortForNode', () => {
+  const svt = (collectionNo: number, rarity: number, unsupported: string[] = []) => ({ collectionNo, rarity, unsupported }) as unknown as CompactServant;
+  const list = [svt(1, 5), svt(2, 4), svt(3, 3), svt(4, 5), svt(5, 5, ['x']), svt(6, 4)];
+  const nos = (l: readonly CompactServant[]) => l.map((s) => s.collectionNo);
+
+  it('without a node goes by rarity, who cannot be used last', () => {
+    expect(nos(sortForNode(list, null))).toEqual([4, 1, 6, 2, 3, 5]);
+  });
+  it('on a node: class advantage and best supports, then neutral, then resisted, then who cannot be used', () => {
+    // 3 hits for double, 6 is a support, 1 and 4 neutral, 2 hits for half.
+    expect(nos(sortForNode(list, { supports: [6], classRel: new Map([[3, 2], [4, 1], [2, 0.5], [5, 2]]) }))).toEqual([6, 3, 4, 1, 2, 5]);
+  });
+  it('same rarity: the higher advantage first', () => {
+    expect(nos(sortForNode([svt(1, 5), svt(9, 5)], { supports: [], classRel: new Map([[1, 2], [9, 1.5]]) }))).toEqual([1, 9]);
+  });
+  it('a support stays on top even when its class is resisted', () => {
+    expect(nos(sortForNode(list, { supports: [2], classRel: new Map([[2, 0.5]]) }))[0]).toBe(2);
   });
 });

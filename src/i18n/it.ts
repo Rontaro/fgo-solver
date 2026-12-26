@@ -187,6 +187,8 @@ export const it: Messages = {
     guestNote: 'Servant che non sono nel tuo roster, per provare una squadra come se li avessi.',
     supportNote: (lv, np, sk, fou) => `I support contano come lv ${lv}, NP${np}, skill ${sk}, fou ${fou} (si cambia nelle Impostazioni).`,
     recent: 'Usati di recente',
+    bestHere: 'Consigliati per questo nodo', bestAttackers: 'Attaccanti', bestSupports: 'Support',
+    classRel: (x) => `Danno di classe ${x} sui nemici di questo nodo`,
     count: (n) => `${n} servant`,
     emptyRoster: 'Il roster è vuoto: aggiungi servant nel tab Roster o Catalogo, oppure scegli un servant da "Non posseduto" e metti i suoi livelli sullo slot.',
     unusable: (effects) => `Non utilizzabile, effetti non supportati: ${effects}`,

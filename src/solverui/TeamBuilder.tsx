@@ -11,7 +11,8 @@ import { CePicker, type CeValue } from './CePicker';
 import { addRecent, availablePresets, loadRecent, oneSupport, partialParts, PRESET_SLOTS, saveRecent, takesSupport } from './picker';
 import { StatsEditor } from './StatsEditor';
 import { statsOf, type SlotStats } from './slotStats';
-import { ServantPicker, type PickerTab } from './ServantPicker';
+import { ServantPicker, type PickerTab, type Tab } from './ServantPicker';
+import type { Advice } from '../solver/recommend';
 
 export type SlotKind = 'empty' | 'roster' | 'support' | 'free' | 'supportAuto' | 'list';
 export interface SlotState {
@@ -44,11 +45,13 @@ interface Props {
   ownedCes?: readonly OwnedCE[];
   /** CEs tied to the chosen quest (eventCesFor). */
   eventCes?: readonly CompactCE[];
+  /** Who to pick for a slot on the chosen quest; absent = no quest chosen. */
+  advise?: (slot: number, tab: Tab) => Advice | null;
 }
 
 type Picking = { slot: number; what: 'servant' | 'ce' | 'list' | 'stats' };
 
-export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, setMcId, maxS, setMaxS, isAuto, defaultMaxS, onSaveTeam, onShareTeam, ownedCes = [], eventCes = [] }: Props) {
+export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, setMcId, maxS, setMaxS, isAuto, defaultMaxS, onSaveTeam, onShareTeam, ownedCes = [], eventCes = [], advise }: Props) {
   const tt = useT();
   const t = tt.team;
   const sup = getSettings().support;
@@ -57,6 +60,8 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
   const ownedBy = useMemo(() => new Map(owned.map((o) => [o.collectionNo, o])), [owned]);
   const ceBy = useMemo(() => new Map(ces.map((c) => [c.collectionNo, c])), [ces]);
   const presets = useMemo(() => availablePresets(servants), [servants]);
+  const pickSlot = picking?.slot;
+  const adviseSlot = useMemo(() => (advise && pickSlot !== undefined ? (tab: Tab) => advise(pickSlot, tab) : undefined), [advise, pickSlot]);
   const label = (i: number) => (i < 3 ? t.front(i + 1) : t.back(i - 2));
   const update = (i: number, patch: Partial<SlotState>) => setSlots(slots.map((s, j) => (j === i ? { ...s, ...patch } : s)));
 
@@ -245,13 +250,13 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
       )}
       {p && ps && p.what === 'servant' && (
         <ServantPicker title={t.pickServant(label(p.slot))} servants={servants} owned={owned} usedRoster={usedRoster(p.slot)}
-          supportTaken={supportTaken(p.slot)}
+          supportTaken={supportTaken(p.slot)} advise={adviseSlot}
           initialTab={ps.kind === 'support' || ps.kind === 'supportAuto' ? 'support' : owned.length ? 'roster' : 'guest'}
           onPick={(tab, no) => pickServant(p.slot, tab, no)} onClose={() => setPicking(null)} />
       )}
       {p && ps && p.what === 'list' && (
         <ServantPicker title={t.editList(label(p.slot))} servants={servants} owned={owned} usedRoster={usedRoster(p.slot)}
-          supportTaken={supportTaken(p.slot)}
+          supportTaken={supportTaken(p.slot)} advise={adviseSlot}
           initialTab={owned.length ? 'roster' : supportTaken(p.slot) ? 'guest' : 'support'} selected={ps.list ?? []}
           onPick={(tab, no) => {
             const cur = ps.list ?? [];
