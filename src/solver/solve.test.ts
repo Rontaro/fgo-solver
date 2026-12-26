@@ -813,6 +813,32 @@ describe('solve: what the others give', () => {
     expect(r.solutions.length).toBeGreaterThan(0);
     checkSolutions(team, mcCombat, between(0, 400), r.solutions);
   });
+  // Four lines of published teams that were never tried (each was reported as impossible).
+  it('the skills that spend stars come after the one that gives them, whatever the slots (Koyanskaya of Light S2, then Kukulcan S1)', () => {
+    const spender = { ...skill(2, 5, eff('atkUp', 'self', 100, 1)), starOption: { cost: 10, effects: [eff('atkUp', 'self', 1000, 1)] } };
+    const team = [charged('alt', { skills: [skill(1, 3, eff('gainNp', 'self', 10000)), spender] }), aide(9831, skill(1, 5, eff('gainStar', 'self', 10)))];
+    const r = solve(team, mcCombat, 10, between(100, 1100), constants, { maxMs: 10_000 });
+    expect(r.solutions[0]?.turns[0].map((x) => `${x.unit}${x.num ?? ''}${x.opt ? '*' : ''}`).filter((x) => /2|a9831/.test(x))).toEqual(['a98311', 'alt2*']);
+  });
+  it('a support NP is charged per enemy too (Lady Avalon S3)', () => {
+    const lady = member({ ...castoria, id: 9832, passives: [], np: null, supportNp: { ...altria.np!, noDamage: true, extra: [eff('gainNp', 'ptOther', 10000)] },
+      skills: [skill(1, 5, eff('gainNpPerEnemy', 'self', 10000))] } as CompactServant, 'lady');
+    const r = solve([charged('alt', { skills: [] }), lady], mcCombat, 10, quest([1000]), constants, { maxMs: 10_000 });
+    expect(r.solutions[0]?.turns[0].map((x) => `${x.kind} ${x.unit}`)).toEqual(['skill lady', 'np lady', 'np alt']);
+  });
+  const own = skill(2, 5, eff('atkUp', 'self', 1000, 3)), seal = skill(1, 5, eff('atkUp', 'ptOther', 1000, 3), eff('sealSkill', 'ptOther', 1, 3));
+  it('the unit going out seals the others once they have used their skills (Cnoc na Riabh S2, then the swap)', () => {
+    const team = [charged('one', { skills: [own] }), charged('two', { skills: [skill(1, 3, eff('gainNp', 'self', 10000)), own] }), aide(9833, seal), aide(9834, skill(1, 5, eff('gainNp', 'ptOne', 10000)))];
+    const r = solve(team, mcCombat, 10, quest([Math.round(dealt(2000) * 1.8)]), constants, { maxMs: 10_000 });
+    const steps = r.solutions[0]?.turns[0] ?? [];
+    expect(steps.find((x) => x.swap)?.swap).toEqual([2, 0]);
+    expect(steps.findIndex((x) => x.unit === 'a9833')).toBeGreaterThan(steps.findIndex((x) => x.unit === 'one' && x.num === 2));
+  });
+  it('a charge for the next turn is not put off when its caster is sealed by then', () => {
+    const team = [charged('one'), charged('two', { skills: [skill(1, 3, eff('gainNp', 'self', 5000))] }), aide(9835, seal, skill(2, 5, eff('regainNp', 'ptAll', 5000, 1)))], hp = between(0, 1000).waves[0]![0]!.hp;
+    const r = solve(team, mcCombat, 10, quest([hp], [hp]), constants, { maxMs: 10_000 });
+    expect(r.solutions[0]?.turns[0].some((x) => x.unit === 'two' && x.num === 1)).toBe(true);
+  });
   it('a servant without an NP makes the Mystic Code stronger (Abigail (Santa) S2)', () => {
     const mc: CompactMC = { id: 9832, name: 'ATK MC', unsupported: [], skills: [{ num: 1, cooldown: Array(10).fill(10), effects: [eff('atkUp', 'ptOne', 400, 1)] }] };
     const team = [charged('alt'), aide(9833, skill(1, 7, eff('mcValueUp', 'self', 1000, 3)))];

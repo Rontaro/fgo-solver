@@ -73,9 +73,7 @@ import type { UpgradeHints } from './upgrades';
  *
  * Known gaps (a combo may be missed, never reported wrongly): a skill already
  * used this turn is not reused after a shortenSkill makes it ready again (a
- * skill on cooldown at the turn start is: see orderFor); a seal from the unit
- * an order change takes out runs before the other units' skills;
- * at most 3 NPs per turn; the NP-chain overcharge bonus is not modelled; two
+ * skill on cooldown at the turn start is: see orderFor); at most 3 NPs per turn; the NP-chain overcharge bonus is not modelled; two
  * shorten skills in one turn run in list order (see orderFor); on a solution-
  * rich last turn only LINES_PER_START lines per start become solutions, and
  * exactLastTurn falls back to the greedy result past EXACT_CAP evaluations.
@@ -474,6 +472,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const effectsOf = (s: BattleState, m: Move): readonly Effect[] =>
     m.kind === 'mc' ? mc.skills[m.index].effects : skillOf(s.front[m.slot]?.svt.skills, m.num);
   const has = (s: BattleState, m: Move, kind: Effect['kind']) => effectsOf(s, m).some((e) => e.kind === kind);
+  const spends = (s: BattleState, m: Move) => m.kind === 'skill' && !!s.front[m.slot]?.svt.skills.find((k) => k.num === m.num)?.starOption?.effects.length;
   const onCooldown = (s: BattleState, m: Move) => (m.kind === 'mc' ? s.mcCd[m.index] > 0 : (s.front[m.slot]?.cd[m.num - 1] ?? 0) > 0);
   const levelOf = (s: BattleState, m: Move) => (m.kind === 'mc' ? mcIdx : (s.front[m.slot]?.skillLv[m.num - 1] ?? 1) - 1);
   /** Cooldown cut the ready moves can still give this turn (an upper bound for any one skill). */
@@ -514,9 +513,12 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       o = [
         // What makes the Mystic Code stronger comes before its skills (Abigail (Santa) S2).
         ...moves.filter((m) => !late(m) && mcUp(m)),
-        // A trait another skill asks its targets for comes first (Tezcatlipoca S3, then S1).
-        ...plain.filter((m) => givesTrait(s, m)),
-        ...plain.filter((m) => !givesTrait(s, m) && has(s, m, 'gainNp')), ...plain.filter((m) => !givesTrait(s, m) && !has(s, m, 'gainNp')),
+        // The skills that may spend stars come after the ones that give them (Koyanskaya of Light S2, then Kukulcan S1).
+        ...[false, true].flatMap((spend) => { const l = plain.filter((m) => spends(s, m) === spend); return [
+          // A trait another skill asks its targets for comes first (Tezcatlipoca S3, then S1).
+          ...l.filter((m) => givesTrait(s, m)),
+          ...l.filter((m) => !givesTrait(s, m) && has(s, m, 'gainNp')), ...l.filter((m) => !givesTrait(s, m) && !has(s, m, 'gainNp')),
+        ]; }),
         ...moves.filter((m) => !late(m) && has(s, m, 'shortenSkill') && !mcUp(m)),
         ...moves.filter((m) => refills(m) && !cooling(m) && !seals(s, m) && !afterSeal(m)),
         // On cooldown now: usable only once a shorten above cut it to 0.
@@ -780,7 +782,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     // A stronger Mystic Code (Abigail (Santa), who has no NP of her own to buff) is felt by whoever it is cast on.
     e.kind === 'mcValueUp' ||
     // A support NP: its charge and its overcharge (OC-scaled effects).
-    (!!u.svt.supportNp && (e.kind === 'gainNp' || e.kind === 'ocUp')) ||
+    (!!u.svt.supportNp && (e.kind === 'gainNp' || e.kind === 'gainNpPerEnemy' || e.kind === 'gainNpPerBuff' || e.kind === 'multiplyNp' || e.kind === 'regainNp' || e.kind === 'ocUp')) ||
     // A unit with forms: either kit's NP (it may transform before firing).
     (u.svt.forms ? [u.svt.np, inForm(u.svt, u.svt.form === 'low' ? 'high' : 'low').np] : [u.svt.np]).some((np) => {
       if (!np || np.noDamage) return false;
@@ -978,7 +980,15 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     if (!s.swapped && s.back.length > 0 && swapMcs.some((i) => s.mcCd[i] === 0)) {
       for (let fi = 0; fi < s.front.length && !stop; fi++) {
         if (!s.front[fi]) continue;
-        for (let bi = 0; bi < s.back.length && !stop; bi++) outNode(s, fi, bi, 0);
+        const order = orderFor(s), shuts = (m: Move) => m.kind === 'skill' && m.slot === fi && !onCooldown(s, m) && effectsOf(s, m).some((e) => (e.kind === 'sealSkill' || e.kind === 'stun') && !e.deferred && e.target !== 'self' && e.target !== 'enemy' && e.target !== 'enemyAll');
+        const shut = order.some(shuts);
+        for (let bi = 0; bi < s.back.length && !stop; bi++) {
+          if (!shut) { outNode(s, fi, bi, 0); continue; }
+          // It can seal the others (Cnoc na Riabh S2): the swap without that, then with it, once they have used their own skills.
+          const back = mayReturn(s, fi, bi);
+          outNode(s, fi, bi, 0, order, [...order.filter((m) => m.kind === 'skill' && m.slot === fi && !shuts(m)), ...(back ? order.filter((m) => m.kind === 'mc' || m.slot !== fi) : [])]);
+          if (!stop) outNode(s, fi, bi, 0, order, order.filter((m) => m.kind === 'skill' || back), shuts);
+        }
       }
     }
     if (stop && line !== undefined) openClears.set(line, clears);
@@ -997,14 +1007,15 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
    * return, over what the others can give it), then the swap, then the full recursion.
    */
   function outNode(s: BattleState, fi: number, bi: number, k: number, order = orderFor(s),
-    list: readonly Move[] = [...order.filter((m) => m.kind === 'skill' && m.slot === fi), ...(mayReturn(s, fi, bi) ? order.filter((m) => m.kind === 'mc' || m.slot !== fi) : [])]): void {
+    list: readonly Move[] = [...order.filter((m) => m.kind === 'skill' && m.slot === fi), ...(mayReturn(s, fi, bi) ? order.filter((m) => m.kind === 'mc' || m.slot !== fi) : [])],
+    shuts?: (m: Move) => boolean): void {
     if (tick()) return;
-    const key = `${lastKey(s)}O${fi}${bi}${k}${orderMatters ? `o${orderIds.get(order)}` : ''}${stateHash(s, false)}`;
+    const key = `${lastKey(s)}O${shuts ? 'S' : ''}${fi}${bi}${k}${orderMatters ? `o${orderIds.get(order)}` : ''}${stateHash(s, false)}`;
     if (!visit(key)) return;
-    outBody(s, fi, bi, k, order, list);
+    outBody(s, fi, bi, k, order, list, shuts);
     leave(key);
   }
-  function outBody(s: BattleState, fi: number, bi: number, k: number, order: Move[], list: readonly Move[]): void {
+  function outBody(s: BattleState, fi: number, bi: number, k: number, order: Move[], list: readonly Move[], shuts?: (m: Move) => boolean): void {
     const last = s.wave === lastWave;
     if (k === list.length) {
       for (const o of swapOptions(s, fi, bi, last)) {
@@ -1018,10 +1029,13 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     }
     const m = list[k], out = s.front[fi]!.key;
     // Of the others' skills only what reaches the unit going out.
-    const options = m.kind === 'skill' && m.slot === fi ? expand(s, m, last)
+    const options = (m.kind === 'skill' && m.slot === fi) || shuts ? expand(s, m, last)
       : effectsOf(s, m).some((e) => e.target === 'ptAll' || e.target === 'ptOne' || e.target === 'ptOther')
         ? expand(s, m, last).filter((o) => o.step.target === undefined || o.step.target === out) : [];
-    branch(s, options, last, (x) => outNode(x, fi, bi, k + 1, order, list));
+    const next = (x: BattleState) => outNode(x, fi, bi, k + 1, order, list, shuts);
+    // The seal itself: the lines without it are those of the other list.
+    if (shuts?.(m)) for (const o of options) { if (stop) return; cur().push(o.step); acts++; next(o.state); cur().pop(); acts--; }
+    else branch(s, options, last, next);
   }
 
   /** Skip or use (each option); on the last turn a usable move is always used. */
@@ -1176,6 +1190,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
    * without it is explored. Off when an NP extra charges other units (it could
    * push a later NP over a threshold) or anything shortens cooldowns.
    */
+  // Its caster sealed or asleep next turn (Cnoc na Riabh S2): it cannot wait.
+  const mute = (u: Unit) => !canSkill(u) || u.pending.some((p) => p.e.kind === 'stun' || p.e.kind === 'sealSkill');
   function wastedCharge(s: BattleState): boolean {
     if (hasShorten || partyChargeNp) return false;
     const steps = cur();
@@ -1187,7 +1203,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       if (!sk || x.opt || !sk.effects.every((e) => (e.kind === 'gainNp' && !e.deferred) || (!starsMatter && (e.kind === 'gainStar' || e.kind === 'regainStar')))) continue;
       const caster = x.kind === 'mc' ? null : s.front.find((u) => u?.key === x.unit)!;
       const idx = caster ? caster.skillLv[x.num! - 1] - 1 : mcIdx;
-      if (s.wave + sk.cooldown[idx] < quest.waves.length) continue;
+      if (s.wave + sk.cooldown[idx] < quest.waves.length || (caster && mute(caster))) continue;
       const up = caster ? 1000 : mcUpMost(s.front, 1);
       const wasted = s.front.every((u) => {
         if ((!u?.svt.np && !u?.svt.supportNp) || !firesFrom(u.key, s.wave)) return true;
@@ -1413,7 +1429,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const x = steps[i];
       if (x.kind === 'np' || x.swap) continue;
       // A skill of a unit that has left the field cannot be delayed.
-      if (x.kind === 'skill' && !end.front.some((u) => u?.key === x.unit)) continue;
+      if (x.kind === 'skill' && !end.front.some((u) => !!u && u.key === x.unit && !mute(u))) continue;
       if (start.wave + cooldownOf(x, start) - cut < quest.waves.length) continue;
       // Deferred effects run at a turn end counted from the use: using X a turn
       // later changes them (a delayed buff comes a turn later). Never delayed.

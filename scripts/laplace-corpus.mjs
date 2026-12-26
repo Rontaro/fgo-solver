@@ -8,6 +8,7 @@
 // test/laplace/cache/ (gitignored). Writes test/laplace/corpus.json.
 //
 // Needs public/data (npm run data). Usage: node scripts/laplace-corpus.mjs [maxTeams]
+// QUESTS=id,id PER_QUEST=n CANDIDATES=n: a closer look at a few quests.
 import { readFile, writeFile, mkdir, access } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 
@@ -17,8 +18,8 @@ const HEADERS = { 'User-Agent': 'fgo-solver-laplace-corpus' };
 const OUT = 'test/laplace';
 const CACHE = `${OUT}/cache`;
 const BATCH = 25;
-const PER_QUEST = 8;
-const CANDIDATES = 30;
+const PER_QUEST = Number(process.env.PER_QUEST ?? 8);
+const CANDIDATES = Number(process.env.CANDIDATES ?? 30);
 const PAGES = 5; // per batch of quests, 200 teams a page
 const MAX_TEAMS = Number(process.argv[2] ?? 2000);
 
@@ -86,7 +87,9 @@ async function cached(file, url) {
 }
 
 const index = JSON.parse(await readFile('public/data/NA/quests.json', 'utf8'));
-const questIds = [...new Set(index.flatMap((w) => w.quests.map((q) => q.id)))];
+// QUESTS=id,id: only these.
+const only = process.env.QUESTS?.split(',').map(Number);
+const questIds = [...new Set(index.flatMap((w) => w.quests.map((q) => q.id)))].filter((id) => !only || only.includes(id));
 console.log(`${questIds.length} quests in the NA index`);
 
 const byQuest = new Map();
