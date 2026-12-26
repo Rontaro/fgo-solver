@@ -27,10 +27,10 @@ export function TypeBadge({ s }: { s: CompactServant }) {
 }
 
 /** A corner marker on a tile's face. */
-export function Corner({ pos, cls, label, children }: { pos: 'tl' | 'tr'; cls: string; label: string; children: ReactNode }) {
+export function Corner({ pos, cls, label, children }: { pos: 'tl' | 'tr' | 'br'; cls: string; label: string; children: ReactNode }) {
   return (
     <span title={label} aria-label={label}
-      className={`absolute ${pos === 'tl' ? '-left-1' : '-right-1'} -top-1 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs font-bold text-white ring-2 ring-night-950 ${cls}`}>
+      className={`absolute ${pos === 'tl' ? '-left-1' : '-right-1'} ${pos === 'br' ? '-bottom-1' : '-top-1'} flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs font-bold text-white ring-2 ring-night-950 ${cls}`}>
       {children}
     </span>
   );
@@ -47,7 +47,7 @@ export function ServantTile({ s, onClick, title, disabled, dim, corners, sub }: 
 }) {
   return (
     <button type="button" onClick={disabled ? undefined : onClick} title={title ?? s.name} aria-disabled={disabled || undefined}
-      className={`flex w-20 flex-col items-center gap-0.5 rounded p-1 text-center focus:outline-none ${disabled
+      className={`flex w-20 shrink-0 flex-col items-center gap-0.5 rounded p-1 text-center focus:outline-none ${disabled
         ? 'cursor-not-allowed opacity-40' : 'hover:bg-night-800 focus:bg-night-800'}`}>
       <span className="relative">
         <FaceIcon face={s.face} name={s.name} size={64} className={dim ? 'opacity-60' : ''} />

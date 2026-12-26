@@ -10,6 +10,8 @@ import { type NearMiss, type Partial, type Solution, type SolveStats } from '../
 import { equippedMember, type CeFill, type Slot } from '../solver/autocomplete';
 import type { InMsg, OutMsg, Progress } from '../solver/worker-handler';
 import { poolSize, SolverPool } from '../solver/pool';
+import { recommend, type Advice } from '../solver/recommend';
+import { questFromAtlas } from '../engine/quest';
 import { waveHolds } from '../engine/enemy-turn';
 import { compareHolds, type HoldResult, type HoldSolution } from '../solver/hold';
 import { holdNames, holdView } from './hold';
@@ -25,7 +27,8 @@ import { addResult, addTeam, type SavedQuest } from '../saved/store';
 import { dataVersionOf, toSavedMember } from '../saved/verify';
 import { EXAMPLE } from './example';
 import { emptySlot, TeamBuilder, type SlotState } from './TeamBuilder';
-import { DEFAULT_MAX_S, noSolutionKind, oneSupport, takesSupport } from './picker';
+import type { Tab } from './ServantPicker';
+import { DEFAULT_MAX_S, isUsable, noSolutionKind, oneSupport, takesSupport } from './picker';
 import { MarginBars, TurnSteps } from './TurnSteps';
 import { FaceIcon } from '../app/ServantIcon';
 import { toFgaCommand } from '../fga/command';
@@ -137,6 +140,17 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
   };
 
   const locked = slots.map(memberOf);
+  /** Who to pick for a slot, by tab: with the user's own levels, or the support ones of Settings. */
+  const advise = !quest || quest.unsupported || !mc ? undefined : (slot: number, tab: Tab): Advice | null => {
+    const ownedNos = new Set(owned.map((o) => o.collectionNo));
+    const pool = tab === 'roster'
+      ? owned.flatMap((o) => { const s = data.servants.get(o.collectionNo); return s && isUsable(s) ? [ownedToMember(o, s, `r${o.collectionNo}`)] : []; })
+      : [...data.servants.values()].filter((s) => isUsable(s) && (tab === 'support' || !ownedNos.has(s.collectionNo))).map((s) => supportMember(s, `p${s.collectionNo}`));
+    // Only a help to choose: when a servant or the node cannot be measured the picker does without.
+    try {
+      return recommend({ pool, team: locked.flatMap((m, i) => (m && i !== slot ? [m] : [])), mc, mcLv: MC_LV, quest: questFromAtlas(quest.raw), constants: data.constants });
+    } catch { return null; }
+  };
   const keys = locked.flatMap((m) => (m ? [m.key] : []));
   const isAuto = slots.some((s) => s.kind === 'free' || s.kind === 'supportAuto' || s.kind === 'list');
   const maxS = maxSOverride ?? DEFAULT_MAX_S;
@@ -417,7 +431,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
       )}
       <QuestPicker region={region} wars={data.quests} onChange={setQuest} preset={preset} />
       <TeamBuilder slots={slots} setSlots={setSlots} servants={data.servants} ces={data.ces} mcs={data.mcs} owned={owned}
-        mcId={mcId} setMcId={setMcId} maxS={maxS} setMaxS={setMaxS} isAuto={isAuto} defaultMaxS={DEFAULT_MAX_S} onSaveTeam={saveTeam} onShareTeam={share} ownedCes={ownedCes} eventCes={eventCes} />
+        mcId={mcId} setMcId={setMcId} maxS={maxS} setMaxS={setMaxS} isAuto={isAuto} defaultMaxS={DEFAULT_MAX_S} onSaveTeam={saveTeam} onShareTeam={share} ownedCes={ownedCes} eventCes={eventCes} advise={advise} />
       {note && <p role="status" className="text-sm text-gold-300">{note}</p>}
       <section className={`panel space-y-4 ${sorted.length > 0 ? 'border-gold-500 shadow-[0_0_40px_rgba(217,184,108,0.12)]' : ''}`}>
         <h2 className="flex items-baseline gap-3"><span className="panel-num" aria-hidden="true">III</span><span className="panel-title">{t.heading}</span></h2>

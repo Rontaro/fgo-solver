@@ -2,10 +2,30 @@
 // common CEs, time budget and the "no solution" wording.
 import { ALIASES, matchesAll, normalize, queryWords } from '../data/search';
 import type { CompactCE, CompactServant } from '../data/types';
+import { compareServants } from '../catalog/catalog';
+import { EFFECTIVE, RESISTED, type Advice } from '../solver/recommend';
 import type { SlotState } from './TeamBuilder';
 
 /** A servant is usable by the solver when no effect is unsupported at servant level. */
 export const isUsable = (s: Pick<CompactServant, 'unsupported'>): boolean => s.unsupported.length === 0;
+
+/**
+ * The picker's grid on a chosen node: who has the class advantage and the best supports, then the others, then who hits
+ * these enemies for half. In each by rarity, then the higher advantage. Without a node by rarity only. Who cannot be used is always last.
+ */
+export function sortForNode<T extends CompactServant>(list: readonly T[], advice: Pick<Advice, 'supports' | 'classRel'> | null): T[] {
+  const helpers = new Set(advice?.supports);
+  const tier = (s: T) => {
+    if (!isUsable(s)) return 3;
+    if (!advice) return 0;
+    const rel = advice.classRel.get(s.collectionNo) ?? 1;
+    return helpers.has(s.collectionNo) || rel >= EFFECTIVE ? 0 : rel <= RESISTED ? 2 : 1;
+  };
+  // The best supports count as a full advantage, so they are not after every attacker of their rarity.
+  const edge = (s: T) => (helpers.has(s.collectionNo) ? 2 : advice?.classRel.get(s.collectionNo) ?? 1);
+  return list.map((s) => ({ s, t: tier(s), e: edge(s) }))
+    .sort((a, b) => a.t - b.t || b.s.rarity - a.s.rarity || (a.t === 0 ? b.e - a.e : 0) || compareServants(a.s, b.s)).map((x) => x.s);
+}
 
 /** One skill or the NP the engine only partly simulates (optional per-part `unsupported` marks). */
 export interface PartialPart { part: 'skill' | 'np'; num?: number; effects: string[] }

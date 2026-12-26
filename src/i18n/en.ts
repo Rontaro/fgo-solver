@@ -187,6 +187,8 @@ export const en = {
     guestNote: 'Servants missing from your roster, to try a team as if you had them.',
     supportNote: (lv: number, np: number, sk: string, fou: number) => `Supports count as lv ${lv}, NP${np}, skills ${sk}, fou ${fou} (change it in Settings).`,
     recent: 'Recently used',
+    bestHere: 'Recommended for this node', bestAttackers: 'Attackers', bestSupports: 'Supports',
+    classRel: (x: string) => `Class damage ${x} on this node's enemies`,
     count: (n: number) => `${n} servants`,
     emptyRoster: 'Your roster is empty: add servants in the Roster or Catalog tab, or or pick any servant under "Not owned" and set its levels on the slot.',
     unusable: (effects: string) => `Not usable, unsupported effects: ${effects}`,

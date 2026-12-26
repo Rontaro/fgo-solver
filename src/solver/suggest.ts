@@ -32,17 +32,19 @@ const FRIEND_PENALTY = 0.2;
 const same = (a: TeamMember, b: TeamMember) => a.key === b.key;
 export const leavesField = (m: TeamMember) => !!m.svt.np?.extra.some((e) => e.kind === 'selfDeath');
 const usable = (m: TeamMember) => !m.svt.unsupported.length;
-const hits = (m: TeamMember) => usable(m) && !!m.svt.np?.aoe && !m.svt.np.unsupported?.length && !m.svt.np.noDamage;
-const helps = (m: TeamMember) => usable(m) && m.svt.skills.some((k) => k.effects.some((e) => e.target === 'ptOne' || e.target === 'ptAll' || e.target === 'ptOther'));
+export const hits = (m: TeamMember) => usable(m) && !!m.svt.np?.aoe && !m.svt.np.unsupported?.length && !m.svt.np.noDamage;
+export const helps = (m: TeamMember) => usable(m) && m.svt.skills.some((k) => k.effects.some((e) => e.target === 'ptOne' || e.target === 'ptAll' || e.target === 'ptOther'));
 /** Puts to sleep the one it helps (Oberon): good on the last turn only, and never twice. */
 const lateSleep = (k: Skill) => k.effects.some((e) => e.deferred && (e.kind === 'stun' || e.kind === 'selfDeath'));
 const onceOnly = (m: TeamMember) => m.svt.skills.some(lateSleep);
-const kinds = (m: TeamMember, kind: string) => m.svt.skills.flatMap((k) => k.effects).filter((e) => e.kind === kind && !e.deferred && (e.target === 'ptOne' || e.target === 'ptAll' || e.target === 'ptOther'));
+export const kinds = (m: TeamMember, kind: string) => m.svt.skills.flatMap((k) => k.effects).filter((e) => e.kind === kind && !e.deferred && (e.target === 'ptOne' || e.target === 'ptAll' || e.target === 'ptOther'));
 
 /** A quest made of one wave of the node. */
-type Wave = Quest & { last: boolean };
+export type Wave = Quest & { last: boolean };
 
-interface Strike {
+export const wavesOf = (quest: Quest): Wave[] => quest.waves.map((w, i, all) => ({ ...quest, waves: [w], layouts: [quest.layouts?.[i]], last: i === all.length - 1 }));
+
+export interface Strike {
   /** Damage / HP on the hardest enemy of each wave. */
   margins: number[];
   /** NP charge from the skills, all used once (1 = 100%), and got back by the NP on each wave. */
@@ -50,7 +52,7 @@ interface Strike {
 }
 
 /** Every wave alone, with every skill of the helpers (two at most: the front line) and its own on the attacker. */
-function strike(m: TeamMember, helpers: readonly TeamMember[], waves: readonly Wave[], mc: CompactMC, mcLv: number, constants: Constants): Strike | null {
+export function strike(m: TeamMember, helpers: readonly TeamMember[], waves: readonly Wave[], mc: CompactMC, mcLv: number, constants: Constants): Strike | null {
   const out: Strike = { margins: [], charge: 0, refunds: [] };
   try {
     for (const [w, q] of waves.entries()) {
@@ -97,7 +99,7 @@ export function suggestTeams({ slots, roster, supportPool, usual = [], friendCe,
   const locked = slots.flatMap((s) => ('locked' in s ? [s.locked] : []));
   const others = (xs: readonly TeamMember[]) => xs.filter((m) => !locked.some((x) => same(x, m)));
   const mine = nFree ? others(roster) : [], friends = nSup ? others(supportPool).map((m) => (friendCe && !m.ce ? wear(m, friendCe) : m)) : [], bare = new Map(supportPool.map((m) => [m.key, m])), isFriend = new Set(friends), isMine = new Set(mine);
-  const waves = quest.waves.map((w, i, all): Wave => ({ ...quest, waves: [w], layouts: [quest.layouts?.[i]], last: i === all.length - 1 }));
+  const waves = wavesOf(quest);
   const run = (m: TeamMember, helpers: readonly TeamMember[]) => strike(m, helpers, waves, mc, mcLv, constants);
   const lockedHelp = locked.filter(helps);
   const swaps = mc.skills.some((k) => k.effects.some((e) => e.kind === 'orderChange'));
@@ -287,7 +289,7 @@ const wear = (m: TeamMember, c: CeFillChoice): TeamMember => ({ ...m, ce: c.ce, 
 const lockedOpeners = (locked: readonly TeamMember[]) => locked.filter(leavesField);
 
 /** A first look at how much a servant gives, to measure only the likely ones. */
-function given(m: TeamMember): number {
+export function given(m: TeamMember): number {
   let v = 0;
   for (const k of m.svt.skills) for (const e of k.effects) {
     if (e.target !== 'ptOne' && e.target !== 'ptAll' && e.target !== 'ptOther') continue;
