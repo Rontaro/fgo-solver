@@ -41,6 +41,14 @@ export function eventCeFill(eventCes: readonly CompactCE[], owned: readonly Owne
   return { roster, support: best ? { ce: best, lv: best.atkGrowth.length, mlb: true } : null };
 }
 
+/** What friends usually put on, MLB: Kaleidoscope, or The Black Grail on an attacker. */
+const FRIEND_CES = [34, 48];
+/** A friend always wears something: the event CE of the fill, or the first usual one; an attacker may wear the others instead. */
+export function withFriendCes(fill: CeFill, ces: readonly CompactCE[]): CeFill {
+  const usual = FRIEND_CES.flatMap((no): CeFillChoice[] => { const ce = ces.find((c) => c.collectionNo === no && !c.unsupported.length); return ce ? [{ ce, lv: ce.atkGrowth.length, mlb: true }] : []; });
+  return { ...fill, support: fill.support ?? usual[0] ?? null, friend: fill.support ? usual : usual.slice(1) };
+}
+
 /** The user's copies of these CEs, minus the ones the team's own slots already wear (usedByRoster: their CE numbers). */
 function freeCopies(ces: readonly CompactCE[], owned: readonly OwnedCE[], usedByRoster: readonly number[]): CeFillChoice[] {
   const used = [...usedByRoster];
