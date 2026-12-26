@@ -45,7 +45,9 @@ export interface Part { i: number; n: number }
 export interface CeFillChoice { ce: CompactCE; lv: number; mlb: boolean }
 export interface CeFill { roster: readonly CeFillChoice[]; support: CeFillChoice | null;
   /** The user's other free copies, for the suggested teams. */
-  usual?: readonly CeFillChoice[] }
+  usual?: readonly CeFillChoice[];
+  /** What a friend's attacker may wear instead of `support` (@f<index>), for the suggested teams. */
+  friend?: readonly CeFillChoice[] }
 
 const withCe = (m: TeamMember, c: CeFillChoice, tag: string): TeamMember =>
   ({ ...m, ce: c.ce, ceLv: Math.min(c.lv, c.ce.atkGrowth.length), ceMlb: c.mlb, key: `${m.key}@${tag}` });
@@ -60,7 +62,7 @@ export function equippedMember(key: string, base: (k: string) => TeamMember | un
   if (at < 0) return null;
   const m = base(key.slice(0, at));
   const tag = key.slice(at + 1);
-  const c = tag === 's' ? fill.support : /^\d+$/.test(tag) ? fill.roster[Number(tag)] : /^k\d+$/.test(tag) ? fill.usual?.[Number(tag.slice(1))] : undefined;
+  const c = tag === 's' ? fill.support : /^\d+$/.test(tag) ? fill.roster[Number(tag)] : /^k\d+$/.test(tag) ? fill.usual?.[Number(tag.slice(1))] : /^f\d+$/.test(tag) ? fill.friend?.[Number(tag.slice(1))] : undefined;
   return m && c ? withCe(m, c, tag) : null;
 }
 
@@ -250,8 +252,8 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
     return slots.flatMap((s, i) => {
       const m = picked[i];
       if (!m) return [];
-      const c = loadout.find((x) => x.key === m.key), choice = c && req.ceFill?.usual?.[c.ce];
-      if (choice) return [withCe(m, choice, `k${c.ce}`)];
+      const c = loadout.find((x) => x.key === m.key), choice = c && (c.friend ? req.ceFill?.friend : req.ceFill?.usual)?.[c.ce];
+      if (choice) return [withCe(m, choice, `${c.friend ? 'f' : 'k'}${c.ce}`)];
       if ('locked' in s || 'pool' in s) return [m];
       if (req.ceFill && !m.ce && friends.has(m.key) && req.ceFill.support) return [withCe(m, req.ceFill.support, 's')];
       // The event CEs only when the user's others are not on: they would take the same copies.
@@ -296,7 +298,7 @@ export async function autocomplete(req: AutocompleteRequest, deps: AutocompleteD
     .filter((x) => { if (!ids.has(x.id)) ids.set(x.id, ids.size); return ids.get(x.id)! % part.n === part.i; });
   /** Same members, and a CE setup that already works is part of this one: nothing new to learn. */
   const works = (x: (typeof queue)[number]) => queue.some((y) => y !== x && y.id === x.id && y.loadout.length < x.loadout.length
-    && y.loadout.every((l) => x.loadout.some((k) => k.key === l.key && k.ce === l.ce)) && solvedBy(y.team));
+    && y.loadout.every((l) => x.loadout.some((k) => k.key === l.key && k.ce === l.ce && !k.friend === !l.friend)) && solvedBy(y.team));
   // After the quick look, in turn: the likeliest on paper and the ones that got closest (a stable sort).
   const reached = (x: (typeof queue)[number]) => close.get(partyKey(x.team)) ?? null;
   const byCloseness = () => [...queue].sort((a, b) => { const p = reached(a), q = reached(b); return p && (!q || further(p, q)) ? -1 : q && further(q, p) ? 1 : 0; });

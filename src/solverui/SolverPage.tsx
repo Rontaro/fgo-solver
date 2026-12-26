@@ -7,7 +7,7 @@ import type { TeamMember } from '../engine/state';
 import { IdbRosterStore } from '../roster/store';
 import type { OwnedCE, OwnedServant } from '../roster/types';
 import { type NearMiss, type Partial, type Solution, type SolveStats } from '../solver/solve';
-import { equippedMember, type CeFill, type Slot } from '../solver/autocomplete';
+import { equippedMember, type CeFill, type CeFillChoice, type Slot } from '../solver/autocomplete';
 import type { InMsg, OutMsg, Progress } from '../solver/worker-handler';
 import { poolSize, SolverPool } from '../solver/pool';
 import { recommend, type Advice } from '../solver/recommend';
@@ -19,8 +19,10 @@ import type { UpgradeHints } from '../solver/upgrades';
 import type { CeHint } from '../solver/ces';
 import { defaultMc, describeTurns, formatTurns, ownedToMember, slotEnemyNames, supportMember, SUPPORT_POOL_CAP, type CeChoice } from './members';
 import { QuestPicker, type PickedQuest, type QuestPreset } from './QuestPicker';
-import { cePoolFor, eventCeFill, usualCes, eventCesFor } from './eventCes';
+import { cePoolFor, eventCeFill, withFriendCes, usualCes, eventCesFor } from './eventCes';
 import { compareFound, spreadTeams } from './order';
+import { classLabel } from '../catalog/catalog';
+import { friendNeed, type FriendNeed } from './friendNeed';
 import { BonusChips, dropTotal, teamBonus } from './eventBonus';
 import { shareTeam } from '../saved/share';
 import { addResult, addTeam, type SavedQuest } from '../saved/store';
@@ -47,7 +49,10 @@ const HOLD_MIN_S = 60;
 /** The most "Search longer" goes up to. */
 const LONGEST_S = 300;
 
-interface Found { solution: Solution & { hold?: HoldSolution['hold'] }; team?: string[] }
+interface Found { solution: Solution & { hold?: HoldSolution['hold'] }; team?: string[]; need?: FriendNeed | null }
+const isSupportKey = (k: string) => /^[spl]\d/.test(k);
+/** Lines whose need of a friend's CE is worked out: a phone would feel thousands. */
+const NEEDS_MAX = 300;
 interface Run { kind: 'team' | 'autocomplete'; front: string[]; back: string[]; mc: CompactMC; quest: string; q: SavedQuest; slotNames: (string | undefined)[][] }
 
 /** A team and / or node to load into the solver (from the Teams / Results tabs); n changes on every request. */
@@ -209,7 +214,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
       // Event node: auto-picked members wear the event CEs (owned copies; the support the best one MLB).
       // The suggested teams can wear any other copy of the user's instead.
       const fill = eventCes.length ? eventCeFill(eventCes, ownedCes, rosterCes, quest.eventId) : { roster: [], support: null };
-      ceFill = { ...fill, usual: usualCes(data.ces, ownedCes, rosterCes) };
+      ceFill = withFriendCes({ ...fill, usual: usualCes(data.ces, ownedCes, rosterCes) }, data.ces);
       // Same data, quest, MC and support stats: reuse the complete solves of earlier runs.
       const scope = JSON.stringify([dataVersionOf(data), quest.id, quest.phase, quest.eventId, mc.id, MC_LV, getSettings().support]);
       if (solveCache.current.scope !== scope) solveCache.current = { scope, entries: new Map() };
@@ -224,15 +229,23 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     members.current = map;
     lastRun.current = { common: { mc, mcLv: MC_LV, constants: data.constants, rawQuest: quest.raw }, teams: isAuto ? [] : [team.map((m) => m.key)] };
     ceFillRef.current = ceFill;
+    const nodeQuest = questFromAtlas(quest.raw);
     const k = team.map((m) => m.key);
     setRun({ kind: isAuto ? 'autocomplete' : 'team', front: k.slice(0, 3), back: k.slice(3), mc, quest: quest.label,
       q: { id: quest.id, phase: quest.phase, label: quest.label, eventId: quest.eventId }, slotNames: slotEnemyNames(quest.raw) });
     setSavedKeys(new Set());
     setFound([]); setHolds(null); setStats(null); setBest(undefined); setClosest(null); setCeHints([]); setHinting(false); setUpgrades(null); setExhausted(null); setStoppedByUser(false); setError(null); setRunning(true);
 
+    let weighed = 0;
+    const needOf = (solution: Solution, keysOf: readonly string[]): FriendNeed | null => {
+      const friend = keysOf.find(isSupportKey), l = lastRun.current;
+      if (!friend || !l || ++weighed > NEEDS_MAX) return null;
+      const ms = keysOf.flatMap((x) => { const y = memberAt(x); return y ? [y] : []; }), fill = ceFillRef.current;
+      try { return friendNeed(ms, friend, [...(fill?.support ? [fill.support] : []), ...(fill?.friend ?? [])], { ...l.common, quest: nodeQuest }, solution); } catch { return null; }
+    };
     w.onmessage = ({ data: m }) => {
       if (m.id !== jobId.current) return;
-      if (m.type === 'solution') setFound((f) => [...f, { solution: m.solution, team: m.team }]);
+      if (m.type === 'solution') { const need = needOf(m.solution, m.team ?? k); setFound((f) => [...f, { solution: m.solution, team: m.team, need }]); }
       else if (m.type === 'progress') setStats(m.stats);
       else if (m.type === 'hints') setHinting(true);
       else if (m.type === 'ce') setCeHints((h) => [...h, { ...m.hint, team: m.team }]);
@@ -277,7 +290,6 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     w.postMessage({ type: 'solve', id, payload: { ...l.common, kind: 'hold', teams, maxMs: Math.max(HOLD_MIN_S, maxS) * 1000 } } satisfies InMsg);
   };
 
-  const isSupportKey = (k: string) => /^[spl]\d/.test(k);
   const ceOn = (h: CeHint, key: string | undefined) => [h, ...(h.and ? [h.and] : [])].find((x) => x.key === key);
   /** Puts a team found by autocomplete in the slots it was tried in, with a suggested CE where there is one. */
   const putTeam = (team: readonly string[], h?: CeHint) => {
@@ -353,6 +365,13 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
     </button>
   );
 
+  /** "Kaleidoscope (not MLB is fine) or The Black Grail MLB": each CE once, in the easiest version that does. */
+  const ceList = (l: readonly CeFillChoice[]) => [...new Set(l.map((c) => c.ce.name))]
+    .map((n) => (l.some((c) => c.ce.name === n && !c.mlb) ? `${n} (${t.notMlbToo})` : `${n} MLB`)).join(t.or);
+  /** With the class: two servants may have the same name (Altria Caster). */
+  const friendName = (k: string | undefined) => { const s = k && unit(k)?.svt; return s ? `${s.name} (${classLabel(s.className)})` : name(k); };
+  /** Every 3T found hangs on the friend's CE: the ones that do. */
+  const onlyWith = found.length > 0 && found.every((f) => Array.isArray(f.need)) ? found.flatMap((f) => f.need as CeFillChoice[]) : null;
   const solutionCard = (f: Found, i: number, bonus: ReturnType<typeof teamBonus>) => {
     if (!run) return null;
     const hold = viewOf(f.solution), id = hold ? `h${JSON.stringify(f.solution.turns)}` : `s${i}`;
@@ -388,6 +407,9 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
             )}
           </div>
         )}
+        {f.need && (f.need === true
+          ? <p className="text-xs text-emerald-300">{t.friendAny}</p>
+          : <p className="rounded border border-amber-400/50 bg-amber-950/30 px-2 py-1 text-xs text-amber-200">{t.friendNeeds(friendName(tk.find(isSupportKey)), ceList(f.need))}</p>)}
         <TurnSteps turns={describeTurns(f.solution.turns, front, back, run.mc, (k) => unit(k)?.svt.collectionNo)} unit={unit}
           enemyAt={(t, slot) => holdNames(run.slotNames, hold, t, slot)} hold={hold} />
         {showText && (
@@ -457,7 +479,7 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
           </div>
         )}
         {run?.kind === 'autocomplete' && ceFillRef.current && (ceFillRef.current.roster.length > 0 || ceFillRef.current.support) && (
-          <p className="text-xs text-gold-300">{t.autoEventCes}</p>
+          <p className="text-xs text-gold-300">{eventCes.length ? t.autoEventCes : t.autoFriendCe(ceFillRef.current.support?.ce.name ?? '')}</p>
         )}
         {!running && run && found.length === 0 && !error && (
           <p className="text-sm text-amber-300">
@@ -566,6 +588,9 @@ export function SolverPage({ load }: { load?: SolverLoad | null }) {
             <TurnSteps turns={describeTurns(closest.turns, run.front, run.back, run.mc, (k) => unit(k)?.svt.collectionNo)} unit={unit}
               enemyAt={(tn, slot) => run.slotNames[tn]?.[slot]} />
           </div>
+        )}
+        {run && onlyWith && (
+          <p role="status" className="rounded-lg border border-amber-400/60 bg-amber-950/30 px-3 py-2 text-sm text-amber-100">{(running ? t.friendOnlySoFar : t.friendOnly)(ceList(onlyWith))}</p>
         )}
         {run && sorted.length > 0 && (
           <div className="flex flex-wrap items-center gap-4 text-xs text-night-400">

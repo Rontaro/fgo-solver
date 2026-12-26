@@ -77,8 +77,8 @@ export function strike(m: TeamMember, helpers: readonly TeamMember[], waves: rea
   return out;
 }
 
-/** The user's own copies (CeFill.usual) by index, for the members of a team. */
-export type Loadout = readonly { key: string; ce: number }[];
+/** The user's own copies (CeFill.usual) by index, for the members of a team; `friend`: one of CeFill.friend, on the friend. */
+export type Loadout = readonly { key: string; ce: number; friend?: true }[];
 /** One member per slot, in slot order (null: nobody left), and who wears what. */
 export interface Suggestion { team: (TeamMember | null)[]; loadout: Loadout; /** Who is meant to fire on which waves. */ fire?: FirePlan }
 
@@ -86,6 +86,8 @@ export interface SuggestRequest {
   slots: readonly Slot[]; roster: readonly TeamMember[]; supportPool: readonly TeamMember[]; usual?: readonly CeFillChoice[];
   /** The CE a friend picked here will wear (CeFill.support). */
   friendCe?: CeFillChoice | null;
+  /** What a friend's attacker may wear instead (CeFill.friend). */
+  friendCes?: readonly CeFillChoice[];
   mc: CompactMC; mcLv: number; quest: Quest; constants: Constants;
 }
 /** Which waves the second attacker takes (one enemy each), and what is left to the first. */
@@ -93,7 +95,7 @@ interface Share { boss: Wave[]; other: Wave[]; /** The waves of the second attac
 interface Plan { hit: TeamMember; opener: TeamMember | null; closer: TeamMember | null; share?: Share; mine: TeamMember[]; friend: TeamMember | null }
 
 /** The likeliest teams for the free slots, each with a CE setup, best first. */
-export function suggestTeams({ slots, roster, supportPool, usual = [], friendCe, mc, mcLv, quest, constants }: SuggestRequest): Suggestion[] {
+export function suggestTeams({ slots, roster, supportPool, usual = [], friendCe, friendCes = [], mc, mcLv, quest, constants }: SuggestRequest): Suggestion[] {
   const nFree = slots.filter((s) => 'free' in s).length, nSup = slots.filter((s) => 'support' in s).length;
   if (!nFree && !nSup || nSup > 1 || slots.some((s) => 'pool' in s)) return [];
   const locked = slots.flatMap((s) => ('locked' in s ? [s.locked] : []));
@@ -222,13 +224,15 @@ export function suggestTeams({ slots, roster, supportPool, usual = [], friendCe,
     }
     return damageCe.get(m.key)!;
   };
+  /** The friend attacks: with friendCe, or each of the other CEs a friend is likely to wear. */
+  const lent = (m: TeamMember | null | undefined): Loadout[] => [[], ...(m && isFriend.has(m) && !bare.get(m.key)!.ce ? friendCes.map((_, i): Loadout => [{ key: m.key, ce: i, friend: true }]) : [])];
   const dress = ({ hit, opener, closer, share, mine: rest }: Plan): Loadout[] => {
     const can = (x: TeamMember | null | undefined): x is TeamMember => !!x && isMine.has(x) && !x.ce;
     if (closer) {
       const a = [can(hit) ? hit : undefined, can(closer) ? closer : undefined], dmg = usual.length && a[1] ? hardest(a[1], share!.boss) : -1;
       const wear = (...is: (number | undefined)[]): Loadout => a.flatMap((m, k) => (m && is[k] !== undefined && is[k]! >= 0 ? [{ key: m.key, ce: is[k]! }] : []));
       const charge = (not: number) => chargers.find((i) => i !== not);
-      const all = [wear(), wear(charge(dmg), dmg), wear(chargers[0], charge(chargers[0] ?? -1)), wear(charge(chargers[0] ?? -1), chargers[0])];
+      const all = lent(closer).flatMap((f) => [wear(), wear(charge(dmg), dmg), wear(chargers[0], charge(chargers[0] ?? -1)), wear(charge(chargers[0] ?? -1), chargers[0])].map((l) => [...l, ...f]));
       return all.filter((l, i) => all.findIndex((x) => JSON.stringify(x) === JSON.stringify(l)) === i);
     }
     const dmg = usual.length && can(hit) ? hardest(hit) : -1, second = [opener, rest[0]].find(can);
@@ -237,7 +241,8 @@ export function suggestTeams({ slots, roster, supportPool, usual = [], friendCe,
     const list: Loadout[] = [[]];
     if (can(hit)) list.push(on(hit, dmg), [...on(hit, dmg), ...on(second, free(dmg))], on(hit, chargers[0]), [...on(hit, chargers[0]), ...on(second, free(chargers[0] ?? -1))]);
     else list.push(on(second, chargers[0]));
-    return list.filter((l, i) => list.findIndex((x) => JSON.stringify(x) === JSON.stringify(l)) === i);
+    const all = lent(hit).flatMap((f) => list.map((l) => [...l, ...f]));
+    return all.filter((l, i) => all.findIndex((x) => JSON.stringify(x) === JSON.stringify(l)) === i);
   };
   // The friend as an attacker or as a support are two different ideas too: each with its own turn.
   const shapeOf = (p: Plan) => `${p.closer ? 'closer' : p.opener ? 'opener' : 'one'}${p.friend && (p.friend === p.hit || p.friend === p.closer) ? ' friend' : ''}`;
@@ -259,7 +264,7 @@ export function suggestTeams({ slots, roster, supportPool, usual = [], friendCe,
     seen.add(id);
     const helpers = [...(p.friend && p.friend !== p.hit ? [p.friend] : []), ...lockedHelp.filter((x) => x !== p.hit), ...p.mine].slice(0, seatsOf(p.opener));
     for (const loadout of dress(p)) {
-      const put = (m: TeamMember) => { const l = loadout.find((x) => x.key === m.key); return l ? worn(m, l.ce) : m; };
+      const put = (m: TeamMember) => { const l = loadout.find((x) => x.key === m.key); return !l ? m : l.friend ? wear(m, friendCes[l.ce]!) : worn(m, l.ce); };
       if (p.closer) {
         const v = pair(put(p.hit), put(p.closer), [...(p.friend && p.friend !== p.closer ? [p.friend] : []), ...lockedHelp, ...p.mine].slice(0, pairSeats).map(put), p.share!);
         if (v !== null) out.push({ team, loadout, fire, hit: `${p.hit.key} ${p.closer.key}`, two: shapeOf(p), v: v - (isFriend.has(p.closer) ? FRIEND_PENALTY : 0) });
@@ -272,7 +277,7 @@ export function suggestTeams({ slots, roster, supportPool, usual = [], friendCe,
   // Every further team of the same attacker comes a little later, and the same party with friend and own swapped last.
   const times = new Map<string, number>(), parties = new Set<string>();
   const order = out.sort((a, b) => b.v - a.v).map(({ team, loadout, fire, hit, two, v }) => {
-    const party = JSON.stringify([team.map((x) => `${x?.svt.collectionNo}:${loadout.find((l) => l.key === x?.key)?.ce ?? ''}`).sort()]), shape = `${hit} ${two}`, n = times.get(shape) ?? 0;
+    const party = JSON.stringify([team.map((x) => `${x?.svt.collectionNo}:${loadout.find((l) => l.key === x?.key)?.ce ?? ''}${x && isFriend.has(x) && loadout.some((l) => l.friend) ? 'f' : ''}`).sort()]), shape = `${hit} ${two}`, n = times.get(shape) ?? 0;
     const twin = parties.has(party);
     parties.add(party); if (!twin) times.set(shape, n + 1);
     return { team, loadout, fire, two, v: v - (twin ? 10 : AGAIN * n) };
