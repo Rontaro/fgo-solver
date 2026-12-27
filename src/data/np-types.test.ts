@@ -251,3 +251,20 @@ describe('a debuff put again at the start of the next turns (Kazuradrop S1)', ()
     expect('opening' in x).toBe(false);
   });
 });
+
+describe('conditions on the card and on lists of traits', () => {
+  const lookup = { get: (id: number) => (id === 88 ? { id: 88, functions: [f('gainNp', 'self', { Value: 1000 })] } : undefined) };
+  const kit = (id: number, functions: object[], extra: object = {}) => compactServant({ ...(castoriaRaw as any), id, collectionNo: id, classPassive: [], appendPassive: [], skills: [{ id: 1, num: 1, priority: 1, coolDown: Array(10).fill(8), script: {}, functions }], noblePhantasms: [td(905, '1', 3000)], ...extra }, lookup as any) as CompactServant;
+  const after = (card: number) => f('addStateShort', 'self', { Turn: 3, Count: 3, Value: 88, Value2: 1 }, { buffs: [{ ...buff('attackAfterFunction'), ckSelfIndv: [{ id: card }] }] });
+  it('Altria Alter S1: charge after an NP of that card only', () => {
+    const gauge = (card: number) => {
+      const b = castSkill(initBattle([m(kit(9970, [f('gainNp', 'self', { Value: 10000 }), after(card)])), m(full, 'b'), m(full, 'c')], mcCombat, 10, waves(1000), constants), 'me', 1);
+      return fireNp(b, 'me').state.front[0]!.gauge;
+    };
+    expect(gauge(4001) - gauge(4002)).toBe(1000);
+  });
+  it('Gilgamesh S1: "a servant and Sky" is Sky for us', () => {
+    const e = kit(9971, [f('addStateShort', 'ptAll', { Turn: 3, Count: -1, Value: 200 }, { buffs: [buff('upNpdamage')], overWriteTvalsList: [[{ id: 1000 }, { id: 200 }]], script: { overwriteTvals: [[{ id: 1000 }, { id: 200 }]] } })]).skills[0]!.effects;
+    expect(e.map((x) => [x.kind, x.target, x.holderTraits])).toEqual([['npDmgUp', 'ptAll', [200]]]);
+  });
+});

@@ -628,6 +628,14 @@ const CARD_BUFF_TRAITS = new Set([3092, 3093, 3094]);
 /** Buff traits a mark carries (EffectKind mark): guts (3024), invincible (3022), ignore invincible (3059). */
 const MARK_TRAITS = new Set([3024, 3022, PIERCE]);
 const markTraitsOf = (f: any): number[] => (f.buffs?.[0]?.vals ?? []).map((t: any) => t.id).filter((id: number) => MARK_TRAITS.has(id));
+/** Targets asked for by lists of traits, "a servant and Sky" (Gilgamesh S1): every one of ours is a servant, so any of the others. */
+function anyTraitOf(f: any): any {
+  const lists: any[][] = (f.overWriteTvalsList ?? []).map((l: any[]) => l.filter((t) => t.id !== 1000));
+  if (!lists.length || f.functvals?.length || !lists.every((l) => l.length === 1 && l[0].id > 0)) return f;
+  const { overwriteTvals: _o, ...script } = f.script ?? {};
+  return { ...f, functvals: lists.map((l) => l[0]), overWriteTvalsList: [], script };
+}
+
 /** A guts buff: its own conditions (who may revive it) do not matter to a mark. */
 function markNorm(f: any): any {
   const b = f.buffs?.[0];
@@ -866,7 +874,9 @@ function afterNpOf(f: any, opts: ConvOpts): Effect | string {
   if (!opts.triggers) return 'noLookup';
   const b = f.buffs[0];
   const self: number[] = (b.ckSelfIndv ?? []).map((t: any) => t.id);
-  if (self.length && !(self.length === 1 && self[0] === 4007)) return 'card';
+  // On an attack of one card (Altria Alter S1: Buster): its NP too, when it is that card.
+  const card = self.length === 1 ? CARD_BY_TRAIT[self[0]] : undefined;
+  if (self.length && !card && !(self.length === 1 && self[0] === 4007)) return 'card';
   const svals: any[] = f.svals ?? [];
   if (!svals.length) return 'noSkill';
   const strip = (v: any) => { const o = { ...v }; delete o.Value2; for (const k of LINK_KEYS) delete o[k]; return o; };
@@ -880,7 +890,7 @@ function afterNpOf(f: any, opts: ConvOpts): Effect | string {
   const then = innerOf(skill, svals.map((v) => (v.Value2 ?? 1) - 1), opts, 0);
   if (typeof then === 'string') return then;
   if (!then.length || then.some((e) => !AFTER_NP_KINDS.has(e.kind) || e.deferred)) return 'inner';
-  return { kind: 'afterNp', target, lv: svals.map((v) => ({ value: 1, turns: v.Turn ?? -1, count: v.Count ?? -1 })), then };
+  return { kind: 'afterNp', target, lv: svals.map((v) => ({ value: 1, turns: v.Turn ?? -1, count: v.Count ?? -1 })), ...(card && { cards: [card] }), then };
 }
 
 const selfState = (g: any, type: string) =>
@@ -1045,7 +1055,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     // Skills, NPs, Mystic Codes: functvals on an ally target (Mary Anning S1:
     // female or unknown gender; Ashiya Douman S3: by alignment) likewise, checked
     // by the engine on each target when the effect lands (allyCond).
-    const { f: fw, whenField } = fieldCond(markNorm(stripped.f), opts.ownFields);
+    const { f: fw, whenField } = fieldCond(markNorm(anyTraitOf(stripped.f)), opts.ownFields);
     const gc = opts.start ? { f: fw } : grantedCond(fw, granted);
     const { f: f1, holderTraits } = opts.start ? holderCond(fw) : gc.holderTraits ? gc : allyCond(fw, opts.ownStates);
     if ((fw.funcType === 'addState' || fw.funcType === 'addStateShort') && fw.funcTargetTeam !== 'enemy') {
