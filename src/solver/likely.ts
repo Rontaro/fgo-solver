@@ -32,6 +32,11 @@ export function likelyQuest(q: Quest): Quest | null {
   return q.waves.some((w) => w.some(resists)) ? mapEnemies(q, lands) : null;
 }
 
+/** The same quest, counting on each enemy the debuffs that could have failed (Enemy.tries), for landingOdds. */
+export const countingTries = (q: Quest): Quest => mapEnemies(q, (e) => ({ ...lands(e), tries: 0, fails: 0 }));
+/** How often every debuff tried on these enemies lands (0-1). */
+export const landingOdds = (enemies: readonly Enemy[]): number => enemies.reduce((p, e) => p * (1 - (e.resist ?? 0) / 1000) ** (e.tries ?? 0), 1);
+
 /**
  * The quest as the search sees it when every hit rolls at least `roll(wave)`: the damage is worked out at the lowest roll,
  * and rolling more is the same as having that much less HP (NP gauge from overkill hits included).

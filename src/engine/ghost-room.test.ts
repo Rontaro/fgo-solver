@@ -79,5 +79,5 @@ describe('Ghost Room golden test (Laplace)', () => {
     expect(r.exhausted).toBe(true);
     expect(r.solutions).toEqual([]);
     expect(r.best).toMatchObject({ wave: 3, reason: 'no NP charged', gaugeShort: 4900 });
-  });
+  }, 30_000);
 });

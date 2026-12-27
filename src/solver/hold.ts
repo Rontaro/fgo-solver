@@ -2,6 +2,7 @@ import type { CompactMC, Constants } from '../data/types';
 import { afterCards, cardOdds } from '../engine/cards';
 import type { WaveHold, Why } from '../engine/enemy-turn';
 import { endTurn, initBattle, layoutOf, nextWave, refillField, type BattleState, type Enemy, type Quest, type TeamMember, type WaveLayout } from '../engine/state';
+import { countingTries, landingOdds, likelyQuest, MIN_CHANCE } from './likely';
 import { solve, stepBattle, type Solution, type Step } from './solve';
 
 /*
@@ -59,7 +60,7 @@ export type HoldSimulation = { ok: true; margins: number[]; hold: Hold } | { ok:
 
 /** Plays a line where wave `wave` takes two turns. margins: by wave, the held one on what was left of it. */
 export function simulateHold(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
-  turns: readonly (readonly Step[])[], wave: number, holds: readonly WaveHold[]): HoldSimulation {
+  turns: readonly (readonly Step[])[], wave: number, holds: readonly WaveHold[], onWave?: (enemies: readonly Enemy[]) => void): HoldSimulation {
   const h = holds[wave];
   if (!h || h.why) return { ok: false, reason: h?.why ? `${h.why.name}: ${h.why.what}` : 'no such wave' };
   if (turns.length !== quest.waves.length + 1) return { ok: false, reason: `${turns.length} turns for ${quest.waves.length} waves` };
@@ -87,6 +88,7 @@ export function simulateHold(team: readonly TeamMember[], mc: CompactMC, mcLv: n
         if (odds < MIN_ODDS) return { ok: false, reason: `the cards finish wave ${wave + 1} in ${Math.round(odds * 100)}% of the hands` };
         s = { ...afterCards(s), enemies: s.enemies.map((e) => ({ ...e, hp: 0 })) };
       } else if (alive) return { ok: false, reason: `wave ${(t > wave ? t - 1 : t) + 1} not cleared` };
+      onWave?.(s.enemies);
       margins.push(Math.min(...s.enemies.flatMap((e, i) => (start[i]!.hp > 0 ? [(start[i]!.hp - e.hp) / start[i]!.hp] : []))));
       if (t < turns.length - 1) s = nextWave(endTurn(s), q, constants);
     }
@@ -160,9 +162,24 @@ function cuts(quest: Quest, w: number, after: WaveHold['after'], power: number):
 
 export interface HoldResult { solutions: HoldSolution[]; /** every cut was searched to the end */ exhausted: boolean; /** waves that cannot be left alive */ blocked: { wave: number; why: Why }[]; ms: number }
 
-/** Lines that clear the quest in one turn more, the likeliest first. */
-export function solveHold(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants, holds: readonly WaveHold[],
-  opts: { maxMs: number; cancel?: { cancelled: boolean }; onSolution?: (s: HoldSolution) => void; perCut?: number }): HoldResult {
+/**
+ * Lines that clear the quest in one turn more, the likeliest first. When none is
+ * certain, a second search counts the debuffs that almost always land
+ * (solver/likely.ts) and says how often they all do (Solution.chance).
+ */
+export function solveHold(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants, holds: readonly WaveHold[], opts: HoldOptions): HoldResult {
+  const soft = likelyQuest(quest);
+  if (!soft) return searchHold(team, mc, mcLv, quest, quest, constants, holds, opts);
+  const sure = searchHold(team, mc, mcLv, quest, quest, constants, holds, { ...opts, maxMs: opts.maxMs * 0.6 });
+  if (sure.solutions.length || opts.cancel?.cancelled) return sure;
+  const r = searchHold(team, mc, mcLv, soft, countingTries(quest), constants, holds, { ...opts, maxMs: Math.max(1, opts.maxMs - sure.ms) });
+  return { ...r, ms: sure.ms + r.ms };
+}
+
+interface HoldOptions { maxMs: number; cancel?: { cancelled: boolean }; onSolution?: (s: HoldSolution) => void; perCut?: number }
+
+/** quest: the one searched. real: the one every line is played on. */
+function searchHold(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, real: Quest, constants: Constants, holds: readonly WaveHold[], opts: HoldOptions): HoldResult {
   const t0 = performance.now(), left = () => opts.maxMs - (performance.now() - t0);
   const found = new Map<string, HoldSolution>(), power = cardPower(team);
   const all = quest.waves.map((_, w) => (holds[w] && !holds[w].why ? cuts(quest, w, holds[w].after, power) : { cards: [], nps: [] }));
@@ -184,9 +201,10 @@ export function solveHold(team: readonly TeamMember[], mc: CompactMC, mcLv: numb
         if (c.bare) turns = [...turns, []];
         const key = JSON.stringify(turns);
         if (found.has(key)) continue;
-        const sim = simulateHold(team, mc, mcLv, quest, constants, turns, c.wave, holds);
-        if (!sim.ok) continue;
-        const sol: HoldSolution = { ...s, turns, margins: sim.margins, hold: sim.hold };
+        let chance = 1;
+        const sim = simulateHold(team, mc, mcLv, real, constants, turns, c.wave, holds, (es) => { chance *= landingOdds(es); });
+        if (!sim.ok || chance < MIN_CHANCE) continue;
+        const sol: HoldSolution = { ...s, turns, margins: sim.margins, hold: sim.hold, ...(chance < 1 && { chance, luck: 'debuff' as const }) };
         found.set(key, sol);
         opts.onSolution?.(sol);
       }

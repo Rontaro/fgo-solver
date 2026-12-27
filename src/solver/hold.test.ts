@@ -61,6 +61,18 @@ describe('solveHold', () => {
     }
     expect(r.solutions.map((s) => Math.round(s.hold.odds * 20))).toEqual(r.solutions.map((s) => Math.round(s.hold.odds * 20)).sort((a, b) => b - a));
   }, 30_000);
+  it('counts a debuff that almost always lands when nothing is certain, and says how often it does', () => {
+    const lv = Array.from({ length: 10 }, () => ({ value: 500, turns: 3, count: -1 }));
+    const breaker = { ...altria, skills: [{ num: 1, cooldown: Array(10).fill(7), effects: [{ kind: 'defDown', target: 'enemyAll', lv }] }] } as unknown as typeof altria;
+    const t2 = [member(breaker, 'A', { npLv: 5, ...ks }), member(castoria, 'B'), member(castoria, 'C')];
+    let lo = 1, hi = 5_000_000;
+    while (hi - lo > 500) { const m = (lo + hi) >> 1; if (solve(t2, mcCombat, 10, { waves: [[foe(m)]] }, constants, { ...opts, maxSolutions: 1 }).solutions.length) lo = m; else hi = m; }
+    const q: Quest = { waves: [[foe(hi + 8000, { noDebuff: true, resist: 150 })]] }, never: Quest = { waves: [[foe(hi + 8000, { noDebuff: true })]] };
+    expect(solveHold(t2, mcCombat, 10, never, constants, calm(never), opts).solutions).toEqual([]);
+    const r = solveHold(t2, mcCombat, 10, q, constants, calm(q), opts);
+    expect(r.solutions.length).toBeGreaterThan(0);
+    for (const s of r.solutions) expect([s.chance, s.luck]).toEqual([0.85, 'debuff']);
+  }, 40_000);
   it('says which waves cannot be left alive and tries nothing there', () => {
     const q: Quest = { waves: [[foe(1000)]] }, why = { name: 'Boss', what: 'revive' as const };
     expect(solveHold(team, mcCombat, 10, q, constants, calm(q).map((h) => ({ ...h, why })), opts)).toMatchObject({ solutions: [], exhausted: true, blocked: [{ wave: 0, why }] });
