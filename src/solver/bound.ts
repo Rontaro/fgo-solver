@@ -40,6 +40,8 @@ export interface BoundCtx {
   hasShorten: boolean;
   /** The most statuses with one of these traits the team can put on an enemy in a turn (statusMost). */
   statusMost?: (traits: readonly number[]) => number;
+  /** Field traits the team can add during the battle (Effect.addTraits): what asks for them counts. */
+  fields?: readonly number[];
   /** A firing plan (solve.ts): whether this unit's NP may be used on this wave. Absent: always. */
   fires?: (key: string, wave: number) => boolean;
   /** cutUntil, remembered by the caller. */
@@ -273,6 +275,8 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
       }
       // Dormant auras (holder in the back) may wake up with the order change: counted.
       for (const b of u.dormant ?? []) put(b, b.value);
+      const cond = c.fields?.length ? { ...s.cond, fieldTraits: [...s.cond.fieldTraits, ...c.fields] } : s.cond;
+      for (const x of pool0) for (const p of x.pending) if (p.v.value > 0 && isEnemyDebuff(p.e.kind)) putDebuff(p.e, p.v.value * Math.max(1, Math.min(p.times, W - T)));
       for (const p of u.pending) if (p.v.value > 0) put(p.e, p.v.value * Math.max(1, Math.min(p.times, W - T)));
       for (const cu of pool) {
         const kit = kitOf(cu.svt), slot = rest ? s.front.findIndex((x) => x?.key === cu.key) : -1;
@@ -283,7 +287,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
           if (n === 0) continue;
           for (const e of sk.fx) {
             const v = (e.lv[lv]?.value ?? 0) * paid(e, W - T);
-            if (v <= 0 || !effectActive(e, s.cond)) continue;
+            if (v <= 0 || !effectActive(e, cond)) continue;
             if (reaches(e.target, cu.key, u)) put(e, v * n); else putDebuff(e, v * n);
           }
         }
@@ -291,7 +295,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
         const shots = kit.nps.length ? W - T + (!rest || rest.mayFire(cu.key) ? 1 : 0) : 0;
         if (shots) for (const e of kit.nps) {
           const debuff = isEnemyDebuff(e.kind);
-          if ((!debuff && (!reaches(e.target, cu.key, u) || e.target === 'ptOne')) || !effectActive(e, s.cond)) continue;
+          if ((!debuff && (!reaches(e.target, cu.key, u) || e.target === 'ptOne')) || !effectActive(e, cond)) continue;
           let v = 0;
           for (const row of e.oc ?? [e.lv]) v = Math.max(v, row[cu.npLv - 1]?.value ?? 0);
           if (v > 0) (debuff ? putDebuff : put)(e, v * shots);
@@ -303,7 +307,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
         if (n === 0) continue;
         for (const e of sk.effects) {
           const v = Math.ceil((e.lv[c.mcLv - 1]?.value ?? 0) * up1000 / 1000);
-          if (v <= 0 || !effectActive(e, s.cond)) continue;
+          if (v <= 0 || !effectActive(e, cond)) continue;
           if (reaches(e.target, null, u)) put(e, v * n); else putDebuff(e, v * n);
         }
       }

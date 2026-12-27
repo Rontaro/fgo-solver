@@ -516,7 +516,12 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     // ... or some NP hits harder for (Locusta: each poison).
     .concat(kits.flatMap((v) => npsOf(v)).flatMap((np) => [...(np.state ? [np.state.trait] : []), ...(np.sum?.onEnemy ? np.sum.traits : [])]))
     .filter((t) => STATUS_TRAITS.has(t)));
-  const givesTrait = (s: BattleState, m: Move) => markChecked.size > 0
+  // Field traits some effect of the team asks for, and that the team itself can bring (Tenochtitlan S1, then Nemo S1).
+  const teamFx = [...mc.skills.flatMap((k) => k.effects), ...team.flatMap((m) => kitsOf(m).flatMap((v) => [...v.skills.flatMap(skillEffects), ...(v.np?.extra ?? []), ...(v.supportNp?.extra ?? [])]))];
+  const fields = [...new Set(teamFx.flatMap((e) => (e.kind === 'addField' ? e.addTraits ?? [] : [])))];
+  const fieldAsked = new Set(teamFx.flatMap((e) => [...(e.fieldTraits ?? []), ...(e.whenField ?? [])]));
+  const bringsField = (e: Effect) => e.kind === 'addField' && !!e.addTraits?.some((t) => fieldAsked.has(t));
+  const givesTrait = (s: BattleState, m: Move) => (fields.length > 0 && effectsOf(s, m).some(bringsField)) || markChecked.size > 0
     && effectsOf(s, m).some((e) => e.target !== 'enemy' && e.target !== 'enemyAll' && !!e.buffTraits?.some((t) => markChecked.has(t)));
   const orderFor = (s: BattleState): Move[] => {
     // A skill on cooldown that the shortens left could bring back this turn (never without a shorten in the team).
@@ -602,6 +607,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const boundCtx: BoundCtx = {
     ...(fire && { fires }), quest, constants, mc, mcLv, swapMcs, hasShorten,
     statusMost: (traits) => mostOf(traits.join()),
+    ...(fields.length && { fields }),
     // Every MC skill is a buff source, the order-change ones included: their
     // orderChange effect is not a damage kind and is ignored, and any buff
     // they also carry counts.
@@ -638,14 +644,14 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const capCd = (c: number, wave: number, cut = 0) => Math.min(c, left(wave) + cut);
   /** Whether a buff on u can still change one of its NPs from this wave on. */
   const buffMatters = (b: Buff, u: Unit, wave: number) =>
-    b.kind !== 'regainStar' && helps(b, u) && !((b.kind === 'npGainUp' || b.kind === 'regainNp') && wave === lastWave) && !(b.opTraits && !traitAhead(wave, b.opTraits));
+    b.addTraits ? b.addTraits.some((t) => fieldAsked.has(t)) : b.kind !== 'regainStar' && helps(b, u) && !((b.kind === 'npGainUp' || b.kind === 'regainNp') && wave === lastWave) && !(b.opTraits && !traitAhead(wave, b.opTraits));
   // Per wave, keyed by the buff object (buffs are shared between states).
   const buffKeys = quest.waves.map(() => new WeakMap<Buff, number>());
   const buffKey = (b: Buff, wave: number) => {
     let k = buffKeys[wave].get(b);
     if (k === undefined) {
       const turns = b.turns < 0 ? -1 : Math.min(b.turns, left(wave));
-      k = intern(`${b.kind},${b.value},${turns},${b.count},${b.cards?.join('') ?? ''},${b.opTraits?.join('.') ?? ''}${b.opAll ? '&' : ''},${b.rateOf ?? ''},${b.buffTraits ?? ''}${b.grow ? `~${b.grow.add}` : ''}`);
+      k = intern(`${b.kind},${b.value},${turns},${b.count},${b.cards?.join('') ?? ''},${b.opTraits?.join('.') ?? ''}${b.opAll ? '&' : ''},${b.rateOf ?? ''},${b.buffTraits ?? ''}${b.grow ? `~${b.grow.add}` : ''}${b.addTraits ? `^${b.addTraits.join('.')}` : ''}`);
       buffKeys[wave].set(b, k);
     }
     return k;
@@ -831,6 +837,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const v = e.lv[idx];
       if (e.target === 'ptOne') needTarget = true;
       if (e.kind === 'transform' && v?.value) { relevant = true; continue; } // a form change: always worth trying
+      if (e.kind === 'addField') { if (v?.value && bringsField(e) && e.addTraits!.some((t) => !s.cond.fieldTraits.includes(t))) relevant = true; continue; }
       if (e.kind === 'npType') { if (caster !== null && typesOf(s.front.find((u) => u?.key === caster)!.svt).length && firesFrom(caster, s.wave)) relevant = true; continue; }
       // A death at this turn's end brings in the back line next wave (Habetrot S3).
       if ((e.kind === 'selfDeath' || e.kind === 'retreat') && e.deferred && caster !== null) {
@@ -857,7 +864,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         }
         if (!isEnemyDebuff(e.kind)) continue;
         const hit = e.target === 'enemyAll' ? s.field.filter((ei) => ei >= 0 && s.enemies[ei].hp > 0) : [soleTarget(s)].filter((ei) => ei >= 0);
-        if (hit.some((ei) => debuffLands(s.enemies[ei], e)) && s.front.some((u) => !!u && npsOf(u.svt).some((np) => statusChecked.has(ANY_DEBUFF) || !e.cards || e.cards.includes(np.card)))) relevant = true;
+        if (e.deferred && s.wave + 1 <= lastWave && team.some((m) => npsOf(m.svt).some((np) => !e.cards || e.cards.includes(np.card)))) relevant = true;
+        if (!e.deferred && hit.some((ei) => debuffLands(s.enemies[ei], e)) && s.front.some((u) => !!u && npsOf(u.svt).some((np) => statusChecked.has(ANY_DEBUFF) || !e.cards || e.cards.includes(np.card)))) relevant = true;
         continue;
       }
       // A deferred effect runs at the end of turn wave + wait - 1: too late if that is the last turn or later.
@@ -1341,7 +1349,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const gift = (w: number) => units.reduce((a, c) => a + (c === u || !fires(c.key, w) ? 0 : (c.svt.np?.extra ?? []).reduce((b, e) => b + (e.kind === 'gainNp' && reach(e, c.key, u) ? top(e, c.npLv - 1) : 0), 0)), 0);
       for (const c of units) for (const e of c.svt.np?.extra ?? []) if (e.kind === 'regainNp' && reach(e, c.key, u)) base += top(e, c.npLv - 1) * (lastWave - T + 1) * (lastWave - T);
       if (after) base += gift(T);
-      for (const c of units) for (const p of c.pending) if (c === u ? p.e.kind === 'gainNp' || p.e.kind === 'regainNp' : p.e.deferred?.aura) base += Math.max(0, p.v.value) * Math.max(1, p.times, lastWave - T + 1);
+      for (const c of units) for (const p of c.pending) if (c === u ? p.e.kind === 'gainNp' || p.e.kind === 'regainNp' : p.e.deferred?.aura && p.e.kind === 'gainNp') base += Math.max(0, p.v.value) * Math.max(1, p.times, lastWave - T + 1);
       for (const b of u.buffs) if (b.kind === 'regainNp' && b.value > 0) base += b.value * (lastWave - T);
       if (after) base += refundMost(start, u, T);
       let shots = 0;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import castoriaRaw from '../../test/fixtures/castoria.json';
-import { endTurn, initBattle, useSkill as castSkill, type Quest } from '../engine/state';
+import { endTurn, initBattle, nextWave, useMc, useSkill as castSkill, type Quest } from '../engine/state';
 import { altria, constants, mcCombat, member } from '../engine/test-helpers';
 import { fireNp } from '../engine/np';
 import { toFgaCommand } from '../fga/command';
@@ -190,4 +190,64 @@ it('a buff at 60% is sure after "buff success rate up" +40% (Ozymandias S3, then
     return b.front[0]!.buffs.filter((x) => x.kind === 'atkUp').map((x) => x.value);
   };
   expect([atk([3, 2]), atk([2, 3]), atk([3, 2], 9)]).toEqual([[400], [], []]);
+});
+
+describe('a field trait an ally brings (Tenochtitlan S1: water, then Nemo S1)', () => {
+  const sk = (num: number, functions: object[]) => ({ id: num, num, priority: 1, coolDown: Array(10).fill(8), script: {}, functions });
+  const kit = (id: number, skills: object[]) => compactServant({ ...(castoriaRaw as any), id, collectionNo: id, classPassive: [], appendPassive: [], skills, noblePhantasms: [td(901, '1', 3000)] }) as CompactServant;
+  const water = kit(9930, [sk(1, [f('addState', 'self', { Turn: 3, Count: -1, Value: 2039, Rate: 5000 }, { buffs: [buff('fieldIndividuality')] })])]);
+  const nemo = kit(9931, [sk(1, [f('addStateShort', 'self', { Turn: 3, Count: -1, Value: 500 }, { buffs: [buff('upNpdamage')], funcquestTvals: [{ id: 2039 }] }), f('gainNp', 'self', { Value: 10000 })])]);
+  const team = [m(nemo), m(water, 'w'), m(water, 'x'), m(full, 'b')];
+  const start = initBattle(team, mcCombat, 10, waves(1000, 1000, 1000), constants);
+  const ups = (b: typeof start) => b.front[0]!.buffs.filter((x) => x.kind === 'npDmgUp').length;
+  it('counts after it, while who brought it is on the field and for its turns', () => {
+    const on = castSkill(start, 'w', 1);
+    expect([ups(castSkill(start, 'me', 1)), ups(castSkill(on, 'me', 1))]).toEqual([0, 1]);
+    expect(on.cond.fieldTraits).toContain(2039);
+    const out = useMc(on, 2, mcCombat, 10, undefined, [1, 0]);
+    expect(out.cond.fieldTraits).not.toContain(2039);
+    const q4 = waves(1000, 1000, 1000, 1000), on4 = castSkill(initBattle(team, mcCombat, 10, q4, constants), 'w', 1);
+    const later = (n: number) => { let x = on4; for (let i = 0; i < n; i++) x = nextWave(endTurn({ ...x, enemies: x.enemies.map((e) => ({ ...e, hp: 0 })) }), q4, constants); return x.cond.fieldTraits.includes(2039); };
+    expect([later(2), later(3)]).toEqual([true, false]);
+  });
+  it('the solver uses it first', () => {
+    const b = castSkill(castSkill(start, 'w', 1), 'me', 1), hp = 1e9, big = { ...b, enemies: b.enemies.map((e) => ({ ...e, hp })) };
+    const most = hp - fireNp(big, 'me').state.enemies[0]!.hp;
+    const r = solve([m(nemo), m(water, 'w')], mcCombat, 10, waves(Math.floor(most * 0.95)), constants, { maxMs: 5000 });
+    expect(r.solutions[0]?.turns[0]!.map((x) => x.unit)).toEqual(expect.arrayContaining(['w', 'me']));
+  });
+});
+
+describe('a second damage part that grows with overcharge (Arash, Chen Gong)', () => {
+  const kit = (rate: number) => {
+    const n: any = td(902, '1', 3000), first = n.functions.find((x: any) => x.funcType === 'damageNp');
+    const part = (v: number) => first.svals.map((x: any) => ({ ...x, Rate: rate, Value: v }));
+    n.functions = [...n.functions, { ...first, svals: part(0), svals2: part(2000), svals3: part(4000), svals4: part(6000), svals5: part(8000) }];
+    return compactServant({ ...(castoriaRaw as any), id: 9940, collectionNo: 9940, classPassive: [], appendPassive: [], skills: [], noblePhantasms: [n] }) as CompactServant;
+  };
+  it('joins the multiplier when it is sure, and only then', () => {
+    const base = kit(0).np!.mult.map((r) => r[0]!), more = kit(1000).np!.mult.map((r) => r[0]!);
+    expect(more.map((x, i) => x - base[i]!)).toEqual([0, 2000, 4000, 6000, 8000]);
+  });
+});
+
+it('a charm that newer data also tags on the function still lands (Kama S2 on JP)', () => {
+  const charm = f('addState', 'enemyAll', { Turn: 1, Count: -1, Rate: 1000 }, { script: { funcIndividuality: [{ id: 3012 }] }, buffs: [{ ...buff('donotAct'), vals: [{ id: 3012 }] }] });
+  const kama = compactServant({ ...(castoriaRaw as any), id: 9950, collectionNo: 9950, classPassive: [], appendPassive: [], skills: [{ id: 1, num: 1, priority: 1, coolDown: Array(10).fill(8), script: {}, functions: [charm] }], noblePhantasms: [td(903, '1', 3000)] }) as CompactServant;
+  expect(kama.skills[0]!.effects.map((e) => [e.kind, e.buffTraits])).toEqual([['enemyStatus', [3012]]]);
+});
+
+describe('a debuff put again at the start of the next turns (Kazuradrop S1)', () => {
+  const res = f('addStateShort', 'enemyAll', { Turn: 1, Count: -1, Value: 500 }, { buffs: [{ ...buff('downDefencecommandall'), ckOpIndv: [{ id: 4001 }] }] });
+  const lookup = { get: (id: number) => (id === 77 ? { id: 77, functions: [res] } : undefined) };
+  const s1 = { id: 1, num: 1, priority: 1, coolDown: Array(10).fill(8), script: {}, functions: [f('addState', 'self', { Turn: -1, Count: 2, Value: 77, Value2: 10 }, { buffs: [buff('selfturnstartFunction')] })] };
+  const kazu = compactServant({ ...(castoriaRaw as any), id: 9960, collectionNo: 9960, classPassive: [], appendPassive: [], skills: [s1], noblePhantasms: [td(904, '1', 3000)] }, lookup as any) as CompactServant;
+  const team = [m(kazu), m(full, 'b'), m(full, 'c')], q = waves(1000, 1000, 1000, 1000);
+  it('is on the new enemies for two turns, only while its holder is there', () => {
+    let x = castSkill(initBattle(team, mcCombat, 10, q, constants), 'me', 1);
+    const seen: number[] = [];
+    for (let i = 0; i < 3; i++) { x = nextWave(endTurn({ ...x, enemies: x.enemies.map((e) => ({ ...e, hp: 0 })) }), q, constants); seen.push(x.enemies[0]!.debuffs?.length ?? 0); }
+    expect(seen).toEqual([1, 1, 0]);
+    expect('opening' in x).toBe(false);
+  });
 });

@@ -232,6 +232,8 @@ const ALL_MATCH = new Set([1, 3]); // checkIndvType: every listed trait must mat
 // that block demerits, which we never model: ignoring them can only keep a
 // demerit we would in fact avoid.
 const DEMERIT_FUNC = 3098;
+// Newer data (JP) also tags the function itself with what it gives: charm (Kama S2, Medb S3). A label, not a condition.
+const LABEL_FUNCS = new Set([DEMERIT_FUNC, 3012]);
 /**
  * Buff traits a buffRate may target (Effect.rateOf / buffTraits). In NA and JP
  * the only buffRate (Oberon S3) targets buffNpDamageUp (3030), which every
@@ -463,7 +465,7 @@ function plain(f: any, selfTraits?: Set<number>, quest = false): boolean {
   if (!tvOk || f.overWriteTvalsList?.length) return false;
   if (f.funcquestTvals?.length && !quest) return false;
   if (f.script && Object.entries(f.script).some(([k, v]: [string, any]) =>
-    k !== 'funcIndividuality' || !Array.isArray(v) || v.some((t: any) => t.id !== DEMERIT_FUNC))) return false;
+    k !== 'funcIndividuality' || !Array.isArray(v) || v.some((t: any) => !LABEL_FUNCS.has(t.id)))) return false;
   for (const k of ['svals', ...OC_SVALS]) {
     for (const v of f[k] ?? []) if (Object.keys(v).some((key) => !SVAL_KEYS.has(key) && !(quest && key === 'EventId'))) return false;
   }
@@ -825,6 +827,24 @@ function deferredOf(f: any, at: Deferred['at'], opts: ConvOpts): Effect[] | stri
   return out.map((e) => ({ ...e, target, deferred: { at, turns } }));
 }
 
+/**
+ * The holder's skill at the start of each of its next turns that puts debuffs we
+ * model on the enemies (Kazuradrop S1, Quick resistance down), or null.
+ */
+function turnStartOf(f: any, opts: ConvOpts): Effect[] | null {
+  const svals: any[] = f.svals ?? [];
+  const id = svals[0]?.Value, skill = opts.triggers?.get(id);
+  if (!skill || !svals.every((v) => v.Value === id && (v.Rate ?? 1000) >= 1000 && !isChancy(v) && v.Turn === svals[0].Turn && v.Count === svals[0].Count)) return null;
+  if (!plain({ ...f, svals: svals.map(({ Value2: _l, ...v }) => v) }, opts.selfTraits)) return null;
+  const turn = svals[0].Turn ?? -1, count = svals[0].Count ?? -1;
+  const turns = count > 0 && turn > 0 ? Math.min(count, turn) : count > 0 ? count : turn;
+  if (!(turns > 0)) return null;
+  const unsupported: string[] = [];
+  const inner = convertFunctions((skill.functions ?? []).map((g: any) => ({ ...g, svals: svals.map((v) => g.svals?.[(v.Value2 ?? 1) - 1] ?? g.svals?.[0]) })), unsupported, { selfTraits: opts.selfTraits });
+  if (unsupported.length || !inner.length || !inner.every((e) => e.target === 'enemyAll' && (e.kind === 'defDown' || e.kind === 'cardResDown'))) return null;
+  return inner.map((e) => ({ ...e, deferred: { at: 'turnEnd', turns, aura: true } }));
+}
+
 // Attack trigger buffs that run a skill on the holder after its attack: on
 // an NP, Effect kind afterNp (afterNpOf).
 const AFTER_NP = new Set(['attackAfterFunction', 'attackAfterFunctionMainOnly']);
@@ -1114,6 +1134,13 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
       }
       continue;
     }
+    // The field gets a trait while its caster is there (Tenochtitlan S1: water, for Nemo S1 and S3).
+    if (f.funcType === 'addState' && f.buffs?.[0]?.type === 'fieldIndividuality' && f.funcTargetType === 'self' && opts.restrict && !f.functvals?.length && !f.funcquestTvals?.length
+      && svals.length && svals.every((v: any) => v.Value > 0 && v.Value === svals[0].Value && (v.Rate ?? 1000) >= 1000 && !isChancy(v))) {
+      out.push({ kind: 'addField', target: 'self', lv: svals.map((v: any) => ({ value: 1, turns: v.Turn ?? -1, count: -1 })), addTraits: [svals[0].Value], held: true });
+      prevOk = false;
+      continue;
+    }
     // Field trait removal on our side (Tezcatlipoca S3), and the Mystic Code
     // boost passive (masterSkillValueUp): both guaranteed and unconditioned only.
     const bt0: string | undefined = f.buffs?.[0]?.type;
@@ -1145,6 +1172,10 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
       if (typeof d !== 'string') { out.push(...d); continue; }
       const c = classify(f, ctx);
       if (c.cls === 'ignore') { if (c.drop) drop(c.drop + ':' + d); continue; }
+    }
+    if (isState && bt === 'selfturnstartFunction' && opts.restrict && f.funcTargetType === 'self') {
+      const d = turnStartOf(f, opts);
+      if (d) { out.push(...d); continue; }
     }
     const at = isState && bt ? DEFER[bt] : undefined;
     if (at && opts.restrict && SIDE[f.funcTargetType] === 'ally') {
@@ -1501,16 +1532,23 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
   if (ocs.some((oc) => oc.some((v) => (v.Rate ?? 1000) < 1000))) unsupported.push('np:rate');
   // Any other damageNp* in the list is reported unsupported by convertFunctions,
   // except a second plain damageNp on the enemies (Arash: 0 at OC1, more with
-  // overcharge): extra damage, dropped (an under-estimate) and reported.
+  // overcharge): extra damage. When sure and unconditioned it joins the multiplier
+  // (flat damage and NP gain are then counted once: an under-estimate), else it
+  // is dropped (an under-estimate too) and reported.
   const extraDmg = (f: any) => f !== dmg && f.funcType === 'damageNp' && (f.funcTargetType === 'enemy' || f.funcTargetType === 'enemyAll')
     && f.funcTargetTeam !== 'player';
-  if (np.functions.some(extraDmg)) drops.push('func:damageNp:extra');
+  const more = np.functions.filter(extraDmg);
+  const joins = (f: any) => dmg.funcType === 'damageNp' && f.funcTargetType === dmg.funcTargetType && f.funcTargetTeam === dmg.funcTargetTeam && plain(f)
+    && OC_SVALS.every((k) => f[k]) && [f.svals, ...OC_SVALS.map((k) => f[k])].every((oc: any[]) => oc.every((v) => (v.Rate ?? 1000) >= 1000 && !isChancy(v) && (v.Value ?? 0) >= 0));
+  const joined = more.filter(joins);
+  if (joined.length < more.length) drops.push('func:damageNp:extra');
+  const plus = (o: number, l: number): number => joined.reduce((n: number, f: any) => n + ((o ? f[OC_SVALS[o - 1]] : f.svals)[l]?.Value ?? 0), 0);
   const extra = convertFunctions(np.functions.filter((f: any) => !extraDmg(f)), unsupported, { ...base, npDamage: dmg, npExtras: true, drops });
   if (drops.length) report?.push({ part: 'np', drops: uniq(drops) });
   return {
     card,
     aoe: dmg.funcTargetType === 'enemyAll',
-    mult: ocs.map((oc) => oc.map((v) => v.Value)),
+    mult: ocs.map((oc, o) => oc.map((v, l) => v.Value + plus(o, l))),
     seMult: se ? ocs.map((oc) => oc.map((v) => v.Correction)) : undefined,
     seTraits: se ? [dmg.svals[0].Target] : undefined,
     ...(sum && { sum }),

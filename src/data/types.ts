@@ -126,6 +126,8 @@ export interface Effect {
   eventId?: number;
   /** subField: the field traits it removes. */
   subTraits?: number[];
+  /** addField: they last while the caster is on the field, for the effect's turns (Atlas fieldIndividuality: Tenochtitlan S1, water). */
+  held?: true;
   /** addField: the field traits added. */
   addTraits?: number[];
   /**
@@ -215,6 +217,8 @@ export interface Effect {
  * Ticks only while the holder is on the front line (back units are frozen).
  * aura: held by the caster alone, runs on everybody on the field with it (NP
  * charge at the turn end: Barghest S3, Aoko S2, who loses it when she transforms).
+ * On an enemy debuff: put on the enemies of the next `turns` turns as they
+ * start, while the caster is on the field (Kazuradrop S1).
  */
 export interface Deferred { at: 'delay' | 'turnEnd'; turns: number; aura?: true }
 

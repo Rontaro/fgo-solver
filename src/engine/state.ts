@@ -28,6 +28,8 @@ export interface Buff {
   readonly noSwap?: true;
   /** Effect.fieldTraits of the effect that gave it: a subField that removes them all removes it. */
   readonly field?: readonly number[];
+  /** Field traits there while its holder is on the front line (Effect.held). */
+  readonly addTraits?: readonly number[];
   /** Effect.whenField: kept in Unit.dormant while the field lacks all of them (syncAuras). */
   readonly whenField?: readonly number[];
   /** afterNp: Effect.then at the buff's level, run on the holder after each of its NPs (fireNp). */
@@ -128,6 +130,8 @@ export function consumeDebuffs(e: Enemy, card: Card): Enemy {
 /** Constants resolved for one unit against one enemy (permille). */
 export interface Affinity { readonly classAtk: number; readonly triangle: number; readonly attribute: number; }
 export interface BattleState {
+  /** Between endTurn and nextWave only: debuffs the new enemies take as their turn starts. */
+  readonly opening?: readonly { readonly key: string; readonly e: Effect; readonly v: LevelVal }[];
   readonly turn: number;               // starts at 1
   readonly wave: number;               // 0-based index into Quest.waves
   readonly front: readonly (Unit | null)[];
@@ -175,7 +179,8 @@ export const MAX_STARS = 99;
 /** A skill's effects plus those of its star option and of every choice (Skill.starOption, options): what it can do at best. */
 export const skillEffects = (k: Skill): readonly Effect[] => (k.starOption ? [...k.effects, ...k.starOption.effects]
   : k.options ? [...k.effects, ...k.options.flatMap((o) => o.effects)] : k.effects);
-export interface QuestCond { readonly fieldTraits: readonly number[]; readonly eventId: number; }
+/** base: the field traits without the ones held by a unit (Buff.addTraits), kept only while one is. */
+export interface QuestCond { readonly fieldTraits: readonly number[]; readonly eventId: number; readonly base?: readonly number[]; }
 export interface TeamMember {
   svt: CompactServant; lv: number; npLv: number; skillLv: [number, number, number]; append2Lv: number;
   /** Append 5 "Skill Reload" level (CompactServant.append5), 0 = none. Optional: 0. */
@@ -512,6 +517,7 @@ function syncDraft(d: EffectDraft): void {
   // In place: callers (fireNp) keep a reference to the draft's front array.
   for (let i = 0; i < d.front.length; i++) d.front[i] = r.front[i];
   if (dd.back) dd.back = r.back;
+  if (r.cond) d.cond = r.cond;
 }
 
 /** The buffs this unit casts fail: somebody on the front line blocks them (CompactServant.castBlockTraits, Oberon for Merlin). */
@@ -543,7 +549,7 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     if (d.stars !== undefined && !e.deferred) d.stars = Math.min(MAX_STARS, d.stars + v.value);
     return;
   }
-  if (isEnemyDebuff(e.kind) || e.kind === 'enemyStatus' || e.kind === 'enemyInvincible') {
+  if (!e.deferred && isEnemyDebuff(e.kind) || e.kind === 'enemyStatus' || e.kind === 'enemyInvincible') {
     if ((e.target !== 'enemy' && e.target !== 'enemyAll') || !d.enemies || !d.field) return;
     const es = d.enemies.slice();
     const living = d.field.filter((ei) => ei >= 0 && es[ei].hp > 0);
@@ -595,10 +601,10 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     // The quest loses these field traits; buffs that needed one of them go
     // (on the back line too, when the draft has it).
     const gone = e.subTraits ?? [];
-    const cond = { ...d.cond, fieldTraits: d.cond.fieldTraits.filter((t) => !gone.includes(t)) };
+    const cond = { ...d.cond, fieldTraits: d.cond.fieldTraits.filter((t) => !gone.includes(t)), ...(d.cond.base && { base: d.cond.base.filter((t) => !gone.includes(t)) }) };
     d.cond = cond;
     const keep = (u: Unit): Unit => {
-      const buffs = u.buffs.filter((b) => !b.field || b.field.some((t) => cond.fieldTraits.includes(t)));
+      const buffs = u.buffs.filter((b) => (!b.field || b.field.some((t) => cond.fieldTraits.includes(t))) && !b.addTraits?.every((t) => gone.includes(t)));
       return buffs.length === u.buffs.length ? u : { ...u, buffs };
     };
     for (let i = 0; i < d.front.length; i++) if (d.front[i]) d.front[i] = keep(d.front[i]!);
@@ -607,9 +613,16 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     syncDraft(d);
     return;
   }
+  if (e.kind === 'addField' && e.held) {
+    if (casterKey === null) return;
+    const i = frontIndex(f, casterKey);
+    f[i] = { ...f[i]!, buffs: [...f[i]!.buffs, { kind: 'mark', value: 1, turns: v.turns, count: -1, addTraits: e.addTraits! }] };
+    syncDraft(d);
+    return;
+  }
   if (e.kind === 'addField') {
     const add = (e.addTraits ?? []).filter((t) => !d.cond.fieldTraits.includes(t));
-    if (add.length) { d.cond = { ...d.cond, fieldTraits: [...d.cond.fieldTraits, ...add] }; syncDraft(d); }
+    if (add.length) { d.cond = { ...d.cond, fieldTraits: [...d.cond.fieldTraits, ...add], ...(d.cond.base && { base: [...d.cond.base, ...add] }) }; syncDraft(d); }
     return;
   }
   if (e.kind === 'selfDeath' && !e.deferred) {
@@ -751,12 +764,22 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
   });
 }
 
+function heldField<S extends { front: readonly (Unit | null)[]; cond?: QuestCond }>(s: S): S {
+  if (!s.cond) return s;
+  const held = s.front.flatMap((u) => u?.buffs.flatMap((b) => b.addTraits ?? []) ?? []);
+  if (!held.length && !s.cond.base) return s;
+  const base = s.cond.base ?? s.cond.fieldTraits, add = [...new Set(held)].filter((t) => !base.includes(t));
+  return { ...s, cond: { fieldTraits: add.length ? [...base, ...add] : base, eventId: s.cond.eventId, ...(held.length && { base }) } };
+}
+
 /**
  * Puts every aura (Buff.src) in `buffs` when its holder is on the front line
  * and in `dormant` otherwise. Called whenever the front line changes (battle
- * start, order change). Units without auras keep their identity.
+ * start, order change). Units without auras keep their identity. The field
+ * traits held by a unit (Buff.addTraits) come and go with it too.
  */
-export function syncAuras<S extends { front: readonly (Unit | null)[]; back: readonly Unit[]; cond?: QuestCond }>(s: S): S {
+export function syncAuras<S extends { front: readonly (Unit | null)[]; back: readonly Unit[]; cond?: QuestCond }>(s0: S): S {
+  const s = heldField(s0);
   const all = [...s.front, ...s.back];
   const sleeps = (b: Buff) => !!b.src || !!b.whenField;
   if (!all.some((u) => u && (u.dormant?.length || u.buffs.some(sleeps)))) return s;
@@ -931,7 +954,9 @@ export function endTurn(state: BattleState): BattleState {
   for (const u of state.front) for (const b of u?.buffs ?? []) if (b.kind === 'regainStar') stars += b.value;
   const front = state.front.map((u) => (u ? tick(regainNp(u)) : null));
   // Charge at the turn end for everybody on the field (Deferred.aura).
-  const all = state.front.reduce((n, u) => n + (u?.pending ?? []).reduce((a, p) => a + (p.e.deferred?.aura && p.wait <= 1 ? p.v.value : 0), 0), 0);
+  const all = state.front.reduce((n, u) => n + (u?.pending ?? []).reduce((a, p) => a + (p.e.deferred?.aura && p.e.kind === 'gainNp' && p.wait <= 1 ? p.v.value : 0), 0), 0);
+  // Debuffs for the enemies of the next turn (Kazuradrop S1): nextWave puts them.
+  const opening = state.front.flatMap((u) => (u?.pending ?? []).filter((p) => p.e.deferred?.aura && isEnemyDebuff(p.e.kind) && p.wait <= 1).map((p) => ({ key: u!.key, e: { ...p.e, deferred: undefined }, v: p.v })));
   if (all) front.forEach((u, i) => { if (u) front[i] = { ...u, gauge: charge(u.npLv, u.gauge, all) }; });
   // Units whose retreat is due (Effect kind retreat) go to the end of the back
   // line, in slot order, unless alone on the field; the slot refills next wave.
@@ -945,7 +970,7 @@ export function endTurn(state: BattleState): BattleState {
   return {
     ...state, stars: Math.min(MAX_STARS, stars), starsNext: 0, front, back,
     mcCd: state.mcCd.some((c) => c > 0) ? state.mcCd.map((c) => Math.max(0, c - 1)) : state.mcCd,
-    turn: state.turn + 1, target: -1, npsFired: 0,
+    turn: state.turn + 1, target: -1, npsFired: 0, ...(opening.length && { opening }),
   };
 }
 
@@ -962,10 +987,15 @@ export function nextWave(state: BattleState, quest: Quest, constants: Constants)
     for (let i = 0; i < f.length && b.length; i++) if (!f[i]) f[i] = b.shift()!;
     front = f; back = b;
   }
-  return syncAuras({
-    ...state, front, back, wave: state.wave + 1, enemies, ...waveState(lay),
+  const { opening, ...was } = state;
+  const next = syncAuras({
+    ...was, front, back, wave: state.wave + 1, enemies, ...waveState(lay),
     aff: affTable(constants, units, enemies),
   });
+  if (!opening) return next;
+  const d: EffectDraft = { front: next.front.slice(), cond: next.cond, enemies: next.enemies, field: next.field, target: next.target, npsFired: 0 };
+  for (const o of opening) if (next.front.some((u) => u?.key === o.key)) applyEffect(d, o.e, o.v, o.key);
+  return { ...next, enemies: d.enemies! };
 }
 
 /** True when the buff counts for this card against this enemy. */
