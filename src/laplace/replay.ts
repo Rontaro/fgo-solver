@@ -133,7 +133,8 @@ export function replayTeam(t: CorpusTeam, b: Built, constants: Constants): Repla
   // Laplace slots count empty ones; our lines are packed (see build).
   const svts = t.team.svts;
   const fi = (slot: number) => slot - svts.slice(0, slot).filter((x) => !x).length;
-  const bi = (slot: number) => slot - svts.slice(3, 3 + slot).filter((x) => !x).length;
+  // Chaldea keeps the empty back slots of who came forward: past our last one, it is the last one.
+  const bi = (slot: number) => Math.max(0, Math.min(slot - svts.slice(3, 3 + slot).filter((x) => !x).length, s.back.length - 1));
   const keyAt = (slot: number | undefined) => s.front[fi(slot ?? 0)]?.key;
   const fail = (reason: string, missing?: number): ReplayResult =>
     ({ ok: false, wave: s.wave + 1, reason, ...(missing !== undefined && { missing }), margins, turns });
@@ -167,6 +168,7 @@ export function replayTeam(t: CorpusTeam, b: Built, constants: Constants): Repla
           if (b.selectSkills.get(u.key)?.has(num)) {
             const pick = sel.shift();
             if (skill.npPick) type = (u.svt.npBase ?? u.svt).npTypes?.find((x) => x.slot === pick)?.pick;
+            if (skill.options) type = skill.options[pick ?? -1]?.pick;
             if (pick === 1 && !skill.starOption && type === undefined) return fail(`${u.svt.name} S${num}: choice not modelled`);
             opt = pick === 1 && type === undefined;
           }

@@ -55,6 +55,8 @@ export function bruteMinActions(team: readonly TeamMember[], mc: CompactMC, mcLv
         const opts = tg.map((t) => (x: BattleState) => castSkill(x, u.key, sk.num, t));
         // The NP type a skill asks for.
         if (sk.effects.some((e) => e.kind === 'npType')) opts.push(...typesOf(u.svt).filter((y) => y.np).flatMap((y) => tg.map((t) => (x: BattleState) => castSkill(x, u.key, sk.num, t, false, y.pick))));
+        // A free choice.
+        for (const o of sk.options ?? []) opts.push(...tg.map((t) => (x: BattleState) => castSkill(x, u.key, sk.num, t, false, o.pick)));
         // The star-cost option (castSkill throws without the stars).
         if (sk.starOption) opts.push(...tg.map((t) => (x: BattleState) => castSkill(x, u.key, sk.num, t, true)));
         res.push({ id, opts });

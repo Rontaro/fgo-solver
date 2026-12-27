@@ -379,7 +379,7 @@ export const en = {
     skill: (name: string, num: number) => `${name} skill ${num}`,
     starOpt: ', expending C. Stars',
     starOptShort: '★',
-    npType: (pick: string) => ({ quick: 'Quick NP', arts: 'Arts NP', buster: 'Buster NP', one: 'One enemy NP', all: 'All enemies NP' } as Record<string, string>)[pick] ?? pick,
+    npType: (pick: string) => ({ quick: 'Quick NP', arts: 'Arts NP', buster: 'Buster NP', one: 'One enemy NP', all: 'All enemies NP', quickUp: 'Quick up', artsUp: 'Arts up', busterUp: 'Buster up', critUp: 'Critical up', npUp: 'NP damage up', skyUp: 'Up against Sky', earthUp: 'Up against Earth', humanUp: 'Up against Human', opt1: 'Option 1', opt2: 'Option 2', opt3: 'Option 3' } as Record<string, string>)[pick] ?? pick,
     mc: (name: string, num: number) => `${name} (MC skill ${num})`,
     orderChange: 'Order change',
     margins: 'Margins per wave',

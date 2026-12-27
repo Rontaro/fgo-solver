@@ -377,7 +377,7 @@ export const it: Messages = {
     skill: (name, num) => `${name} skill ${num}`,
     starOpt: ', spendendo stelle',
     starOptShort: '★',
-    npType: (pick: string) => ({ quick: 'NP Quick', arts: 'NP Arts', buster: 'NP Buster', one: 'NP su uno', all: 'NP su tutti' } as Record<string, string>)[pick] ?? pick,
+    npType: (pick: string) => ({ quick: 'NP Quick', arts: 'NP Arts', buster: 'NP Buster', one: 'NP su uno', all: 'NP su tutti', quickUp: 'Quick su', artsUp: 'Arts su', busterUp: 'Buster su', critUp: 'Critici su', npUp: 'Danno NP su', skyUp: 'Contro Cielo', earthUp: 'Contro Terra', humanUp: 'Contro Uomo', opt1: 'Opzione 1', opt2: 'Opzione 2', opt3: 'Opzione 3' } as Record<string, string>)[pick] ?? pick,
     mc: (name, num) => `${name} (skill MC ${num})`,
     orderChange: 'Order change',
     margins: 'Margini per wave',

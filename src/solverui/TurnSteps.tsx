@@ -6,7 +6,8 @@ import type { HoldView } from './hold';
 import type { TurnItem } from './members';
 import { useT } from '../i18n';
 
-const NP_TYPE: Record<string, string> = { quick: 'bg-green-700 text-white', arts: 'bg-blue-700 text-white', buster: 'bg-red-700 text-white' };
+const NP_TYPE: Record<string, string> = { quick: 'bg-green-700 text-white', arts: 'bg-blue-700 text-white', buster: 'bg-red-700 text-white',
+  quickUp: 'bg-green-700 text-white', artsUp: 'bg-blue-700 text-white', busterUp: 'bg-red-700 text-white' };
 
 type Lookup = (key: string | undefined) => TeamMember | undefined;
 /** Enemy name in a field slot at the start of turn t's wave, when known. */

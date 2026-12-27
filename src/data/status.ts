@@ -14,5 +14,10 @@
  */
 /** "Ignore Invincible" (pierceInvincible), kept as a mark: its holder's NP hurts enemies Oberon's NP made invincible. */
 export const PIERCE = 3059;
+/**
+ * Traits of ours for "buff success rate up" (upGrantstate on positive buffs, 3004): held by who has at least that much
+ * of it (permille), asked by the skill buffs that land below 100% (Ozymandias S3 +40%, then his S2 at 60%).
+ */
+export const SURE = { 200: 990200, 400: 990400 } as const;
 export const ANY_DEBUFF = 3005;
 export const STATUS_TRAITS: ReadonlySet<number> = new Set([ANY_DEBUFF, 3010, 3011, 3012, 3015, 3025, 3026, 3039, 3045, 3047, 3049, 3052, 3087]);

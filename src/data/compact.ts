@@ -1,6 +1,6 @@
 // Explicit .ts: scripts/build-data.mjs loads this file with Node directly (type stripping).
 import { FORM_HIDES, formOfLimit, type FormHides } from './forms.ts';
-import { PIERCE, STATUS_TRAITS } from './status.ts';
+import { PIERCE, STATUS_TRAITS, SURE } from './status.ts';
 import type {
   EventBonus, Card, Effect, EffectKind, TargetKind, Skill, NoblePhantasm,
   CompactServant, CompactCE, CompactMC, LevelVal, EventPassive, Deferred, PartUnsupported, Farm, FarmKind } from './types';
@@ -1322,6 +1322,58 @@ function starOptionOf(s: any, base: ConvOpts): Skill['starOption'] | null {
   return unsupported.length || restrict.length ? null : { cost, effects };
 }
 
+/**
+ * A skill's free choice (Skill.options): every level offers the same two or
+ * more buttons with no condition, and every function that names a button names
+ * the same one at every level. A choice with anything unsupported or last-turn
+ * only gives null: the skill keeps what does not depend on it.
+ */
+function optionsOf(s: any, base: ConvOpts): { options: NonNullable<Skill['options']>; own: any[] } | null {
+  const info: any[] = s.script?.SelectAddInfo ?? [];
+  const n = info[0]?.btn?.length ?? 0;
+  if (n < 2 || !info.every((lv) => lv?.btn?.length === n && lv.btn.every((b: any) => (b.conds ?? []).every((c: any) => c.cond === 'NONE')))) return null;
+  const slotOf = (f: any) => f.svals?.[0]?.ActSelectIndex, all = s.functions as any[];
+  if (all.some((f) => f.svals?.some((v: any) => v.ActSelectIndex !== slotOf(f)))) return null;
+  const strip = (f: any) => ({ ...f, svals: f.svals.map(({ ActSelectIndex: _i, ...v }: any) => v) });
+  const options: NonNullable<Skill['options']> = [];
+  for (let i = 0; i < n; i++) {
+    const unsupported: string[] = [], restrict: string[] = [], fs = all.filter((f) => slotOf(f) === i);
+    const effects = convertFunctions(fs.map(strip), unsupported, { ...base, restrict });
+    if (!fs.length || unsupported.length || restrict.length) return null;
+    const e = effects[0], face = e?.cards?.length === 1 ? e.cards[0] : null, side = e?.opTraits?.length === 1 ? ({ 200: 'sky', 201: 'earth', 202: 'human' } as Record<number, string>)[e.opTraits[0]] : null;
+    const pick = !e ? 'critUp' : e.kind === 'cardUp' && face ? `${face}Up` : e.kind === 'npDmgUp' ? 'npUp' : e.kind === 'powerUp' && side ? `${side}Up` : `opt${i + 1}`;
+    options.push({ pick: options.some((o) => o.pick === pick) ? `opt${i + 1}` : pick, effects });
+  }
+  return options.some((o) => o.effects.length) ? { options, own: all.filter((f) => slotOf(f) === undefined) } : null;
+}
+
+/**
+ * Buffs on oneself that land below 100% and what makes them sure: a mark
+ * (SURE) on who gets "buff success rate up", and the buff for its holder. Two
+ * smaller boosts together are not counted.
+ */
+function sureEffects(functions: any[], base: ConvOpts): Effect[] {
+  const out: Effect[] = [];
+  for (const f of functions) {
+    const b = f.buffs?.[0], svals: any[] = f.svals ?? [];
+    if (f.funcTargetTeam === 'enemy' || f.funcType !== 'addStateShort' || !svals.length || f.functvals?.length || f.funcquestTvals?.length || svals.some(isChancy)) continue;
+    if (b?.type === 'upGrantstate' && b.ckSelfIndv?.length === 1 && b.ckSelfIndv[0].id === 3004 && !b.ckOpIndv?.length && TARGET[f.funcTargetType]) {
+      for (const up of [200, 400] as const) if (svals.some((v) => v.Value >= up)) {
+        out.push({ kind: 'mark', target: TARGET[f.funcTargetType], lv: svals.map((v) => ({ value: v.Value >= up && (v.Rate ?? 1000) >= 1000 ? 1 : 0, turns: v.Turn ?? -1, count: v.Count ?? -1 })), buffTraits: [SURE[up]] });
+      }
+    }
+    if (f.funcTargetType !== 'self' || !svals.some((v) => v.Rate >= 600 && v.Rate < 1000)) continue;
+    const es = convertFunctions([{ ...f, svals: svals.map((v) => ({ ...v, Rate: 1000 })) }], [], { ...base, restrict: [], drops: undefined });
+    for (const e of es) if (['atkUp', 'cardUp', 'npDmgUp', 'powerUp', 'npGainUp', 'dmgPlus'].includes(e.kind) && !e.holderTraits && !e.deferred) {
+      for (const up of [200, 400] as const) {
+        const lv = e.lv.map((x, i) => { const need = 1000 - (svals[i]?.Rate ?? 0); return { ...x, value: need > 0 && need <= up && need > up - 200 ? x.value : 0 }; });
+        if (lv.some((x) => x.value)) out.push({ ...e, lv, holderTraits: [SURE[up]] });
+      }
+    }
+  }
+  return out;
+}
+
 function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
   // Same num appears once per upgrade (rank-up/interlude): highest priority wins.
   const byNum = new Map<number, any>();
@@ -1330,16 +1382,19 @@ function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
     // Per skill: what it cannot model makes only this skill unavailable.
     const unsupported: string[] = [], restrict: string[] = [], drops: string[] = [];
     const pick = base.npTypes && npPicker(s);
-    const effects = convertFunctions(pick ? s.functions.filter((f: any) => f !== pick && f.funcTargetType !== NP_CARD) : s.functions, unsupported, { ...base, restrict, drops });
+    const choice = pick ? null : optionsOf(s, base);
+    const effects = convertFunctions(pick ? s.functions.filter((f: any) => f !== pick && f.funcTargetType !== NP_CARD) : choice?.own ?? s.functions, unsupported, { ...base, restrict, drops });
+    effects.push(...sureEffects(s.functions, base));
     // Only when there is a choice: with one type it is the NP she has already.
     if (pick && base.npTypes!.list.length > 1) effects.push({ kind: 'npType', target: 'self', lv: pick.svals.map((v: any) => ({ value: 1, turns: v.Turn ?? -1, count: -1 })) });
-    const starOption = starOptionOf(s, base);
+    const starOption = choice ? null : starOptionOf(s, base);
     if (drops.length) report?.push({ part: 's' + s.num, drops: uniq(drops) });
     return {
       num: s.num, cooldown: s.coolDown, effects,
       ...(unsupported.length && { unsupported: uniq(unsupported) }),
       ...(restrict.length && { lastTurnOnly: uniq(restrict) }),
       ...(starOption && { starOption }),
+      ...(choice && { options: choice.options }),
       ...(pick && { npPick: base.npTypes!.of }),
     };
   });

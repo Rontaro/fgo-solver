@@ -1,7 +1,7 @@
 import type { Card, CompactMC, Constants, Effect, Skill } from '../data/types';
 import { inForm } from '../data/forms';
 import { npsOf, typesOf } from '../data/np-types';
-import { ANY_DEBUFF, PIERCE, STATUS_TRAITS } from '../data/status';
+import { ANY_DEBUFF, PIERCE, STATUS_TRAITS, SURE } from '../data/status';
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
 import { CARD_BUFF, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
@@ -95,7 +95,7 @@ export interface Step {
   targetIndex?: number;
   /** Skill steps: the skill's star-cost option is picked (Skill.starOption). */
   opt?: true;
-  /** Skill steps: the NP type picked, for a skill that asks for it (Skill.npPick). */
+  /** Skill steps: the NP type or the choice picked, for a skill that asks for it (Skill.npPick, options). */
   pick?: string;
 }
 export interface Solution { turns: Step[][]; margins: number[]; actions: number; usesSwap: boolean;
@@ -339,8 +339,19 @@ const lateHarm = (k: Skill) => k.effects.some((e) => e.deferred && (e.kind === '
  * first pass's clears are real clears; a full search could only add lines
  * that use them earlier.
  */
-export function solve(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
+/** The team without the buffs that need a "buff success rate up" (SURE) nobody in it gives: they can never land for sure. */
+const SURES = new Set<number>(Object.values(SURE));
+function withoutUnsure(team: readonly TeamMember[]): readonly TeamMember[] {
+  const asks = (e: Effect) => !!e.holderTraits?.some((t) => SURES.has(t)), all = (m: TeamMember) => m.svt.skills.flatMap((k) => k.effects);
+  if (!team.some((m) => all(m).some(asks))) return team;
+  const given = new Set(team.flatMap((m) => all(m).flatMap((e) => (e.kind === 'mark' ? e.buffTraits ?? [] : []))));
+  const idle = (e: Effect) => asks(e) && !e.holderTraits!.some((t) => given.has(t));
+  return team.map((m) => (all(m).some(idle) ? { ...m, svt: { ...m.svt, skills: m.svt.skills.map((k) => (k.effects.some(idle) ? { ...k, effects: k.effects.filter((e) => !idle(e)) } : k)) } } : m));
+}
+
+export function solve(team0: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
   opts: SolveOptions): SolveResult {
+  const team = withoutUnsure(team0);
   if (opts.fire) {
     // The members that never fire count without their NP; every clear is checked again with the whole team.
     const { fire } = opts, real = (x: Solution) => simulate(team, mc, mcLv, quest, constants, x.turns).ok;
@@ -890,6 +901,17 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       // The skill asks for the NP type: every type where it can matter, else the one it starts with.
       const types = sk.npPick ? (u.svt.npBase ?? u.svt).npTypes ?? [] : [], picks = !sk.npPick ? [undefined]
         : typesOf(u.svt).length && firesFrom(u.key, s.wave) ? types.map((x) => x.pick) : types.filter((x) => !x.np).map((x) => x.pick);
+      // A free choice: every one whose effects can matter, else the first (the game asks anyway).
+      if (sk.options) {
+        const lv = u.skillLv[m.num - 1] - 1, useful = sk.options.filter((o) => targetsOf(s, o.effects, lv, u.key, last));
+        for (const o of useful.length ? useful : targets ? sk.options.slice(0, 1) : []) for (const target of targetsOf(s, [...sk.effects, ...o.effects], lv, u.key, last) ?? []) {
+          try {
+            out.push({ state: castSkill(s, u.key, m.num, target, undefined, o.pick), step: { kind: 'skill', unit: u.key, num: m.num, ...(target !== undefined && { target }), pick: o.pick },
+              ...([...sk.effects, ...o.effects].some(isHarmful) && { optional: true }) });
+          } catch { /* unavailable */ }
+        }
+        return out;
+      }
       for (const target of targets ?? []) for (const pick of picks) {
         try {
           out.push({

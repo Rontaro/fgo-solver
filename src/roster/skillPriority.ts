@@ -30,7 +30,9 @@ const attacks = (s: CompactServant) => !!s.np && !s.np.noDamage;
 
 function steps(svt: CompactServant, k: Skill, from: number, to: number): Why[] {
   const out: (Why & { w: number })[] = [];
-  for (const e of skillEffects(k)) {
+  // Of a free choice only the first that helps: one is picked, not all.
+  const one = k.options?.find((o) => o.effects.some((e) => !e.cards || !svt.np || e.cards.includes(svt.np.card)));
+  for (const e of k.options ? [...k.effects, ...(one?.effects ?? [])] : skillEffects(k)) {
     const gain = KINDS[e.kind], own = e.target === 'self', party = e.target === 'ptOne' || e.target === 'ptAll' || e.target === 'ptOther' || e.kind === 'defDown';
     if (!gain || (!own && !party) || (own && !attacks(svt))) continue;
     if (own && e.cards && !e.cards.includes(svt.np!.card)) continue;
@@ -75,5 +77,6 @@ export function rosterPlan(owned: readonly OwnedServant[], servants: ReadonlyMap
 /** The skill with nothing at level 1 and its level 10 at 11: `steps` then gives the whole of it. */
 const zeroed = (k: Skill): Skill => {
   const all = (es: readonly Effect[]) => es.map((e) => ({ ...e, lv: [{ ...e.lv[0]!, value: 0 }, ...e.lv] }));
-  return { ...k, effects: all(k.effects), ...(k.starOption && { starOption: { ...k.starOption, effects: all(k.starOption.effects) } }) };
+  return { ...k, effects: all(k.effects), ...(k.starOption && { starOption: { ...k.starOption, effects: all(k.starOption.effects) } }),
+    ...(k.options && { options: k.options.map((o) => ({ ...o, effects: all(o.effects) })) }) };
 };

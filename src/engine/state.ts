@@ -172,8 +172,9 @@ export interface BattleState {
   readonly starsNext: number;
 }
 export const MAX_STARS = 99;
-/** A skill's effects plus those of its star option (Skill.starOption): what it can do at best. */
-export const skillEffects = (k: Skill): readonly Effect[] => (k.starOption ? [...k.effects, ...k.starOption.effects] : k.effects);
+/** A skill's effects plus those of its star option and of every choice (Skill.starOption, options): what it can do at best. */
+export const skillEffects = (k: Skill): readonly Effect[] => (k.starOption ? [...k.effects, ...k.starOption.effects]
+  : k.options ? [...k.effects, ...k.options.flatMap((o) => o.effects)] : k.effects);
 export interface QuestCond { readonly fieldTraits: readonly number[]; readonly eventId: number; }
 export interface TeamMember {
   svt: CompactServant; lv: number; npLv: number; skillLv: [number, number, number]; append2Lv: number;
@@ -775,7 +776,7 @@ export function syncAuras<S extends { front: readonly (Unit | null)[]; back: rea
 
 /**
  * opt: also pick the skill's star-cost option (Skill.starOption), spending its stars first.
- * pick: the NP type, for a skill that asks for it (Skill.npPick; none = the one it starts with).
+ * pick: the NP type, for a skill that asks for it (Skill.npPick; none = the one it starts with), or the choice (Skill.options).
  */
 export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, targetKey?: string, opt?: boolean, pick?: string): BattleState {
   const d = draft(state);
@@ -795,6 +796,11 @@ export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, ta
   }
   for (const e of skill.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey);
   if (opt) for (const e of skill.starOption!.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey);
+  if (skill.options && pick !== undefined) {
+    const choice = skill.options.find((o) => o.pick === pick);
+    if (!choice) throw new Error(`${unitKey} skill ${num} has no choice ${pick}`);
+    for (const e of choice.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey);
+  }
   const type = skill.effects.find((e) => e.kind === 'npType');
   if (type) {
     const x = d.front[ui]!, to = pick ?? null;

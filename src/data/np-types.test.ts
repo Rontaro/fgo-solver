@@ -165,3 +165,29 @@ it("after an NP that leaves the enemies invincible (Oberon's) only who ignores i
   expect(fireNp(b, 'me').state.enemies[0]!.hp).toBe(1e9);
   expect(fireNp(castSkill(b, 'me', 1), 'me').state.enemies[0]!.hp).toBeLessThan(1e9);
 });
+
+it('a free choice (Hakuno S3): every option is there, one is played, the solver picks the one that helps', () => {
+  const up = (id: number, i: number) => f('addStateShort', 'self', { Turn: 3, Count: -1, Value: 300, ActSelectIndex: i }, { buffs: [{ ...buff('upDamage'), ckOpIndv: [{ id }] }] });
+  const script = { SelectAddInfo: Array(10).fill({ btn: ['a', 'b', 'c'].map((name) => ({ name, conds: [{ cond: 'NONE' }] })) }) };
+  const sk = [{ id: 1, num: 3, priority: 1, coolDown: Array(10).fill(8), script, functions: [up(200, 0), up(201, 1), up(202, 2), f('gainNp', 'self', { Value: 10000 })] }];
+  const s = compactServant({ ...(castoriaRaw as any), id: 9928, collectionNo: 9928, classPassive: [], appendPassive: [], skills: sk, noblePhantasms: [td(901, '1', 3000)] }) as CompactServant;
+  expect(s.skills[0]!.options!.map((o) => o.pick)).toEqual(['skyUp', 'earthUp', 'humanUp']);
+  const quest = (hp: number) => ({ waves: [[{ ...foe, hp, traits: [201] }]] });
+  const b = initBattle([m(s)], mcCombat, 10, quest(1e9), constants);
+  const dmg = (pick: string) => { const x = castSkill(b, 'me', 3, undefined, false, pick); return 1e9 - fireNp({ ...x, front: x.front.map((u) => u && { ...u, gauge: 10000 }) }, 'me').state.enemies[0]!.hp; };
+  expect(dmg('earthUp') / dmg('skyUp')).toBeCloseTo(1.3, 2);
+  const steps = solve([member(s, 'me')], mcCombat, 10, quest(dmg('earthUp')), constants, { maxMs: 5000 }).solutions[0]?.turns[0];
+  expect(steps?.find((x) => x.kind === 'skill')?.pick).toBe('earthUp');
+});
+
+it('a buff at 60% is sure after "buff success rate up" +40% (Ozymandias S3, then S2), at the levels where the sum is 100%', () => {
+  const grant = f('addStateShort', 'ptAll', { Turn: 1, Count: -1 }, { buffs: [{ ...buff('upGrantstate'), ckSelfIndv: [{ id: 3004 }] }], svals: Array.from({ length: 10 }, (_, i) => ({ Rate: 1000, Turn: 1, Count: -1, Value: i === 9 ? 400 : 200 + 20 * i })) });
+  const sk = (num: number, functions: object[]) => ({ id: num, num, priority: 1, coolDown: Array(10).fill(8), script: {}, functions });
+  const s = compactServant({ ...(castoriaRaw as any), id: 9929, collectionNo: 9929, classPassive: [], appendPassive: [], skills: [sk(2, [f('addStateShort', 'self', { Rate: 600, Turn: 3, Count: -1, Value: 400 }, { buffs: [buff('upAtk')] })]), sk(3, [grant])] }) as CompactServant;
+  const atk = (order: (2 | 3)[], lv = 10) => {
+    let b = initBattle([member(s, 'me', { append2Lv: 0, skillLv: [lv, lv, lv] })], mcCombat, 10, waves(1000), constants);
+    for (const n of order) b = castSkill(b, 'me', n);
+    return b.front[0]!.buffs.filter((x) => x.kind === 'atkUp').map((x) => x.value);
+  };
+  expect([atk([3, 2]), atk([2, 3]), atk([3, 2], 9)]).toEqual([[400], [], []]);
+});

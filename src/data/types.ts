@@ -262,6 +262,14 @@ export interface Skill {
    * the skill has no such option.
    */
   starOption?: { cost: number; effects: Effect[] };
+  /**
+   * A free choice the skill asks for (Atlas script SelectAddInfo with no
+   * condition: Soujyuro S3, Hakuno S3, Van Gogh (Miner) S1, Charlotte Corday
+   * (Caster) S3), in the order the game shows: one is always picked, its
+   * effects run after the skill's own ones. pick: 'quickUp', 'skyUp'...
+   * (i18n npType); effects may be empty (critical strength).
+   */
+  options?: { pick: string; effects: Effect[] }[];
   /** The skill asks for the type of the NP (CompactServant.npTypes): how many the game offers, the ones we leave out included. */
   npPick?: number;
 }

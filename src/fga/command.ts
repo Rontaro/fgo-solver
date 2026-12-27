@@ -43,7 +43,7 @@ export function toFgaCommand(solution: Solution & { hold?: { wave: number } }, t
         const svt = team.find((m) => m.key === s.unit)?.svt;
         const sk = svt?.skills.find((k) => k.num === s.num);
         const slot = svt?.npTypes?.find((x) => (s.pick === undefined ? !x.np : x.pick === s.pick))?.slot ?? 0;
-        const choice = sk?.npPick ? (svt!.npTypes!.some((x) => x.pick === 'one') ? `[Ch2${'AB'[slot]}]` : sk.npPick > 2 ? `[Ch3${'ABC'[slot]}]` : '78'[slot]!) : sk?.starOption ? (s.opt ? '[Ch2B]' : '[Ch2A]') : '';
+        const choice = sk?.npPick ? (svt!.npTypes!.some((x) => x.pick === 'one') ? `[Ch2${'AB'[slot]}]` : sk.npPick > 2 ? `[Ch3${'ABC'[slot]}]` : '78'[slot]!) : sk?.options ? `[Ch3${'ABC'[Math.max(0, sk.options.findIndex((o) => o.pick === s.pick))]}]` : sk?.starOption ? (s.opt ? '[Ch2B]' : '[Ch2A]') : '';
         const to = target(s.target);
         out += 'abcdefghi'[p * 3 + (s.num ?? 1) - 1] + (choice && to ? `(${choice}${to})` : choice + to);
       } else if (s.kind === 'mc') {
