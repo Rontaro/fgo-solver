@@ -93,6 +93,8 @@ export interface ChaldeaImport {
   items?: Record<number, number>;
   /** What the class boards give; absent when the backup has none. */
   classScore?: ClassScores;
+  /** The squares they come from, by board. */
+  boardSquares?: Record<number, number[]>;
   warnings: string[];
 }
 
@@ -252,19 +254,21 @@ export function parseChaldeaBackup(input: unknown, region: Region, opts: Chaldea
 
   servants.sort((a, b) => a.collectionNo - b.collectionNo);
   ces.sort((a, b) => a.collectionNo - b.collectionNo);
-  // `items`: Atlas item id -> amount. Four-digit ids are the materials, the rest (QP, event items...) is not used.
+  // `items`: Atlas item id -> amount. Four-digit ids are the materials, 50-53 the sand and torches of the class boards, the rest (QP, event items...) is not used.
   const items: Record<number, number> = {};
   for (const [key, n] of Object.entries(isRecord(user.items) ? user.items : {})) {
     const id = Number(key), amount = num(n, 0);
-    if (Number.isInteger(id) && id > 1000 && id < 10000 && amount > 0) items[id] = amount;
+    if (Number.isInteger(id) && ((id > 1000 && id < 10000) || (id >= 50 && id <= 53)) && amount > 0) items[id] = amount;
   }
   // `classBoards`: { <board id>: { unlockedSquares, enhancedSquares } }, square ids. Empty for who does not track them there.
-  const classScore: ClassScores = {};
+  const classScore: ClassScores = {}, boardSquares: Record<number, number[]> = {};
   for (const [id, plan] of Object.entries(isRecord(user.classBoards) ? user.classBoards : {})) {
     const board = opts.boards?.find((b) => b.id === Number(id));
     if (!board || !isRecord(plan) || !Array.isArray(plan.enhancedSquares)) continue;
-    const got = scoreOfSquares(board, plan.enhancedSquares.map(Number));
+    const ids = [...new Set([...plan.enhancedSquares, ...(Array.isArray(plan.unlockedSquares) ? plan.unlockedSquares : []).filter((n) => !board.squares[Number(n)])].map(Number))].filter((n) => Number.isInteger(n) && n > 0);
+    if (ids.length) boardSquares[board.id] = ids;
+    const got = scoreOfSquares(board, ids);
     if (SCORE_KINDS.some((k) => got[k] > 0)) classScore[board.id] = got;
   }
-  return { accounts, servants, ces, ...(Object.keys(items).length > 0 && { items }), ...(Object.keys(classScore).length > 0 && { classScore }), warnings };
+  return { accounts, servants, ces, ...(Object.keys(items).length > 0 && { items }), ...(Object.keys(classScore).length > 0 && { classScore }), ...(Object.keys(boardSquares).length > 0 && { boardSquares }), warnings };
 }

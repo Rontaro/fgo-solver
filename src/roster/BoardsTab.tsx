@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ClassIcon } from '../app/ClassIcon';
-import { Link } from '../app/Link';
-import { dropsPath } from '../app/router';
 import { FaceIcon } from '../app/ServantIcon';
 import type { RegionData } from '../data/load';
 import { NO_SCORE, SCORE_KINDS, type ClassBoard, type ClassScore, type GrandGroup, type ScoreKind } from '../data/boards';
 import { add, loadMats, missing, type MatsData } from '../events/mats';
 import { useT } from '../i18n';
-import { grandNeed, grandPicks, isReady, scoreAdvice, setGrand, type GrandNeed, type GrandPick } from './boards';
+import { grandNeed, grandPicks, isReady, setGrand, type GrandNeed, type GrandPick } from './boards';
+import { ClassMaps } from './ClassMaps';
+import { Mats } from './MatList';
 import type { OwnedServant, RosterDoc } from './types';
 
 const PICKS = 3;
@@ -31,53 +31,34 @@ export function BoardsTab({ doc, data, onChange, status }: { doc: RosterDoc; dat
 }
 
 function ScoreSection({ doc, data, onChange }: { doc: RosterDoc; data: RegionData; onChange: (d: RosterDoc) => void }) {
-  const tt = useT(), t = tt.boards, boards = data.constants.boards ?? [];
-  const advice = useMemo(() => scoreAdvice(doc.servants, doc.classScore, data.servants, data.constants), [doc.servants, doc.classScore, data]);
-  const num = (n: number) => n.toLocaleString(tt.locale, { maximumFractionDigits: 1 });
-  const put = (b: ClassBoard, s: ClassScore) => {
-    const { [b.id]: _, ...rest } = doc.classScore ?? {};
-    onChange({ ...doc, classScore: SCORE_KINDS.some((k) => s[k] > 0) ? { ...rest, [b.id]: s } : rest });
+  const t = useT().boards, boards = data.constants.boards ?? [];
+  const put = (b: ClassBoard, s: ClassScore, full = false) => {
+    const { [b.id]: _, ...rest } = doc.classScore ?? {}, { [b.id]: __, ...squares } = doc.boardSquares ?? {};
+    onChange({ ...doc, classScore: SCORE_KINDS.some((k) => s[k] > 0) ? { ...rest, [b.id]: s } : rest, boardSquares: full ? { ...squares, [b.id]: Object.keys(b.squares).map(Number) } : squares });
   };
   return (
     <>
-      <section className="panel space-y-3">
-        <h2 className="panel-title">{t.scoreFirst}</h2>
-        <p className="text-sm text-night-300">{advice.length ? t.scoreFirstAbout : doc.servants.length ? t.scoreDone : t.noRoster}</p>
-        <ol className="grid grid-cols-1 gap-2 lg:grid-cols-2">
-          {advice.map(({ board, steps }, i) => (
-            <li key={board.id} className={`${card} space-y-2`}>
-              <div className="flex items-center gap-2"><span className="font-semibold text-gold-200">{i + 1}.</span><Icons classes={board.classes} /></div>
-              <ol className="space-y-1.5 text-sm">
-                {steps.map((s) => (
-                  <li key={s.kind} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="font-semibold text-night-50">{t.kinds[s.kind]}</span>
-                    <span className="tabular-nums text-night-200">{num(s.from / 10)} → {num(s.to / 10)}%</span>
-                    <span className="text-xs text-gold-300">{t.gain(num(s.gain))}</span>
-                    <span className="flex gap-1">{s.who.map((w) => <FaceIcon key={w.collectionNo} face={w.face} name={w.name} size={28} />)}</span>
-                  </li>
-                ))}
-              </ol>
-            </li>
-          ))}
-        </ol>
-        {advice.length > 0 && <p className="text-xs text-night-400">{t.scoreNote}</p>}
-      </section>
-
+      <ClassMaps key={doc.region} doc={doc} data={data} onChange={onChange} />
       <section className="panel space-y-3">
         <h2 className="panel-title">{t.score}</h2>
         <p className="text-sm text-night-300">{t.scoreAbout}</p>
         <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
           {boards.map((b) => {
-            const now = doc.classScore?.[b.id] ?? NO_SCORE, full = SCORE_KINDS.every((k) => now[k] >= b.max[k]);
+            const now = doc.classScore?.[b.id] ?? NO_SCORE, full = SCORE_KINDS.every((k) => now[k] >= b.max[k]), marked = !!doc.boardSquares?.[b.id];
             return (
               <li key={b.id} className={`${card} space-y-2`}>
                 <div className="flex items-center justify-between gap-2">
                   <Icons classes={b.classes} />
-                  <button type="button" className="btn-ghost min-h-11 px-3 py-1 text-sm" onClick={() => put(b, full ? NO_SCORE : b.max)}>{full ? t.clear : t.complete}</button>
+                  <button type="button" className="btn-ghost min-h-11 px-3 py-1 text-sm" onClick={() => (full ? put(b, NO_SCORE) : put(b, b.max, true))}>{full ? t.clear : t.complete}</button>
                 </div>
-                <div className="grid grid-cols-4 gap-2">
-                  {SCORE_KINDS.map((k) => <ScoreSelect key={k} board={b} kind={k} value={now[k]} onChange={(v) => put(b, { ...now, [k]: v })} />)}
-                </div>
+                {marked ? <>
+                  <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm tabular-nums text-night-100">{SCORE_KINDS.map((k) => <span key={k}><span className="text-night-400">{t.kinds[k]}</span> {now[k] / 10}%</span>)}</p>
+                  <p className="text-xs text-night-400">{t.fromMap}</p>
+                </> : (
+                  <div className="grid grid-cols-4 gap-2">
+                    {SCORE_KINDS.map((k) => <ScoreSelect key={k} board={b} kind={k} value={now[k]} onChange={(v) => put(b, { ...now, [k]: v })} />)}
+                  </div>
+                )}
               </li>
             );
           })}
@@ -140,20 +121,6 @@ function GrandSection({ doc, data, onChange }: { doc: RosterDoc; data: RegionDat
       </ul>
       <p className="text-xs text-night-400">{t.grandNote}</p>
     </>
-  );
-}
-
-/** Materials with how many are missing; those that nodes drop lead to them. */
-function Mats({ list, mats }: { list: ReadonlyMap<number, number>; mats: MatsData }) {
-  const tt = useT();
-  return (
-    <ul className="flex flex-wrap gap-1.5">
-      {[...list].filter(([id]) => mats.items[id]).sort((a, b) => a[0] - b[0]).map(([id, n]) => {
-        const { name, icon } = mats.items[id]!, in_ = <><FaceIcon face={icon} name={name} size={32} />{n.toLocaleString(tt.locale)}</>;
-        const cls = 'flex min-h-9 items-center gap-1.5 rounded-md bg-night-800 pr-2 text-xs tabular-nums text-night-100';
-        return <li key={id} title={name}>{id < 10000 ? <Link to={dropsPath(id)} title={tt.where.find(name)} className={`${cls} hover:text-gold-300`}>{in_}</Link> : <span className={cls}>{in_}</span>}</li>;
-      })}
-    </ul>
   );
 }
 

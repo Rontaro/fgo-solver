@@ -165,7 +165,7 @@ export function RosterPage({ start = 'servants' }: { start?: 'servants' | 'ces' 
     // servants, CEs and materials (when the backup has them) are replaced; friends and mystic codes are kept
     // The backup knows nothing of who is being prepared: that stays.
     const planned = new Set(doc.servants.filter((o) => o.grandPlan).map((o) => o.collectionNo));
-    setPendingImport({ ...doc, servants: r.servants.map((o) => (planned.has(o.collectionNo) ? { ...o, grandPlan: true as const } : o)), ces: r.ces, ...(r.items && { items: r.items }), ...(r.classScore && { classScore: r.classScore }) });
+    setPendingImport({ ...doc, servants: r.servants.map((o) => (planned.has(o.collectionNo) ? { ...o, grandPlan: true as const } : o)), ces: r.ces, ...(r.items && { items: r.items }), ...(r.boardSquares && { classScore: r.classScore ?? {}, boardSquares: r.boardSquares }) });
   };
 
   const onChaldeaFile = async (file: File | undefined) => {

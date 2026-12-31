@@ -3,7 +3,7 @@ import { altria, constants, mcCombat, member, prisonRuins } from '../engine/test
 import { initBattle } from '../engine/state';
 import { simulate } from '../solver/solve';
 import { teamKey } from '../solver/autocomplete';
-import { NO_SCORE, readClassBoards, readGrandGroups, scoreOfSquares } from './boards';
+import { NO_SCORE, readBoardMaps, readClassBoards, readGrandGroups, scoreOfSquares } from './boards';
 
 const TRAIT = { buster: 4002, arts: 4001, quick: 4003 };
 const square = (id: number, type: string, step: number, card?: keyof typeof TRAIT) => ({ id, upSkillLv: 1, targetSkill: { functions: [{ svals: [1, 2, 3].map((n) => ({ Value: n * step })), buffs: [{ type, ckSelfIndv: card ? [{ id: TRAIT[card] }] : [] }] }] } });
@@ -21,6 +21,21 @@ describe('class boards', () => {
   it('unlocked squares add up, unknown ones do not count', () => {
     expect(scoreOfSquares(board!, [0, 4, 4, 40, 50, 999])).toEqual({ ...NO_SCORE, buster: 60, np: 50 });
   });
+});
+
+describe('the map of a board', () => {
+  const item = (id: number, amount: number) => ({ item: { id }, amount });
+  const at = (s: object, i: number) => ({ posX: i, posY: -i, items: [item(50, 30)], ...s });
+  const raw = (lines: number[][]) => [{ id: 1, parentClassBoardBaseId: 0, lines: lines.map(([a, b]) => ({ prevSquareId: a, nextSquareId: b })), squares: [
+    at(square(1, 'upCriticaldamage', 20, 'arts'), 1), at(square(2, 'upCommandatk', 20, 'buster'), 2), { id: 3, posX: 3, posY: -3, items: [], upSkillLv: 0, lock: { items: [item(51, 1)] } }, { id: 4, posX: 4, posY: -4, items: [], upSkillLv: 0 }] }];
+  it('keeps place, path, what it gives and costs', () => {
+    expect(readBoardMaps(raw([[1, 2], [2, 3], [3, 4]]))[0]!.squares).toEqual([
+      { id: 1, x: 1, y: -1, kind: 'crit', value: 20, card: 'arts', items: [[50, 30]] },
+      { id: 2, x: 2, y: -2, prev: 1, kind: 'buster', value: 20, items: [[50, 30]] },
+      { id: 3, x: 3, y: -3, prev: 2, kind: 'lock', items: [], lock: [[51, 1]] },
+      { id: 4, x: 4, y: -4, prev: 3, kind: 'blank', items: [] }]);
+  });
+  it('stops the data build if a square had two ways', () => expect(() => readBoardMaps(raw([[1, 3], [2, 3]]))).toThrow('two ways to square 3'));
 });
 
 it('graphs with the same classes are places of one group', () => {
