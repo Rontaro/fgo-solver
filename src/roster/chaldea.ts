@@ -129,6 +129,14 @@ export function chaldeaLevel(rarity: number, ascension: number, grails: number):
   return lvMax + add[Math.min(grails, add.length) - 1];
 }
 
+/** Grails to bring a servant from one level to another. */
+export function grailsBetween(rarity: number, from: number, to: number): number {
+  const add = GRAIL_ADD[rarity] ?? GRAIL_ADD[5]!, cap = LV_MAX[rarity] ?? 90;
+  // The first cap that holds the level.
+  const at = (lv: number) => (lv <= cap ? 0 : add.findIndex((a) => cap + a >= lv) + 1);
+  return Math.max(0, at(to) - at(from));
+}
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }

@@ -4,6 +4,8 @@
  */
 import { GRAND_ATK, NO_SCORE, SCORE_KINDS, type ClassBoard, type ClassScores, type GrandGroup, type ScoreKind } from '../data/boards';
 import type { CompactServant, Constants } from '../data/types';
+import { need, type MatsData } from '../events/mats';
+import { grailsBetween } from './chaldea';
 import { npPower } from './skillPriority';
 import type { OwnedServant } from './types';
 
@@ -22,14 +24,14 @@ export function withBoards(owned: readonly OwnedServant[], scores: ClassScores |
 }
 export const canBeGrand = (className: string, c: Pick<Constants, 'grand'>): boolean => !!c.grand?.some((g) => g.classes.includes(className));
 
-/** The roster with this servant Grand or not. When its class has no place left, the first one there leaves. */
-export function setGrand(owned: readonly OwnedServant[], no: number, on: boolean, group: GrandGroup | undefined, servants: Servants): OwnedServant[] {
-  const others = owned.filter((o) => o.grand && o.collectionNo !== no && group?.classes.includes(servants.get(o.collectionNo)?.className ?? ''));
+/** `key` grandPlan: the same for the ones to prepare. The roster with this servant Grand or not. When its class has no place left, the first one there leaves. */
+export function setGrand(owned: readonly OwnedServant[], no: number, on: boolean, group: GrandGroup | undefined, servants: Servants, key: 'grand' | 'grandPlan' = 'grand'): OwnedServant[] {
+  const others = owned.filter((o) => o[key] && o.collectionNo !== no && group?.classes.includes(servants.get(o.collectionNo)?.className ?? ''));
   const out = new Set(on && group ? others.slice(0, Math.max(0, others.length - group.slots + 1)).map((o) => o.collectionNo) : []);
   return owned.map((o) => {
-    const grand = o.collectionNo === no ? on : !!o.grand && !out.has(o.collectionNo);
-    const { grand: _, ...rest } = o;
-    return grand ? { ...rest, grand: true } : rest;
+    const grand = o.collectionNo === no ? on : !!o[key] && !out.has(o.collectionNo);
+    const { [key]: _, ...rest } = o;
+    return (grand ? { ...rest, [key]: true } : rest) as OwnedServant;
   });
 }
 
@@ -53,6 +55,17 @@ export function grandPicks(owned: readonly OwnedServant[], servants: Servants, g
     return { pick: { svt, owned: o, gain: (full / plain - 1) * 100, needLv: o.lv < group.lv, needSkills: o.skillLv.filter((l) => l < group.skillLv).length }, full };
   }).sort((a, b) => b.full - a.full || a.pick.svt.collectionNo - b.pick.svt.collectionNo).map((x) => x.pick);
 }
+
+/** What a servant still needs to become Grand; materials: all of them, whatever is in the bag. */
+export interface GrandNeed { svt: CompactServant; owned: OwnedServant; lv: boolean; grails: number; skills: boolean; mats: Map<number, number> | null }
+export function grandNeed(o: OwnedServant, svt: CompactServant, group: GrandGroup, mats: MatsData | null): GrandNeed {
+  const m = mats?.servants[o.collectionNo];
+  return {
+    svt, owned: o, lv: o.lv < group.lv, grails: grailsBetween(svt.rarity, o.lv, group.lv), skills: o.skillLv.some((l) => l < group.skillLv),
+    mats: m ? need(m, svt.rarity, o, group.skillLv) : null,
+  };
+}
+export const isReady = (n: GrandNeed): boolean => !n.lv && !n.skills;
 
 /** Buffs a servant has in a usual 3T, on top of which the score adds: damage grows by score / (1 + these). */
 const USUAL = { card: 1, np: 0.5 };
