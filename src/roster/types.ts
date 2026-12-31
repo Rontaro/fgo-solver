@@ -14,6 +14,8 @@ export interface OwnedServant {
   fou: number;
   /** One of the user's Grand servants (setGrand in boards.ts). */
   grand?: true;
+  /** Meant to become one, where the region has none yet: never counted in a fight. */
+  grandPlan?: true;
   /** Its class score, joined from RosterDoc.classScore when a team is made (withBoards): never saved here. */
   score?: ClassScore;
   defaultCe?: number;

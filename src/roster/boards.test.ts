@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { NO_SCORE, type ClassBoard, type GrandGroup } from '../data/boards';
 import type { CompactServant } from '../data/types';
 import { altria } from '../engine/test-helpers';
-import { grandPicks, scoreAdvice, setGrand, withBoards } from './boards';
+import { grandNeed, grandPicks, isReady, scoreAdvice, setGrand, withBoards } from './boards';
 import { newOwned } from './defaults';
-import { parseChaldeaBackup } from './chaldea';
+import { grailsBetween, parseChaldeaBackup } from './chaldea';
 import { emptyRoster, exportJson, importJson } from './store';
 
 const svt = (collectionNo: number, className: string, over: Partial<CompactServant> = {}): CompactServant => ({ ...altria, id: collectionNo, collectionNo, className, ...over });
@@ -33,6 +33,26 @@ describe('choosing Grand servants', () => {
     const picks = grandPicks([newOwned(3), newOwned(2), { ...newOwned(1), lv: 100, skillLv: [10, 9, 10] }], servants, saber);
     expect(picks.map((p) => [p.svt.collectionNo, p.needLv, p.needSkills])).toEqual([[1, false, 1], [2, true, 0]]);
     expect(picks[0]!.gain).toBeCloseTo(100_000 / altria.atkGrowth[99]!, 5);
+  });
+});
+
+describe('preparing them', () => {
+  it('a plan has its own places and is never counted in a fight', () => {
+    const l = setGrand(setGrand(own(1, 2), 1, true, saber, servants), 2, true, saber, servants, 'grandPlan');
+    expect([grands(l), l.filter((o) => o.grandPlan).map((o) => o.collectionNo)]).toEqual([[1], [2]]);
+    expect(setGrand(l, 1, true, saber, servants, 'grandPlan').filter((o) => o.grandPlan).map((o) => o.collectionNo)).toEqual([1]);
+    expect(importJson(exportJson({ ...emptyRoster('NA'), servants: l }), 'NA').servants).toEqual(l);
+    expect(withBoards(l, undefined, servants, { ...constants, grand: [] }).some((o) => o.grand)).toBe(false);
+  });
+  it('grails by rarity', () => {
+    expect([grailsBetween(5, 90, 100), grailsBetween(5, 94, 100), grailsBetween(4, 80, 100), grailsBetween(5, 100, 100), grailsBetween(5, 120, 100)]).toEqual([5, 3, 7, 0, 0]);
+  });
+  it('says what is missing', () => {
+    const mats = { items: {}, servants: { 1: { a: [[], [], [], [[6001, 5]]] as [number, number][][], s: Array.from({ length: 9 }, (_, i): [number, number][] => [[6500 + i, 1]]) } } };
+    const n = grandNeed({ ...newOwned(1), skillLv: [10, 9, 8] }, servants.get(1)!, saber, mats);
+    expect([n.lv, n.grails, n.skills, isReady(n)]).toEqual([true, grailsBetween(altria.rarity, 90, 100), true, false]);
+    expect([...n.mats!].sort()).toEqual([[6507, 1], [6508, 2]]);
+    expect(isReady(grandNeed({ ...newOwned(1), lv: 100 }, servants.get(1)!, saber, null))).toBe(true);
   });
 });
 
