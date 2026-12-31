@@ -113,6 +113,14 @@ function parseScores(v: unknown): ClassScores {
   }));
 }
 
+function parseSquares(v: unknown): Record<number, number[]> {
+  return Object.fromEntries(Object.entries(obj(v, 'boardSquares')).map(([id, x]) => {
+    const p = `boardSquares.${id}`;
+    if (!Array.isArray(x)) throw new RosterValidationError(p, 'expected an array');
+    return [int(Number(id), 'boardSquares', 1, ID_MAX), x.map((n, i) => int(n, `${p}[${i}]`, 1, ID_MAX))];
+  }));
+}
+
 /** Parses and validates a roster JSON export for `region`; unknown fields are dropped. */
 export function importJson(text: string, region: Region): RosterDoc {
   let raw: unknown;
@@ -137,6 +145,7 @@ export function importJson(text: string, region: Region): RosterDoc {
     friends: arr(o.friends, 'friends').map((f, i) => parseFriend(f, `friends[${i}]`)),
     ...(o.items !== undefined && { items: parseItems(o.items) }),
     ...(o.classScore !== undefined && { classScore: parseScores(o.classScore) }),
+    ...(o.boardSquares !== undefined && { boardSquares: parseSquares(o.boardSquares) }),
     updatedAt: str(o.updatedAt, 'updatedAt'),
   };
 }

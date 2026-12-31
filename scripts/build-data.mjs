@@ -4,7 +4,7 @@
 import { writeFile, readFile, mkdir, stat } from 'node:fs/promises';
 import { compactServant, compactCE, compactMC, triggerSkillIds, partUnsupported } from '../src/data/compact.ts';
 import { buildClassConstants, classGaps } from '../src/data/constants.ts';
-import { readClassBoards, readGrandGroups } from '../src/data/boards.ts';
+import { readBoardMaps, readClassBoards, readGrandGroups } from '../src/data/boards.ts';
 import { readDrops } from '../src/events/drops.ts';
 
 const BASE = 'https://api.atlasacademy.io';
@@ -286,8 +286,9 @@ async function buildRegion(region) {
     await get(`/export/${region}/NiceClassRelation.json`),
   );
   const attrRel = namedKeys(await get(`/export/${region}/NiceAttributeRelation.json`));
-  const boards = readClassBoards(await get(`/export/${region}/nice_class_board.json`)), grand = readGrandGroups(await get(`/export/${region}/nice_grand_graph.json`));
+  const rawBoards = await get(`/export/${region}/nice_class_board.json`), boards = readClassBoards(rawBoards), grand = readGrandGroups(await get(`/export/${region}/nice_grand_graph.json`));
   await write('constants.json', { classAtk, classRel, attrRel, boards, grand });
+  await write('boards.json', readBoardMaps(rawBoards));
   // Every servant class must resolve as attacker against every named class an
   // enemy can have (NiceClass lists them all; per-quest enemy fetches would
   // cost one request per quest, so the full class list is used instead).

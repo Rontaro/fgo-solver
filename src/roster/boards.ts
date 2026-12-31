@@ -2,7 +2,7 @@
  * The user's class score and Grand servants: joining them to the roster, choosing the Grand ones, and what to do first.
  * The advice is read from the numbers (how hard each NP hits), no simulation, like skillPriority.ts.
  */
-import { GRAND_ATK, NO_SCORE, SCORE_KINDS, type ClassBoard, type ClassScores, type GrandGroup, type ScoreKind } from '../data/boards';
+import { GRAND_ATK, NO_SCORE, SCORE_KINDS, type ClassBoard, type ClassScores, type GrandGroup, type ClassScore } from '../data/boards';
 import type { CompactServant, Constants } from '../data/types';
 import { need, type MatsData } from '../events/mats';
 import { grailsBetween } from './chaldea';
@@ -72,22 +72,20 @@ const USUAL = { card: 1, np: 0.5 };
 /** Servants that decide a board: the best ones, not how many there are. */
 const BEST = 3;
 
-export interface ScoreStep { kind: ScoreKind; from: number; to: number; /** Damage of these servants, percent. */ gain: number; who: CompactServant[] }
-export interface ScoreAdvice { board: ClassBoard; steps: ScoreStep[]; score: number }
+export interface BoardWorth { board: ClassBoard; /** What a permille of each kind is worth to them. */ weight: ClassScore; /** The best attackers of its classes. */ who: CompactServant[] }
 
-/** The boards to work on first: where the strongest NPs of the roster gain most, and which squares of each. */
-export function scoreAdvice(owned: readonly OwnedServant[], scores: ClassScores | undefined, servants: Servants, constants: Pick<Constants, 'boards' | 'classAtk'>): ScoreAdvice[] {
+/** What each board is worth to the strongest NPs of the roster, on one scale for all the boards. */
+export function boardWorth(owned: readonly OwnedServant[], servants: Servants, constants: Pick<Constants, 'boards' | 'classAtk'>): BoardWorth[] {
   const boards = (constants.boards ?? []).map((board) => ({ board, best: attackers(owned, servants, board.classes)
     .map(({ o, svt }) => ({ svt, power: npPower(svt, o) * (constants.classAtk[svt.className] ?? 1000) })).sort((a, b) => b.power - a.power).slice(0, BEST) }));
   const top = Math.max(1, ...boards.flatMap((b) => b.best.map((x) => x.power)));
-  return boards.flatMap(({ board, best }): ScoreAdvice[] => {
-    const now = scores?.[board.id] ?? NO_SCORE;
-    const steps = SCORE_KINDS.flatMap((kind) => {
-      const who = best.filter((x) => kind === 'np' || x.svt.np!.card === kind), left = board.max[kind] - now[kind];
-      if (!who.length || left <= 0) return [];
-      const gain = left / 1000 / (1 + (kind === 'np' ? USUAL.np : USUAL.card)) * 100;
-      return [{ step: { kind, from: now[kind], to: board.max[kind], gain, who: who.map((x) => x.svt) }, worth: gain * who.reduce((a, x) => a + x.power / top, 0) }];
-    }).sort((a, b) => b.worth - a.worth);
-    return steps.length ? [{ board, steps: steps.map((s) => s.step), score: steps.reduce((a, s) => a + s.worth, 0) }] : [];
-  }).sort((a, b) => b.score - a.score || a.board.id - b.board.id);
+  return boards.map(({ board, best }) => {
+    const weight = { ...NO_SCORE };
+    for (const x of best) { weight[x.svt.np!.card] += x.power / top / (1 + USUAL.card); weight.np += x.power / top / (1 + USUAL.np); }
+    return { board, weight, who: best.map((x) => x.svt) };
+  });
 }
+
+/** The same scale for a goal chosen by hand: some cards, and the NP damage that helps them all. */
+export const goalWeight = (cards: readonly ('buster' | 'arts' | 'quick')[]): ClassScore =>
+  ({ ...NO_SCORE, ...Object.fromEntries(cards.map((c) => [c, 1 / (1 + USUAL.card)])), np: cards.length / (1 + USUAL.np) });

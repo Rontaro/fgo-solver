@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NO_SCORE, type ClassBoard, type GrandGroup } from '../data/boards';
 import type { CompactServant } from '../data/types';
 import { altria } from '../engine/test-helpers';
-import { grandNeed, grandPicks, isReady, scoreAdvice, setGrand, withBoards } from './boards';
+import { grandNeed, grandPicks, boardWorth, goalWeight, isReady, setGrand, withBoards } from './boards';
 import { newOwned } from './defaults';
 import { grailsBetween, parseChaldeaBackup } from './chaldea';
 import { emptyRoster, exportJson, importJson } from './store';
@@ -64,25 +64,30 @@ describe('class score', () => {
   });
   it('first the card the attackers use and NP damage, on the class with more strength; nothing when complete', () => {
     const roster = [newOwned(2), { ...newOwned(4), npLv: 5 }];
-    const a = scoreAdvice(roster, { 1: { ...NO_SCORE, np: 100 } }, servants, constants);
-    expect(a.map((x) => [x.board.id, x.steps.map((s) => s.kind)])).toEqual([[8, ['buster', 'np']], [1, ['buster']]]);
-    expect(a[0]!.steps[0]).toMatchObject({ from: 0, to: 200, gain: 10 });
-    expect(scoreAdvice(roster, { 1: max, 8: max }, servants, constants)).toEqual([]);
+    const [one, eight] = boardWorth(roster, servants, constants);
+    expect([one!.board.id, eight!.board.id]).toEqual([1, 8]);
+    // The kinds nobody uses are worth nothing; NP damage more than a card, since a 3T has more card buffs.
+    for (const b of [one!, eight!]) { expect(b.weight.arts + b.weight.quick).toBe(0); expect(b.weight.np).toBeGreaterThan(b.weight.buster); }
+    expect(eight!.weight.buster).toBeGreaterThan(one!.weight.buster);
+    expect(boardWorth([], servants, constants).every((b) => !b.who.length && b.weight.np === 0)).toBe(true);
+    expect(goalWeight(['arts'])).toEqual({ ...NO_SCORE, arts: 0.5, np: 1 / 1.5 });
   });
 });
 
 describe('kept with the roster', () => {
   it('in the JSON file, without the joined score', () => {
-    const doc = { ...emptyRoster('JP'), servants: [{ ...newOwned(1), grand: true as const }], classScore: { 1: { ...max } } };
+    const doc = { ...emptyRoster('JP'), servants: [{ ...newOwned(1), grand: true as const }], classScore: { 1: { ...max } }, boardSquares: { 1: [7, 8] } };
     expect(importJson(exportJson(doc), 'JP')).toEqual(doc);
     expect(importJson(exportJson({ ...doc, servants: [{ ...newOwned(1), score: max }] }), 'JP').servants).toEqual([newOwned(1)]);
     expect(() => importJson(exportJson({ ...doc, classScore: { 1: { ...max, np: -5 } } }), 'JP')).toThrow('classScore.1.np');
+    expect(() => importJson(exportJson({ ...doc, boardSquares: { 1: [0] } }), 'JP')).toThrow('boardSquares.1[0]');
   });
   it('from a Chaldea backup', () => {
     const user = (classBoards: object) => ({ version: 1, users: [{ region: 'jp', servants: { 1: { cur: { favorite: true, ascension: 4 }, grandSvt: true }, 2: { cur: { favorite: true }, grandSvt: false } }, classBoards }] });
     const r = parseChaldeaBackup(user({ 1: { unlockedSquares: [8], enhancedSquares: [7] }, 8: { enhancedSquares: [] } }), 'JP', { boards: constants.boards });
     expect(grands(r.servants)).toEqual([1]);
     expect(r.classScore).toEqual({ 1: { ...NO_SCORE, buster: 40 } });
+    expect(r.boardSquares).toEqual({ 1: [7] });
     expect(parseChaldeaBackup(user({}), 'JP', { boards: constants.boards }).classScore).toBeUndefined();
   });
 });

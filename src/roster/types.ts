@@ -44,6 +44,8 @@ export interface RosterDoc {
   items?: Record<number, number>;
   /** What the class boards give, by board id; absent = nothing. */
   classScore?: ClassScores;
+  /** The squares taken, by board id: where present, classScore is what they add up to. Absent = only the totals are known. */
+  boardSquares?: Record<number, number[]>;
   updatedAt: string;
 }
 
