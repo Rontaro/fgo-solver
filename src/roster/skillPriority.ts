@@ -56,6 +56,10 @@ export function skillOrder(svt: CompactServant, now: readonly number[] = [1, 1, 
   return out.sort((a, b) => b.party + b.own - (a.party + a.own) || a.num - b.num);
 }
 
+/** How hard its NP hits, to compare the servants of a roster (one on a single enemy is worth less in a 3T); extra: ATK on top. */
+export const npPower = (svt: CompactServant, o: Pick<OwnedServant, 'lv' | 'npLv' | 'fou'>, extra = 0): number => (attacks(svt)
+  ? ((svt.atkGrowth[Math.min(o.lv, svt.atkGrowth.length) - 1] ?? 0) + o.fou + extra) * (svt.np!.mult[0]?.[o.npLv - 1] ?? 0) * CARD_POWER[svt.np!.card] * (svt.np!.aoe ? 1 : 0.3) : 0);
+
 export interface ServantPlan { svt: CompactServant; steps: SkillStep[]; score: number }
 
 /**
@@ -66,8 +70,7 @@ export function rosterPlan(owned: readonly OwnedServant[], servants: ReadonlyMap
   const all = owned.flatMap((o) => { const svt = servants.get(o.collectionNo); return svt && !svt.unsupported.length ? [{ o, svt }] : []; });
   // At level 10: a good support is one whatever its levels are today.
   const help = (svt: CompactServant) => svt.skills.reduce((a, k) => a + worth(steps(svt, zeroed(k), 1, 11), true), 0);
-  const hit = ({ o, svt }: (typeof all)[number]) => (attacks(svt) ? (svt.atkGrowth[Math.min(o.lv, svt.atkGrowth.length) - 1] ?? 0) * (svt.np!.mult[0]?.[o.npLv - 1] ?? 0) * CARD_POWER[svt.np!.card] * (svt.np!.aoe ? 1 : 0.3) : 0);
-  const rated = all.map((x) => ({ ...x, help: help(x.svt), hit: hit(x) })), helpTop = Math.max(1, ...rated.map((x) => x.help)), hitTop = Math.max(1, ...rated.map((x) => x.hit));
+  const rated = all.map((x) => ({ ...x, help: help(x.svt), hit: npPower(x.svt, x.o) })), helpTop = Math.max(1, ...rated.map((x) => x.help)), hitTop = Math.max(1, ...rated.map((x) => x.hit));
   return rated.flatMap(({ o, svt, help: h, hit: d }): ServantPlan[] => {
     const v = (s: SkillStep) => s.party * (h / helpTop) + s.own * (d / hitTop);
     const list = skillOrder(svt, o.skillLv).filter((s) => v(s) > 0).sort((a, b) => v(b) - v(a));

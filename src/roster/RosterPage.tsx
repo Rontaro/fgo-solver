@@ -13,6 +13,8 @@ import type { CompactServant } from '../data/types';
 import { type ChaldeaAccount, type ChaldeaOptions, parseChaldeaBackup, readChaldeaFile } from './chaldea';
 import { ImportDialog } from './ImportDialog';
 import { CeRoster } from './CeRoster';
+import { BoardsTab } from './BoardsTab';
+import { canBeGrand, setGrand } from './boards';
 import { KeyCes } from './KeyCes';
 import { useT } from '../i18n';
 import { IdbRosterStore, RosterValidationError, exportJson, importJson } from './store';
@@ -89,7 +91,7 @@ export function RosterPage({ start = 'servants' }: { start?: 'servants' | 'ces' 
   const [rarities, setRarities] = useState<number[]>([]);
   const [editing, setEditing] = useState<number | null>(null);
   const wide = useWide();
-  const [view, setView] = useState<'servants' | 'ces'>(start);
+  const [view, setView] = useState<'servants' | 'ces' | 'boards'>(start);
   const servants = data?.servants;
   const owned = useMemo(() => new Set(doc?.servants.map((s) => s.collectionNo)), [doc]);
 
@@ -112,6 +114,9 @@ export function RosterPage({ start = 'servants' }: { start?: 'servants' | 'ces' 
 
   const setServant = (no: number, patch: Partial<OwnedServant>) =>
     update({ ...doc, servants: doc.servants.map((s) => (s.collectionNo === no ? { ...s, ...patch } : s)) });
+  /** Grand goes through its class's places. */
+  const groupOf = (no: number) => { const c = servants?.get(no)?.className; return c ? data?.constants.grand?.find((g) => g.classes.includes(c)) : undefined; };
+  const withGrand = (list: OwnedServant[], no: number, on: boolean) => (servants ? setGrand(list, no, on, groupOf(no), servants) : list);
   const setSkill = (o: OwnedServant, i: number, v: number) => {
     const skillLv = [...o.skillLv] as OwnedServant['skillLv'];
     skillLv[i] = v;
@@ -149,6 +154,7 @@ export function RosterPage({ start = 'servants' }: { start?: 'servants' | 'ces' 
     // rarity is read defensively: older cached data may not carry it
     servants: new Map([...(servants?.values() ?? [])].map((s) => [s.collectionNo, { rarity: (s as { rarity?: number }).rarity }])),
     ces: data ? new Set(data.ces.map((c) => c.collectionNo)) : undefined,
+    boards: data?.constants.boards,
     msg: t.chaldea,
   });
 
@@ -157,7 +163,7 @@ export function RosterPage({ start = 'servants' }: { start?: 'servants' | 'ces' 
     setChaldeaPick(null);
     setImportWarnings(r.warnings);
     // servants, CEs and materials (when the backup has them) are replaced; friends and mystic codes are kept
-    setPendingImport({ ...doc, servants: r.servants, ces: r.ces, ...(r.items && { items: r.items }) });
+    setPendingImport({ ...doc, servants: r.servants, ces: r.ces, ...(r.items && { items: r.items }), ...(r.classScore && { classScore: r.classScore }) });
   };
 
   const onChaldeaFile = async (file: File | undefined) => {
@@ -209,10 +215,10 @@ export function RosterPage({ start = 'servants' }: { start?: 'servants' | 'ces' 
       )}
 
       <div className="flex gap-2" role="tablist">
-        {(['servants', 'ces'] as const).map((v) => (
+        {(['servants', 'ces', 'boards'] as const).map((v) => (
           <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)}
             className={`min-h-11 flex-1 rounded-lg border px-3 text-sm font-semibold sm:flex-none sm:px-6 ${view === v ? 'border-gold-500 bg-gold-900/60 text-gold-200' : 'border-night-700 bg-night-800 text-night-300 hover:border-night-500'}`}>
-            {v === 'servants' ? t.roster.count(doc.servants.length) : t.roster.countCes(doc.ces.length)}
+            {v === 'servants' ? t.roster.count(doc.servants.length) : v === 'ces' ? t.roster.countCes(doc.ces.length) : t.boards.tab}
           </button>
         ))}
       </div>
@@ -224,6 +230,8 @@ export function RosterPage({ start = 'servants' }: { start?: 'servants' | 'ces' 
           <p className="text-xs text-night-500">{saving ? t.roster.saving : t.roster.saved}</p>
         </>
       )}
+
+      {view === 'boards' && data && <BoardsTab doc={doc} data={data} onChange={update} status={saving ? t.roster.saving : t.roster.saved} />}
 
       {view === 'servants' && <>
 
@@ -249,7 +257,7 @@ export function RosterPage({ start = 'servants' }: { start?: 'servants' | 'ces' 
                 className={`flex h-full w-full flex-col items-center gap-1 rounded-lg border bg-night-900 px-1 py-2 text-center ${s?.unsupported.length ? 'border-amber-800/70' : 'border-night-700'}`}>
                 <FaceIcon face={s?.face} name={s?.name ?? `#${o.collectionNo}`} size={60} />
                 <span className="line-clamp-2 w-full break-words text-xs leading-tight text-night-50">{s?.name ?? t.roster.unknown(o.collectionNo)}</span>
-                <span className="mt-auto text-[11px] leading-tight text-night-300">lv {o.lv} · <b className="text-gold-300">NP{o.npLv}</b><br />{o.skillLv.join('/')}</span>
+                <span className="mt-auto text-[11px] leading-tight text-night-300">lv {o.lv} · <b className="text-gold-300">NP{o.npLv}</b>{o.grand && groupOf(o.collectionNo) && <b className="text-gold-200"> · Grand</b>}<br />{o.skillLv.join('/')}</span>
               </button>
             </li>
           );
@@ -286,6 +294,7 @@ export function RosterPage({ start = 'servants' }: { start?: 'servants' | 'ces' 
                       <FaceIcon face={s?.face} name={s?.name ?? `#${no}`} />
                       <span>
                         {s ? s.name : <span className="text-night-500">{t.roster.unknown(no)}</span>}
+                        {o.grand && groupOf(no) && <span className="ml-2 rounded bg-gold-500/20 px-1.5 py-0.5 text-xs text-gold-200">Grand</span>}
                         <UnsupportedBadge s={s} />
                       </span>
                     </div>
@@ -316,7 +325,8 @@ export function RosterPage({ start = 'servants' }: { start?: 'servants' | 'ces' 
       </>}
 
       {edited && <StatsEditor name={servants?.get(edited.collectionNo)?.name ?? t.roster.unknown(edited.collectionNo)} stats={statsOf(edited)} maxLv={120} custom roster={{ remove: t.roster.remove }}
-        onChange={(s) => setServant(edited.collectionNo, s)} onReset={() => { remove(edited.collectionNo); setEditing(null); }} onClose={() => setEditing(null)} />}
+        grand={!!data && canBeGrand(servants?.get(edited.collectionNo)?.className ?? '', data.constants)}
+        onChange={({ grand, ...s }) => update({ ...doc, servants: withGrand(doc.servants.map((x) => (x.collectionNo === edited.collectionNo ? { ...x, ...s } : x)), edited.collectionNo, !!grand) })} onReset={() => { remove(edited.collectionNo); setEditing(null); }} onClose={() => setEditing(null)} />}
 
       {chaldeaPick && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true">

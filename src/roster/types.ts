@@ -1,3 +1,5 @@
+import type { ClassScore, ClassScores } from '../data/boards';
+
 export type Region = 'NA' | 'JP';
 
 export interface OwnedServant {
@@ -10,6 +12,10 @@ export interface OwnedServant {
   append3Lv?: number;
   append5Lv?: number;
   fou: number;
+  /** One of the user's Grand servants (setGrand in boards.ts). */
+  grand?: true;
+  /** Its class score, joined from RosterDoc.classScore when a team is made (withBoards): never saved here. */
+  score?: ClassScore;
   defaultCe?: number;
 }
 
@@ -34,6 +40,8 @@ export interface RosterDoc {
   friends: Friend[];
   /** Materials in the bag, by item id; absent = never told. */
   items?: Record<number, number>;
+  /** What the class boards give, by board id; absent = nothing. */
+  classScore?: ClassScores;
   updatedAt: string;
 }
 

@@ -4,6 +4,7 @@
  * the single upgrades and the new CEs that give one. The page tries every answer on the other nodes too (checkInvests)
  * and sorts them by nodes opened. Short searches: an upgrade not listed may still work.
  */
+import { GRAND_ATK } from '../data/boards';
 import type { Card, CompactMC, Constants } from '../data/types';
 import { affinity, type Quest, type TeamMember } from '../engine/state';
 import { candidates, type CeFillChoice } from './autocomplete';
@@ -40,7 +41,7 @@ export const investKey = (i: Invest) => (i.kind === 'newCe' ? `ce:${i.ceNo}:${i.
 
 /** A rough first guess, only to choose who gets a real solve: NP damage on the weakest matchup of the waves, and own battery. */
 function power(m: TeamMember, { quest, constants }: Pick<InvestNode, 'quest' | 'constants'>): { damage: number; battery: number } {
-  const np = m.svt.np!, atk = (m.svt.atkGrowth[m.lv - 1] ?? 0) + m.fou;
+  const np = m.svt.np!, atk = (m.svt.atkGrowth[m.lv - 1] ?? 0) + m.fou + (m.grand ? GRAND_ATK : 0);
   let rel = Infinity;
   for (const wave of quest.waves) {
     let sum = 0;

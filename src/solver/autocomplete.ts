@@ -1,3 +1,4 @@
+import { scoreKey } from '../data/boards';
 import type { CompactCE, CompactMC, Constants, EffectKind } from '../data/types';
 import type { Quest, TeamMember } from '../engine/state';
 import type { Loadout, Suggestion } from './suggest';
@@ -110,7 +111,7 @@ export interface AutocompleteRequest {
 
 /** A team's identity for SolveCache: every member's key and stats, in slot order. */
 export const teamKey = (team: readonly TeamMember[]) => team.map((m) =>
-  [m.key, m.svt.id, m.lv, m.npLv, m.skillLv.join('/'), m.append2Lv, m.append3Lv ?? 0, m.append5Lv ?? 0, m.fou, m.ce?.id ?? '-', m.ceLv, m.ceMlb ? 1 : 0].join(':')).join('|');
+  [m.key, m.svt.id, m.lv, m.npLv, m.skillLv.join('/'), m.append2Lv, m.append3Lv ?? 0, m.append5Lv ?? 0, m.grand ? 1 : 0, scoreKey(m.score), m.fou, m.ce?.id ?? '-', m.ceLv, m.ceMlb ? 1 : 0].join(':')).join('|');
 
 export interface AutocompleteResult {
   results: { team: TeamMember[]; solutions: Solution[] }[];

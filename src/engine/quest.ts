@@ -35,6 +35,8 @@ export interface RawStage {
 type Traits = readonly { id: number }[];
 export interface RawQuest {
   flags?: readonly string[]; stages: readonly RawStage[];
+  /** isUseGrandBoard 1: the Grand boards and the two more CEs work here, which we do not model. */
+  extraDetail?: { isUseGrandBoard?: number | null } | null;
   /** Field traits: individuality, or battleBg + phaseIndividuality (see fieldTraitsOf). */
   individuality?: Traits; phaseIndividuality?: Traits | null; battleBg?: { individuality?: Traits } | null;
   /**

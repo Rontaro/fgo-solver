@@ -1,4 +1,5 @@
 import { ANY_DEBUFF } from '../data/status';
+import { GRAND_ATK, scoreEffects, type ClassScore } from '../data/boards';
 import { formOf, inForm } from '../data/forms';
 import { typesOf, withNp } from '../data/np-types';
 import type { CompactServant, CompactCE, CompactMC, Constants, Effect, EffectKind, LevelVal, Card, Skill } from '../data/types';
@@ -187,6 +188,10 @@ export interface TeamMember {
   append5Lv?: number;
   /** Append 3 "Anti-class Attack" level (CompactServant.append3), 0 = none. Optional: 0. */
   append3Lv?: number;
+  /** A Grand servant: GRAND_ATK more. Its class trait is left out, nothing we model asks for it. */
+  grand?: true;
+  /** Class score: passive buffs in every quest (scoreEffects). */
+  score?: ClassScore;
   fou: number; ce: CompactCE | null; ceLv: number; ceMlb: boolean; key: string;
 }
 /**
@@ -707,6 +712,8 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
       const v = e.lv[a3 - 1];
       if (v && v.value !== 0 && isBuffKind(e.kind)) buffs.push({ ...toBuff(e, e.kind, v), passive: true });
     }
+    // Class score: permanent self buffs (passive: cannot be removed).
+    if (m.score && !castBlocked) for (const e of scoreEffects(m.score)) buffs.push({ ...toBuff(e, e.kind as BuffKind, e.lv[0]!), passive: true });
     // CE and event bonus passives (Chaldea's activateExtraPassive / activateCE, at battle start).
     const start = [
       ...(m.svt.eventPassives ?? []).filter((p) => cond.eventId && p.eventIds.includes(cond.eventId)).flatMap((p) => p.effects),
@@ -730,7 +737,7 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
     }
     return {
       key: m.key, svt, lv: m.lv, npLv: m.npLv, skillLv: [...m.skillLv],
-      atk: m.svt.atkGrowth[m.lv - 1] + m.fou + (m.ce ? m.ce.atkGrowth[m.ceLv - 1] : 0),
+      atk: m.svt.atkGrowth[m.lv - 1] + m.fou + (m.grand ? GRAND_ATK : 0) + (m.ce ? m.ce.atkGrowth[m.ceLv - 1] : 0),
       gauge, cd: [0, 0, 0], buffs, pending: NO_PENDING,
       ...(reload > 0 && { reload, reloaded: 0 }),
       ...(m.svt.hp && { hp: m.svt.hp[m.lv - 1] }),

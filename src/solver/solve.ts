@@ -1,3 +1,4 @@
+import { scoreKey } from '../data/boards';
 import type { Card, CompactMC, Constants, Effect, Skill } from '../data/types';
 import { inForm } from '../data/forms';
 import { npsOf, typesOf } from '../data/np-types';
@@ -573,7 +574,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const objIds = new Map<object, number>();
   const objId = (o: object | null) => { if (!o) return -1; let i = objIds.get(o); if (i === undefined) objIds.set(o, i = objIds.size); return i; };
   const buildOf = new Map(team.map((m) => [m.key, intern(JSON.stringify([
-    objId(m.svt), m.lv, m.npLv, m.skillLv, m.append2Lv, m.append3Lv ?? 0, m.append5Lv ?? 0, m.fou, objId(m.ce), m.ceLv, m.ceMlb,
+    objId(m.svt), m.lv, m.npLv, m.skillLv, m.append2Lv, m.append3Lv ?? 0, m.append5Lv ?? 0, !!m.grand, scoreKey(m.score), m.fou, objId(m.ce), m.ceLv, m.ceMlb,
   ]))]));
   // Waves left including the current one: a buff lasting longer, or a cooldown
   // that ends later, is the same as one that never ends.

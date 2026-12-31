@@ -1,4 +1,5 @@
 /** JSON export / import of saved teams and results (light validation: malformed entries are dropped). */
+import { SCORE_KINDS } from '../data/boards';
 import { okStats } from '../solverui/slotStats';
 import type { SavedResult, SavedTeam } from './store';
 
@@ -26,9 +27,12 @@ export function parseTeams(text: string): SavedTeam[] {
     && Array.isArray(x.slots) && x.slots.length === 6 && x.slots.every(okSlot) && (x.mcId === null || isInt(x.mcId)));
 }
 
+const okScore = (s: unknown) => isObj(s) && SCORE_KINDS.every((k) => isInt(s[k]) && (s[k] as number) >= 0 && (s[k] as number) <= 1000);
+
 const okMember = (m: unknown) => isObj(m) && typeof m.key === 'string' && isInt(m.collectionNo) && isInt(m.lv) && isInt(m.npLv)
   && Array.isArray(m.skillLv) && m.skillLv.length === 3 && isInt(m.append2Lv) && isInt(m.fou)
   && (m.append3Lv === undefined || isInt(m.append3Lv)) && (m.append5Lv === undefined || isInt(m.append5Lv))
+  && (m.grand === undefined || m.grand === true) && (m.score === undefined || okScore(m.score))
   && (m.ceNo === null || isInt(m.ceNo)) && isInt(m.ceLv) && typeof m.ceMlb === 'boolean' && typeof m.support === 'boolean';
 
 const okHold = (h: unknown) => isObj(h) && isInt(h.wave) && typeof h.odds === 'number' && Array.isArray(h.risks)
