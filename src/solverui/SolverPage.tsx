@@ -5,7 +5,8 @@ import { useRegionData } from '../app/RegionData';
 import type { CompactMC, Constants, FarmKind } from '../data/types';
 import type { TeamMember } from '../engine/state';
 import { IdbRosterStore } from '../roster/store';
-import type { OwnedCE, OwnedServant } from '../roster/types';
+import { canBeGrand, withBoards } from '../roster/boards';
+import type { OwnedCE, OwnedServant, RosterDoc } from '../roster/types';
 import { type NearMiss, type Partial, type Solution, type SolveStats } from '../solver/solve';
 import { equippedMember, type CeFill, type CeFillChoice, type Slot } from '../solver/autocomplete';
 import type { InMsg, OutMsg, Progress } from '../solver/worker-handler';
@@ -79,7 +80,9 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
   const { region, data } = useRegionData();
   const tt = useT();
   const t = tt.solver;
-  const [owned, setOwned] = useState<OwnedServant[]>([]);
+  const [roster, setRoster] = useState<Pick<RosterDoc, 'servants' | 'classScore'>>({ servants: [] });
+  /** The user's servants, with their class score. */
+  const owned = useMemo((): OwnedServant[] => (data ? withBoards(roster.servants, roster.classScore, data.servants, data.constants) : roster.servants), [roster, data]);
   const [ownedCes, setOwnedCes] = useState<OwnedCE[]>([]);
   const [quest, setQuest] = useState<PickedQuest | null>(null);
   const [slots, setSlots] = useState<SlotState[]>(() => Array.from({ length: 6 }, emptySlot));
@@ -155,7 +158,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
   useEffect(() => {
     let alive = true;
     // Again each time it comes back: the roster may have changed meanwhile.
-    if (active) store.load(region).then((d) => { if (alive) { setOwned(d.servants); setOwnedCes(d.ces); setLoaded(true); } });
+    if (active) store.load(region).then((d) => { if (alive) { setRoster(d); setOwnedCes(d.ces); setLoaded(true); } });
     return () => { alive = false; };
   }, [region, active]);
   // Asked again inside: a link opened with the page has just set its own.
@@ -186,7 +189,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
     if (s.kind !== 'support' && s.kind !== 'roster') return null;
     const o = owned.find((x) => x.collectionNo === s.collectionNo);
     // "r" = one of the user's own, "g" = one they do not have, "s" = the friend's.
-    if (s.stats) return ownedToMember({ ...s.stats, collectionNo: svt.collectionNo }, svt, s.kind === 'support' ? `s${i}` : `${o ? 'r' : 'g'}${svt.collectionNo}`, ceOf(s), s.form);
+    if (s.stats) return ownedToMember({ ...s.stats, collectionNo: svt.collectionNo, grand: canBeGrand(svt.className, data.constants) ? s.stats.grand : undefined, score: s.kind === 'roster' ? o?.score : undefined }, svt, s.kind === 'support' ? `s${i}` : `${o ? 'r' : 'g'}${svt.collectionNo}`, ceOf(s), s.form);
     if (s.kind === 'support') return supportMember(svt, `s${i}`, ceOf(s), s.form);
     return o ? ownedToMember(o, svt, `r${svt.collectionNo}`, ceOf(s), s.form) : supportMember(svt, `g${svt.collectionNo}`, ceOf(s), s.form);
   };
@@ -504,7 +507,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
             {ceFree ? <button type="button" onClick={() => edit!.open(k, 'ce')} aria-label={t.changeCe(who)} className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-sky-300 ring-1 ring-sky-400/70">{ce ? <FaceIcon face={ce.face} name={ce.name} size={36} /> : '+'}</button>
               : ce && <FaceIcon face={ce.face} name={ce.name} size={28} className="shrink-0" />}
             <span className="min-w-0 flex-1 text-xs">
-              <span className="block text-night-50">{who}{fill?.seated.includes(k) && <span className="text-sky-300"> · {t.filler}</span>}{isSupportKey(k) && <span className="text-emerald-300"> · {t.friendTag}</span>}</span>
+              <span className="block text-night-50">{who}{fill?.seated.includes(k) && <span className="text-sky-300"> · {t.filler}</span>}{m?.grand && <span className="text-gold-300"> · Grand</span>}{isSupportKey(k) && <span className="text-emerald-300"> · {t.friendTag}</span>}</span>
               {ce ? <span className="block text-night-300">{ce.name} <b className={`whitespace-nowrap ${m?.ceMlb ? 'text-gold-300' : 'text-night-200'}`}>{m?.ceMlb ? 'MLB' : t.notMlb}</b></span>
                 : friendAny && isSupportKey(k) ? <span className="block text-emerald-300">{t.friendAny}</span>
                 : <span className="block text-night-500">{t.anyCe}</span>}
@@ -639,8 +642,10 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
       <div className="space-y-4">
       {guide && <Guide servants={owned.length} ces={ownedCes.length} quest={!!quest} onRoster={onRoster} onExample={canExample ? loadExample : undefined} onClose={() => { setGuide(false); hideGuide(); }} />}
       <QuestPicker region={region} wars={data.quests} onChange={setQuest} preset={preset} />
+      {quest?.raw.extraDetail?.isUseGrandBoard === 1 && <p className="rounded border border-amber-900/60 bg-amber-950/30 px-3 py-2 text-sm text-amber-300">{tt.boards.grandNode}</p>}
       <TeamBuilder slots={slots} setSlots={setSlots} servants={data.servants} ces={data.ces} mcs={data.mcs} owned={owned}
-        mcId={mcId} setMcId={setMcId} maxS={maxS} setMaxS={setMaxS} isAuto={isAuto} defaultMaxS={DEFAULT_MAX_S} onSaveTeam={saveTeam} onShareTeam={share} ownedCes={ownedCes} eventCes={eventPicks} advise={advise} />
+        mcId={mcId} setMcId={setMcId} maxS={maxS} setMaxS={setMaxS} isAuto={isAuto} defaultMaxS={DEFAULT_MAX_S} onSaveTeam={saveTeam} onShareTeam={share} ownedCes={ownedCes} eventCes={eventPicks} advise={advise}
+        grandClasses={data.constants.grand?.flatMap((g) => g.classes)} />
       {note && <p role="status" className="text-sm text-gold-300">{note}</p>}
       </div>
       <section ref={results} className={`panel scroll-mt-4 space-y-4 ${run || error ? '' : 'hidden lg:block'} ${sorted.length > 0 ? 'border-gold-500 shadow-[0_0_40px_rgba(217,184,108,0.12)]' : ''}`}>

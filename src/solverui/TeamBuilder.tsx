@@ -39,6 +39,8 @@ const KIND_CLS: Record<SlotKind, string> = {
 };
 
 interface Props {
+  /** Classes that can have a Grand servant in this region. */
+  grandClasses?: readonly string[];
   slots: SlotState[]; setSlots: (s: SlotState[]) => void;
   servants: Map<number, CompactServant>; ces: CompactCE[]; mcs: CompactMC[]; owned: OwnedServant[];
   mcId: number | null; setMcId: (id: number) => void; maxS: number; setMaxS: (s: number) => void;
@@ -58,7 +60,7 @@ interface Props {
 
 type Picking = { slot: number; what: 'slot' | 'servant' | 'ce' | 'list' | 'stats'; /** Opened from the slot's own window: closing goes back there. */ back?: true };
 
-export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, setMcId, maxS, setMaxS, isAuto, defaultMaxS, onSaveTeam, onShareTeam, ownedCes = [], eventCes = [], advise }: Props) {
+export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, setMcId, maxS, setMaxS, isAuto, defaultMaxS, onSaveTeam, onShareTeam, ownedCes = [], eventCes = [], grandClasses = [], advise }: Props) {
   /** Without a CE of its own the solver may put one of the user's. */
   const autoCe = (s: SlotState) => s.kind === 'roster' && ownedCes.length > 0;
   const tt = useT();
@@ -257,6 +259,7 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
       {p && ps && p.what === 'slot' && sheet(ps, p.slot)}
       {p && ps && p.what === 'stats' && ps.collectionNo !== null && servants.get(ps.collectionNo) && (
         <StatsEditor name={servants.get(ps.collectionNo)!.name} stats={statsFor(ps)} maxLv={servants.get(ps.collectionNo)!.atkGrowth.length} custom={!!ps.stats}
+          grand={grandClasses.includes(servants.get(ps.collectionNo)!.className)}
           onChange={(stats) => update(p.slot, { stats })} onReset={() => update(p.slot, { stats: undefined })} onClose={shut} />
       )}
       {p && ps && p.what === 'servant' && (

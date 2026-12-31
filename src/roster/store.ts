@@ -1,4 +1,5 @@
 import { get, set } from 'idb-keyval';
+import { SCORE_KINDS, type ClassScore, type ClassScores } from '../data/boards';
 import type { Friend, OwnedCE, OwnedServant, Region, RosterDoc, RosterStore } from './types';
 
 export function emptyRoster(region: Region): RosterDoc {
@@ -80,6 +81,7 @@ function parseServant(v: unknown, path: string): OwnedServant {
     fou: int(o.fou, `${path}.fou`, 0, 2000),
   };
   for (const k of ['append3Lv', 'append5Lv'] as const) if (o[k] !== undefined && o[k] !== 0) s[k] = int(o[k], `${path}.${k}`, 0, 10);
+  if (o.grand === true) s.grand = true;
   if (o.defaultCe !== undefined) s.defaultCe = int(o.defaultCe, `${path}.defaultCe`, 1, ID_MAX);
   return s;
 }
@@ -101,6 +103,13 @@ function parseFriend(v: unknown, path: string): Friend {
 
 function parseItems(v: unknown): Record<number, number> {
   return Object.fromEntries(Object.entries(obj(v, 'items')).map(([id, n]) => [int(Number(id), 'items', 1, ID_MAX), int(n, `items.${id}`, 0, ID_MAX)]));
+}
+
+function parseScores(v: unknown): ClassScores {
+  return Object.fromEntries(Object.entries(obj(v, 'classScore')).map(([id, x]) => {
+    const p = `classScore.${id}`, s = obj(x, p);
+    return [int(Number(id), 'classScore', 1, ID_MAX), Object.fromEntries(SCORE_KINDS.map((k) => [k, int(s[k], `${p}.${k}`, 0, 1000)])) as unknown as ClassScore];
+  }));
 }
 
 /** Parses and validates a roster JSON export for `region`; unknown fields are dropped. */
@@ -126,6 +135,7 @@ export function importJson(text: string, region: Region): RosterDoc {
     }),
     friends: arr(o.friends, 'friends').map((f, i) => parseFriend(f, `friends[${i}]`)),
     ...(o.items !== undefined && { items: parseItems(o.items) }),
+    ...(o.classScore !== undefined && { classScore: parseScores(o.classScore) }),
     updatedAt: str(o.updatedAt, 'updatedAt'),
   };
 }

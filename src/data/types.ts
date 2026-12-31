@@ -1,3 +1,5 @@
+import type { ClassBoard, GrandGroup } from './boards';
+
 export type Region = 'NA' | 'JP';
 export type Card = 'arts' | 'buster' | 'quick';
 export type TargetKind = 'self' | 'ptOne' | 'ptAll' | 'ptOther' | 'enemy' | 'enemyAll' | 'orderChange';
@@ -431,6 +433,9 @@ export interface Constants {
   classAtk: Record<string, number>;
   classRel: Record<string, Record<string, number>>;
   attrRel: Record<string, Record<string, number>>;
+  /** The class boards, and the Grand places (empty where the region has none yet: NA). */
+  boards?: ClassBoard[];
+  grand?: GrandGroup[];
 }
 
 export interface QuestEntry {

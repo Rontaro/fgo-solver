@@ -78,6 +78,7 @@
  *   We read only `name` (shown locally in the account picker) and `region`;
  *   everything else is ignored and never stored.
  */
+import { SCORE_KINDS, scoreOfSquares, type ClassBoard, type ClassScores } from '../data/boards';
 import { en } from '../i18n/en';
 import type { Messages } from '../i18n';
 import type { OwnedCE, OwnedServant, Region } from './types';
@@ -90,6 +91,8 @@ export interface ChaldeaImport {
   ces: OwnedCE[];
   /** Ascension and skill materials in the bag; absent when the backup has none. */
   items?: Record<number, number>;
+  /** What the class boards give; absent when the backup has none. */
+  classScore?: ClassScores;
   warnings: string[];
 }
 
@@ -100,6 +103,8 @@ export interface ChaldeaOptions {
   servants?: ReadonlyMap<number, { rarity?: number }>;
   /** Known CE collectionNos for the region. */
   ces?: ReadonlySet<number>;
+  /** The region's class boards, to read the unlocked squares. */
+  boards?: readonly ClassBoard[];
   /** Error and warning copy; English by default. */
   msg?: Messages['chaldea'];
 }
@@ -218,6 +223,7 @@ export function parseChaldeaBackup(input: unknown, region: Region, opts: Chaldea
       fou: clamp(fou, 0, 2000, `${label} Fou ATK`),
       ...(num(appends[2], 0) > 0 && { append3Lv: clamp(num(appends[2], 0), 0, 10, `${label} append 3`) }),
       ...(num(appends[4], 0) > 0 && { append5Lv: clamp(num(appends[4], 0), 0, 10, `${label} append 5`) }),
+      ...(isRecord(status) && status.grandSvt === true && { grand: true as const }),
     });
   }
   if (dups) warnings.push(msg.dups(dups));
@@ -244,5 +250,13 @@ export function parseChaldeaBackup(input: unknown, region: Region, opts: Chaldea
     const id = Number(key), amount = num(n, 0);
     if (Number.isInteger(id) && id > 1000 && id < 10000 && amount > 0) items[id] = amount;
   }
-  return { accounts, servants, ces, ...(Object.keys(items).length > 0 && { items }), warnings };
+  // `classBoards`: { <board id>: { unlockedSquares, enhancedSquares } }, square ids. Empty for who does not track them there.
+  const classScore: ClassScores = {};
+  for (const [id, plan] of Object.entries(isRecord(user.classBoards) ? user.classBoards : {})) {
+    const board = opts.boards?.find((b) => b.id === Number(id));
+    if (!board || !isRecord(plan) || !Array.isArray(plan.enhancedSquares)) continue;
+    const got = scoreOfSquares(board, plan.enhancedSquares.map(Number));
+    if (SCORE_KINDS.some((k) => got[k] > 0)) classScore[board.id] = got;
+  }
+  return { accounts, servants, ces, ...(Object.keys(items).length > 0 && { items }), ...(Object.keys(classScore).length > 0 && { classScore }), warnings };
 }

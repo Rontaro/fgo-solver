@@ -9,6 +9,7 @@ import type { TeamMember } from '../engine/state';
 import { questFromAtlas } from '../engine/quest';
 import { useT } from '../i18n';
 import { IdbRosterStore } from '../roster/store';
+import { withBoards } from '../roster/boards';
 import { SkillPlan } from '../roster/SkillPlan';
 import type { RosterDoc } from '../roster/types';
 import { investKey, rankInvests, type Invest, type InvestResult } from '../solver/invest';
@@ -91,7 +92,7 @@ export function InvestPage({ onLoad }: { onLoad: (l: Omit<SolverLoad, 'n'>) => v
     if (!mc) return;
     stop();
     const me = run.current, mine = () => run.current === me;
-    const members = roster.map((o) => ownedToMember(o, data.servants.get(o.collectionNo)!, `r${o.collectionNo}`));
+    const members = withBoards(roster, doc.classScore, data.servants, data.constants).map((o) => ownedToMember(o, data.servants.get(o.collectionNo)!, `r${o.collectionNo}`));
     const friends: InvestPayload['friends'] = {}, helpers: InvestPayload['helpers'] = {};
     for (const card of ['arts', 'buster', 'quick'] as const) {
       const no = noOf(FRIEND[card]);
