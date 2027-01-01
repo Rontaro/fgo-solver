@@ -115,7 +115,40 @@ async function writeDrops(region, wars, write) {
     return { id: q.id, phase: q.phases.at(-1), ap: q.consume, ...(days && { days }), ...(also && { also: { name: also.item.name, n: also.amount } }), drops: cache[q.id] };
   });
   await write('drops.json', nodes);
+  await writeFoes(region, nodes, write);
   console.log(`[${region}] drops: ${nodes.length} nodes of ${quests.length}, ${asked} asked, ${failed} failed`);
+}
+
+/*
+ * foes.json, for the weekly missions: the enemies of those nodes, by kind (class id, then traits). Read once per node and
+ * committed too (they do not change); `--foes` asks for all of them. Atlas has one of the possible line-ups of each node.
+ */
+async function writeFoes(region, nodes, write) {
+  const file = `${CACHE_DIR}/foes-${region}.json`;
+  let data = { kinds: [], nodes: {} };
+  if (!process.argv.includes('--foes')) try { data = JSON.parse(await readFile(file, 'utf8')); } catch { /* no cache yet */ }
+  const index = new Map(data.kinds.map((k, i) => [k.join(), i]));
+  const kindOf = (e) => {
+    const k = [e.svt.classId, ...new Set(e.traits.map((t) => t.id))], key = k.join();
+    if (!index.has(key)) { index.set(key, data.kinds.length); data.kinds.push(k); }
+    return index.get(key);
+  };
+  const queue = nodes.filter((n) => !data.nodes[n.id]), asked = queue.length;
+  let failed = 0;
+  const lines = (l) => l.map((x) => `\n${x}`).join(',');
+  const save = () => writeFile(file, `{"kinds":[${lines(data.kinds.map((k) => JSON.stringify(k)))}\n],"nodes":{${lines(Object.entries(data.nodes).map(([id, l]) => `"${id}":${JSON.stringify(l)}`))}\n}}\n`);
+  await Promise.all(Array.from({ length: DROPS_AT_ONCE }, async () => {
+    for (let n = queue.shift(); n; n = queue.shift()) {
+      try {
+        const q = await get(`/nice/${region}/quest/${n.id}/${n.phase}`);
+        data.nodes[n.id] = (q.stages ?? []).flatMap((s) => (s.enemies ?? []).filter((e) => e.deck === 'enemy').map(kindOf));
+      } catch (e) { failed++; console.warn(`[${region}] enemies of ${n.id}: ${e.message}`); } // the page just lacks this node
+    }
+  }));
+  if (asked) await save();
+  const listed = new Set(nodes.map((n) => String(n.id)));
+  await write('foes.json', { kinds: data.kinds, nodes: Object.fromEntries(Object.entries(data.nodes).filter(([id, l]) => listed.has(id) && l.length)) });
+  console.log(`[${region}] enemies: ${asked} nodes asked, ${failed} failed`);
 }
 
 // The class attack-rate export also carries numeric class-id keys ("98",

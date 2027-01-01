@@ -2,6 +2,7 @@ import { get, set, update } from 'idb-keyval';
 import type { Region } from '../data/types';
 import { readDrops, readShop, type Drops, type ShopGroup } from './drops';
 import { rewards, type RawRewards } from './mats';
+import { readMission, type Mission, type RawMission } from './missions';
 import { readCuts, type Cut } from './where';
 import { forecast, gssrGroups, lastRateUps, type Expected, type Pool, type RawEvent, type RawGacha } from './forecast';
 
@@ -11,7 +12,7 @@ const STATIC = 'https://static.atlasacademy.io';
 const DAY = 86400;
 const REFRESH_MS = 6 * 3600e3;
 const SERVANTS_MS = 7 * DAY * 1000;
-const V = 'events:v5';
+const V = 'events:v6';
 
 export interface Servant {
   id: number; collectionNo: number; name: string; className: string; rarity: number; attribute: string; atk: number; hp: number; face: string; art: string;
@@ -24,7 +25,7 @@ export interface EventDetail {
   banner?: string; text?: string; shop: ShopGroup[]; missions: number; lottery: boolean; points: boolean; tower: boolean; warBoard: boolean; servants: Servant[]; mats: ReturnType<typeof rewards>;
 }
 export interface GameEvent { id: number; name: string; type: string; start: number; end: number; detail?: EventDetail }
-export interface Live { at: number; events: GameEvent[]; banners: Banner[]; gssr: Gssr[]; missions: { end: number; list: string[] } | null; stale?: boolean }
+export interface Live { at: number; events: GameEvent[]; banners: Banner[]; gssr: Gssr[]; missions: { end: number; list: Mission[] } | null; stale?: boolean }
 export type ExpectedItem = Omit<Expected, 'pools'> & { servants: Servant[]; pools?: GssrPool[] };
 /** `all`: every servant of both servers. `last`: servant id -> its last rate-up on NA. */
 export interface Forecast { at: number; items: ExpectedItem[]; all: Servant[]; last: Map<number, number>; stale?: boolean }
@@ -35,7 +36,7 @@ interface RawDetail extends RawRewards {
   name: string; detail?: string; banner?: string; noticeBanner?: string; svts?: { svtId: number }[];
   pointGroups?: unknown[]; pointBuffs?: unknown[];
 }
-interface RawMissions { id: number; startedAt: number; endedAt: number; missions: { detail: string }[] }
+interface RawMissions { id: number; startedAt: number; endedAt: number; missions: RawMission[] }
 interface RawNp { card: string; name?: string; rank?: string; detail?: string; functions?: { funcType: string; funcTargetType: string }[] }
 
 export async function atlas<T>(path: string): Promise<T> {
@@ -157,7 +158,7 @@ async function fetchBanners(region: Region, now: number): Promise<Pick<Live, 'ba
 async function fetchMissions(region: Region, now: number): Promise<Live['missions']> {
   const week = (await atlas<RawMissions[]>(exportPath(region, 'nice_master_mission')))
     .find((m) => m.id >= 100000 && m.id < 200000 && m.startedAt <= now && now <= m.endedAt);
-  return week ? { end: week.endedAt, list: week.missions.map((m) => clean(m.detail)) } : null;
+  return week ? { end: week.endedAt, list: week.missions.map((m) => readMission(m, clean)) } : null;
 }
 
 /** What runs now and what is already in the game data for later. */

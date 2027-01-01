@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fold } from '../app/Fold';
 import { LevelBadge } from '../app/LevelBadge';
 import { FaceIcon } from '../app/ServantIcon';
 import { ServantSearch } from '../app/ServantSearch';
@@ -22,9 +23,11 @@ import { FollowSection, ServantStar, StarButton } from './FollowSection';
 import { bannerName, className, date, dateTime, itemName, rateUpsOf, timeLeft, type Sheet } from './format';
 import { poolName } from './pools';
 import { Materials } from './Materials';
+import { Missions } from './Missions';
 import { QuartzCalc } from './QuartzCalc';
 import { QuartzPlan } from './QuartzPlan';
 import { Picture, ServantCard, Stars } from './ServantCard';
+import type { Node } from './where';
 
 type OpenSolver = (l: Omit<SolverLoad, 'n'>) => void;
 
@@ -68,7 +71,7 @@ function BannerCard({ banner: b, now, onOpen }: { banner: Banner; now: number; o
   const soon = b.start > now;
   return (
     <button onClick={onOpen} className="overflow-hidden rounded-xl border border-gold-500/25 bg-night-900 text-left transition hover:border-gold-400">
-      <Picture url={b.img} width={800} className="aspect-[2.33] w-full bg-night-800 object-cover" />
+      <Picture url={b.img} width={800} className="h-full w-full object-cover" box="aspect-[2.33] w-full overflow-hidden bg-night-800" />
       <div className="space-y-2 p-3">
         <p className="line-clamp-2 text-sm font-semibold text-night-50">{bannerName(t, b.name, b.servants)}</p>
         <div className="flex items-center gap-1.5">
@@ -461,7 +464,10 @@ function SheetDialog({ sheet, region, now, onSolver, onClose }: { sheet: Sheet; 
   );
 }
 
-function LiveSections({ data, now, onOpen }: { data: Live; now: number; onOpen: (s: Sheet) => void }) {
+/** Above this many a list starts closed: the page would be all pictures. */
+const MANY = 6;
+
+function LiveSections({ region, data, now, onOpen, onNode }: { region: Region; data: Live; now: number; onOpen: (s: Sheet) => void; onNode: (n: Node) => void }) {
   const t = useT();
   const open = (event: GameEvent) => onOpen({ kind: 'event', event });
   const events = data.events.filter((e) => e.end > now);
@@ -487,20 +493,14 @@ function LiveSections({ data, now, onOpen }: { data: Live; now: number; onOpen: 
       {main ? <EventCard event={main} now={now} big onOpen={() => open(main)} /> : <p className="text-night-400">{t.events.noEvents}</p>}
       {others.length > 0 && <div className="grid gap-3 sm:grid-cols-2">{others.map((e) => <EventCard key={e.id} event={e} now={now} onOpen={() => open(e)} />)}</div>}
     </section>
-    <section className="space-y-3">
-      <Heading>{t.events.summons}</Heading>
+    <Fold id="summons" title={t.events.summons} count={bannersNow.length} open={bannersNow.length <= MANY}>
       {bannersNow.length ? grid(bannersNow) : <p className="text-night-400">{t.events.noBanners}</p>}
-    </section>
-    {bannersSoon.length > 0 && <section className="space-y-3"><Heading>{t.events.summonsSoon}</Heading>{grid(bannersSoon)}</section>}
+    </Fold>
+    {bannersSoon.length > 0 && <Fold id="summonsSoon" title={t.events.summonsSoon} count={bannersSoon.length} open={bannersSoon.length <= MANY}>{grid(bannersSoon)}</Fold>}
     {gssr.length > 0 && <section className="space-y-3"><Heading>{t.events.gssr}</Heading>{gssr.map((g) => <GssrCard key={g.id} gssr={g} now={now} onOpen={() => onOpen({ kind: 'gssr', gssr: g })} />)}</section>}
     {soon.length > 0 && <section className="space-y-3"><Heading>{t.events.soon}</Heading><Chips list={soon} now={now} onOpen={open} /></section>}
-    {campaigns.length > 0 && <section className="space-y-3"><Heading>{t.events.campaigns}</Heading><Chips list={campaigns} now={now} onOpen={open} /></section>}
-    {missions && (
-      <details className="rounded-xl border border-gold-500/25 bg-night-900 p-4">
-        <summary className="cursor-pointer font-semibold text-night-50">{t.events.missions} <span className="font-normal text-gold-300">· {t.events.left(timeLeft(t, missions.end, now))}</span></summary>
-        <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-night-300">{missions.list.map((m, i) => <li key={i}>{m}</li>)}</ol>
-      </details>
-    )}
+    {campaigns.length > 0 && <Fold id="campaigns" title={t.events.campaigns} count={campaigns.length} open={campaigns.length <= MANY}><Chips list={campaigns} now={now} onOpen={open} /></Fold>}
+    {missions && <Missions region={region} missions={missions} now={now} onNode={onNode} />}
   </>;
 }
 
@@ -532,7 +532,7 @@ export function EventsPage({ region, onSolver }: { region: Region; onSolver: Ope
       {region === 'NA' && <Personal live={data} slot={slot} now={now} onOpen={setSheet} />}
       {error && <Failed error={error} retry={retry} />}
       {!data && !error && <p className="text-night-400">{t.events.loading}</p>}
-      {data && <LiveSections data={data} now={now} onOpen={setSheet} />}
+      {data && <LiveSections region={region} data={data} now={now} onOpen={setSheet} onNode={(n) => { onSolver({ quest: { id: n.id, phase: n.phase } }); navigate(PATHS.app); }} />}
       {region === 'NA' && <ForecastSection slot={slot} now={now} onOpen={(item) => setSheet({ kind: 'expected', item })} />}
       {sheet && <SheetDialog sheet={sheet} region={region} now={now} onSolver={onSolver} onClose={() => setSheet(null)} />}
     </div>
