@@ -60,8 +60,8 @@ export function SkillPlan({ roster, servants, onGoal, wanted }: {
             <div className="min-w-0 flex-1 space-y-1">
               <Link to={servantPath(svt.collectionNo)} className="block truncate font-medium text-night-50 hover:text-gold-200">{svt.name}</Link>
               <Steps steps={steps} />
+              <GoalButton on={wanted.has(svt.collectionNo)} onClick={() => onGoal(svt.collectionNo, steps)} label={g.addNamed(svt.name)} />
             </div>
-            <GoalButton on={wanted.has(svt.collectionNo)} onClick={() => onGoal(svt.collectionNo, steps)} label={g.addNamed(svt.name)} />
           </li>
         ))}
       </ol>
