@@ -86,7 +86,7 @@ export function AboutPage() {
 
       <Section id="limits" title={limits.heading}>
         <p>{limits.intro}</p>
-        <List items={[limits.npOnly, limits.unsupported, limits.any, limits.support, limits.nodes]} />
+        <List items={[limits.npOnly, limits.points, limits.unsupported, limits.any, limits.support, limits.nodes]} />
       </Section>
 
       <Section id="faq" title={faq.heading}>

@@ -17,6 +17,8 @@ export interface Buff {
   readonly cards?: readonly Card[]; readonly opTraits?: readonly number[];
   /** buffRate: buff traits it amplifies; other kinds: their traits a buffRate can target (Effect). */
   readonly rateOf?: readonly number[]; readonly buffTraits?: readonly number[];
+  /** Effect.group. */
+  readonly group?: number;
   /** Effect.grow / Effect.opAll. */
   readonly grow?: { readonly add: number; readonly max: number }; readonly opAll?: true;
   /** Aura (Effect.onField): counts only while the unit with this key is on the front line. */
@@ -57,6 +59,8 @@ export interface Unit {
   readonly reload?: number; readonly reloaded?: number;
   /** The NP type picked with a skill (data/np-types.ts), while it lasts: svt is the view with that NP. */
   readonly npPick?: { readonly pick: string; readonly turns: number };
+  /** Points of its own gauge (CompactServant.points), up to what the top level asks. Omitted without one (a friend's support too). */
+  readonly points?: number;
   /** HP left, tracked only for servants with lossHp effects (CompactServant.hp, no HP fou). */
   readonly hp?: number;
   /**
@@ -94,6 +98,12 @@ export interface Enemy {
   readonly debuffs?: readonly EnemyDebuff[];
   /** Traits of our statuses on it (EffectKind enemyStatus, data/status.ts), one entry per status, within its wave. */
   readonly status?: readonly number[];
+  /** How easily instant death takes it (permille), its resistance to it included; absent = never. */
+  readonly death?: number;
+  /** Only while solver/likely.ts weighs a line: instant deaths that are almost sure count, and this is how often all of them work (0-1). */
+  readonly deathOdds?: number;
+  /** Killed by instant death, not by damage. */
+  readonly slain?: true;
   /** Made invincible by our NP (EffectKind enemyInvincible): our damage on it is 0 for the rest of the turn. */
   readonly invincible?: true;
 }
@@ -158,6 +168,10 @@ export interface BattleState {
    * chosen once one has fired; the next NP is chain position npsFired + 1).
    */
   readonly npsFired: number;
+  /** A servant without a gauge of its own has used a skill this turn: kept only with a gauge in the team that asks (Points.first). */
+  readonly acted?: true;
+  /** What the cards played give to that gauge, by wave (Quest.cardPoints). */
+  readonly cardPoints?: readonly number[];
   readonly mcCd: readonly number[];
   readonly swapped: boolean;
   /** unit key -> affinity against enemies[i] of the current wave. */
@@ -188,6 +202,10 @@ export interface TeamMember {
   append5Lv?: number;
   /** Append 3 "Anti-class Attack" level (CompactServant.append3), 0 = none. Optional: 0. */
   append3Lv?: number;
+  /** A friend's support: some servants lose a gauge of theirs (CompactServant.points). */
+  support?: true;
+  /** Bond 5 or more: fills a part of the gauge of a servant that has one (Points.bond). */
+  bond5?: true;
   /** A Grand servant: GRAND_ATK more. Its class trait is left out, nothing we model asks for it. */
   grand?: true;
   /** Class score: passive buffs in every quest (scoreEffects). */
@@ -219,9 +237,26 @@ export interface Quest {
   readonly fieldTraits?: readonly number[];
   /** Event of the quest's war; absent = none. */
   readonly eventId?: number;
+  /** Points the face cards give, by wave, to the servant with a gauge that they fill (solver/affection.ts). Absent = none. */
+  readonly cardPoints?: readonly number[];
 }
 
 const NO_TRAITS: readonly number[] = [];
+
+/** The level of a unit's own gauge (CompactServant.points) at this many points; 0 without a gauge. */
+export const phaseAt = (svt: Pick<CompactServant, 'points'>, points: number | undefined): number =>
+  (points === undefined ? 0 : svt.points?.phases.filter((p) => points >= p).length ?? 0);
+/** The points the cards give, on the turn's first NP: they are confirmed before it. */
+export const playCards = (s: BattleState): BattleState => {
+  const add = s.npsFired ? 0 : s.cardPoints?.[s.wave] ?? 0;
+  return add ? { ...s, front: s.front.map((u) => (u?.svt.points && !u.buffs.some((b) => b.kind === 'stun') ? addPoints(u, add) : u)) } : s;
+};
+/** The unit with `add` more points on its gauge, if it has one that is not full. */
+export function addPoints(u: Unit, add: number): Unit {
+  const top = u.svt.points?.phases.at(-1);
+  if (u.points === undefined || top === undefined || !add || u.points >= top) return u;
+  return { ...u, points: Math.min(top, u.points + add) };
+}
 export const questCond = (q: Quest): QuestCond => ({ fieldTraits: q.fieldTraits ?? NO_TRAITS, eventId: q.eventId ?? 0 });
 
 /**
@@ -426,6 +461,7 @@ function toBuff(e: Effect, kind: BuffKind, v: LevelVal): Buff {
   if (e.cards) b.cards = e.cards;
   if (e.opTraits) b.opTraits = e.opTraits;
   if (e.rateOf) b.rateOf = e.rateOf;
+  if (e.group) b.group = e.group;
   if (e.buffTraits) b.buffTraits = e.buffTraits;
   if (e.classRel) b.classRel = e.classRel;
   if (e.grow) b.grow = e.grow;
@@ -438,6 +474,7 @@ function toBuff(e: Effect, kind: BuffKind, v: LevelVal): Buff {
 
 /** One effect on one unit; returns the new unit. */
 function effectOn(u: Unit, e: Effect, v: LevelVal): Unit {
+  if (e.group && (e.deferred ? u.pending.some((p) => p.e.group === e.group) : u.buffs.some((b) => b.group === e.group))) return u;
   if (e.deferred) {
     const delay = e.deferred.at === 'delay';
     const p: Pending = { e, v, wait: delay ? e.deferred.turns : 1, times: delay ? 1 : e.deferred.turns };
@@ -526,7 +563,7 @@ function syncDraft(d: EffectDraft): void {
 }
 
 /** The buffs this unit casts fail: somebody on the front line blocks them (CompactServant.castBlockTraits, Oberon for Merlin). */
-const castBlocked = (front: readonly (Unit | null)[], caster: Unit | null | undefined): boolean =>
+export const castBlocked = (front: readonly (Unit | null)[], caster: Unit | null | undefined): boolean =>
   !!caster && front.some((u) => u?.svt.castBlockTraits?.some((t) => caster.svt.traits.includes(t)));
 
 /**
@@ -741,6 +778,8 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
       gauge, cd: [0, 0, 0], buffs, pending: NO_PENDING,
       ...(reload > 0 && { reload, reloaded: 0 }),
       ...(m.svt.hp && { hp: m.svt.hp[m.lv - 1] }),
+      ...(m.svt.points && !m.support && { points: Math.min(m.svt.points.phases.at(-1)!, (m.bond5 ? m.svt.points.bond : 0) + (mi < 3
+        ? m.svt.points.front + (m.svt.points.field && cond.fieldTraits.includes(m.svt.points.field.trait) ? m.svt.points.field.add : 0) : 0)) }),
     };
   });
   // Party-wide battle-start effects (Chaldea activates every member's CE and
@@ -768,6 +807,7 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
     front: units.slice(0, 3), back: units.slice(3),
     enemies, ...waveState(lay), mcCd: mc.skills.map(() => 0), swapped: false,
     aff: affTable(constants, units, enemies), cond, lastWave: quest.waves.length - 1, stars: 0, starsNext: 0,
+    ...(quest.cardPoints && { cardPoints: quest.cardPoints }),
   });
 }
 
@@ -824,6 +864,16 @@ export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, ta
     if (d.stars < skill.starOption.cost) throw new Error(`${unitKey} skill ${num}: not enough stars`);
     d.stars -= skill.starOption.cost;
   }
+  // The cooldown starts before the effects: a skill that cuts its caster's cooldowns cuts its own too (Space Ereshkigal S3).
+  const cd: [number, number, number] = [u.cd[0], u.cd[1], u.cd[2]];
+  cd[i] = skill.cooldown[idx];
+  // Append 5 "Skill Reload": the used skill's cooldown -1, once per skill.
+  if (u.reload && !((u.reloaded ?? 0) & (1 << i))) {
+    cd[i] = Math.max(0, cd[i] - 1);
+    d.front[ui] = { ...u, cd, reload: u.reload - 1, reloaded: (u.reloaded ?? 0) | (1 << i) };
+  } else d.front[ui] = { ...u, cd };
+  if (u.points !== undefined) d.front[ui] = addPoints(d.front[ui]!, u.svt.points!.skill + (d.acted ? 0 : u.svt.points!.first));
+  else d.acted = true;
   for (const e of skill.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey);
   if (opt) for (const e of skill.starOption!.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey);
   if (skill.options && pick !== undefined) {
@@ -838,14 +888,6 @@ export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, ta
     const svt = usableServant(withNp(x.svt, to)), { npPick: _, ...rest } = x;
     d.front[ui] = svt.npBase ? { ...rest, svt, npPick: { pick: to!, turns: type.lv[idx].turns } } : { ...rest, svt };
   }
-  const after = d.front[ui]!;
-  const cd: [number, number, number] = [after.cd[0], after.cd[1], after.cd[2]];
-  cd[i] = skill.cooldown[idx];
-  // Append 5 "Skill Reload": the used skill's cooldown -1, once per skill.
-  if (after.reload && !((after.reloaded ?? 0) & (1 << i))) {
-    cd[i] = Math.max(0, cd[i] - 1);
-    d.front[ui] = { ...after, cd, reload: after.reload - 1, reloaded: (after.reloaded ?? 0) | (1 << i) };
-  } else d.front[ui] = { ...after, cd };
   return d;
 }
 
@@ -875,6 +917,9 @@ export function useMc(state: BattleState, index: number, mc: CompactMC, mcLv: nu
   const d = draft(state);
   const idx = mcLv - 1;
   const up = mcValueUp(state);
+  // Cast on a unit with a gauge: the ally chosen, or a skill for the whole party (teams that clear in Chaldea's Laplace only add up with both).
+  const all = skill.effects.some((e) => e.target === 'ptAll');
+  d.front.forEach((u, i) => { if (u?.svt.points && (all || u.key === targetKey)) d.front[i] = addPoints(u, u.svt.points.mc); });
   for (const e of skill.effects) {
     if (e.kind !== 'orderChange') { applyEffect(d, e, up === 1000 || NO_VALUE_UP.has(e.kind) ? e.lv[idx] : { ...e.lv[idx], value: Math.trunc(e.lv[idx].value * up / 1000) }, null, targetKey); continue; }
     if (e.lv[idx].value === 0) throw new Error('order change not available at this level');
@@ -994,7 +1039,7 @@ export function nextWave(state: BattleState, quest: Quest, constants: Constants)
     for (let i = 0; i < f.length && b.length; i++) if (!f[i]) f[i] = b.shift()!;
     front = f; back = b;
   }
-  const { opening, ...was } = state;
+  const { opening, acted: _, ...was } = state;
   const next = syncAuras({
     ...was, front, back, wave: state.wave + 1, enemies, ...waveState(lay),
     aff: affTable(constants, units, enemies),

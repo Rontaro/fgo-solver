@@ -6,9 +6,10 @@ import type { SlotStats } from './slotStats';
 const box = 'min-h-11 w-full rounded border border-night-700 bg-night-800 px-2 text-center text-base';
 
 /** Level, NP, skills and appends of one servant of the team, typed by hand. */
-export function StatsEditor({ name, stats, maxLv, custom, onChange, onReset, onClose, roster, grand = false }: {
+export function StatsEditor({ name, stats, maxLv, custom, onChange, onReset, onClose, roster, grand = false, bond = false }: {
   /** Editing the roster itself: the button on the left removes the servant. */ roster?: { remove: string };
   /** It can be a Grand servant here. */ grand?: boolean;
+  /** Bond 5 makes it stronger. */ bond?: boolean;
   name: string; stats: SlotStats; maxLv: number; custom: boolean; onChange: (s: SlotStats) => void; onReset: () => void; onClose: () => void;
 }) {
   const t = useT().team.stats;
@@ -41,6 +42,12 @@ export function StatsEditor({ name, stats, maxLv, custom, onChange, onReset, onC
         <label className="flex min-h-11 items-center gap-2 text-sm text-night-200">
           <input type="checkbox" className="h-5 w-5 accent-gold-500" checked={!!stats.grand}
             onChange={(e) => { const { grand: _, ...rest } = stats; onChange(e.target.checked ? { ...rest, grand: true } : rest); }} />{t.grand}
+        </label>
+      )}
+      {bond && (
+        <label className="flex min-h-11 items-center gap-2 text-sm text-night-200">
+          <input type="checkbox" className="h-5 w-5 accent-gold-500" checked={!!stats.bond5}
+            onChange={(e) => { const { bond5: _, ...rest } = stats; onChange(e.target.checked ? { ...rest, bond5: true } : rest); }} />{t.bond5}
         </label>
       )}
       <div className="grid grid-cols-3 gap-3">

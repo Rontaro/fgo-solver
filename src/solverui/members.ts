@@ -23,8 +23,10 @@ export function ownedToMember(o: OwnedServant, svt0: CompactServant, key: string
     append2Lv: Math.min(o.append2Lv, svt.append2.length), fou: o.fou,
     ...(svt.append3 && o.append3Lv && { append3Lv: o.append3Lv }),
     ...(svt.append5 && o.append5Lv && { append5Lv: o.append5Lv }),
-    ...(o.grand && { grand: true as const }), ...(o.score && { score: o.score }),
+    ...(o.grand && { grand: true as const }), ...(o.bond5 && svt.points?.bond && { bond5: true as const }), ...(o.score && { score: o.score }),
     ce: ce.ce, ceLv: ce.ce ? Math.min(ce.lv, ce.ce.atkGrowth.length) : 1, ceMlb: ce.mlb, key,
+    // The friend's, by its key (s, p or l and a number: SolverPage), in the saved teams too.
+    ...(/^[spl]\d/.test(key) && { support: true as const }),
   };
 }
 

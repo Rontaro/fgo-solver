@@ -1,11 +1,21 @@
+import type { Enemy as Foe } from './state';
 import { PIERCE } from '../data/status';
 import type { Effect, LevelVal, NoblePhantasm } from '../data/types';
 import { npDamage } from './damage';
 import { splitHits, hitsOnEnemy, npGainPerHit } from './npgain';
-import { MAX_STARS, affKey, effectActive, applyEffect, canNp, syncAuras, triangleOf, mods, buffApplies, charge, livingSlots, refillField, chooseTarget, npTarget, debuffSum, consumeDebuffs, type BattleState, type Buff, type EffectDraft, type Enemy, type Unit } from './state';
+import { MAX_STARS, addPoints, phaseAt, playCards, affKey, effectActive, applyEffect, canNp, syncAuras, triangleOf, mods, buffApplies, charge, livingSlots, refillField, chooseTarget, npTarget, debuffSum, consumeDebuffs, type BattleState, type Buff, type EffectDraft, type Enemy, type Unit } from './state';
 
 /** Its NP hurts invincible enemies (a pierceInvincible buff on it). */
-export const ignoresInvincible = (u: Unit): boolean => u.buffs.some((b) => b.kind === 'mark' && !!b.buffTraits?.includes(PIERCE));
+const fromLevel = (u: Unit, level: number | undefined): boolean => level !== undefined && phaseAt(u.svt, u.points) >= level;
+/** Its chance (permille) to kill an enemy left standing with the instant death of its NP (NoblePhantasm.levels): rate x the enemy's death rate x (1 + death chance up). */
+export function deathChance(np: NoblePhantasm, level: number, t: Pick<Foe, 'death' | 'full'>): number {
+  const d = np.levels?.death;
+  return d && t.death && t.full === undefined ? Math.floor(d.rate * t.death * (1000 + (level >= d.from ? d.up : 0)) / 1e6) : 0;
+}
+/** In the lines that need some luck (solver/likely.ts): an instant death at least this sure counts. */
+export const DEATH_FROM = 700;
+export const deathCounts = (chance: number, t: Pick<Foe, 'deathOdds'>): boolean => chance >= (t.deathOdds === undefined ? 1000 : DEATH_FROM);
+export const ignoresInvincible = (u: Unit): boolean => fromLevel(u, u.svt.np?.levels?.pierce) || u.buffs.some((b) => b.kind === 'mark' && !!b.buffTraits?.includes(PIERCE));
 
 export interface NpResult { state: BattleState; killedAll: boolean; minMargin: number; }
 
@@ -42,6 +52,9 @@ export function specificRate(np: NoblePhantasm, selfTraits: readonly number[], e
   return 1000;
 }
 
+/** The specific attack rate of an NP that grows with the gauge of its servant (NoblePhantasm.phase). */
+export const phaseRate = (np: NoblePhantasm, level: number, pick: (t: number[][]) => number): number => pick(np.phase!.base) + level * pick(np.phase!.step);
+
 /**
  * NP extras: self, ptAll (alive front line) and ptOther apply; ptOne is
  * skipped (an NP picks no ally target; skipping only loses help). Debuffs on
@@ -77,6 +90,7 @@ function npStars(state: BattleState, extras: readonly Effect[], ocLv: number, np
  */
 export function fireNp(state: BattleState, unitKey: string, targetIndex?: number): NpResult {
   if (targetIndex !== undefined) state = chooseTarget(state, targetIndex);
+  state = playCards(state);
   const front = state.front.slice();
   const ui = front.findIndex((x) => x?.key === unitKey);
   if (ui < 0) throw new Error(`unit ${unitKey} is not on the front line`);
@@ -106,7 +120,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   const ocUp = mods(u0, state.enemies[targets[0]], np.card).ocUp;
   const ocLv = Math.max(1, Math.min(5, Math.floor(u0.gauge / 10000) + ocUp + state.npsFired));
   const npLv = u0.npLv;
-  front[ui] = { ...u0, gauge: 0 };
+  front[ui] = addPoints({ ...u0, gauge: 0 }, u0.svt.points?.oc[ocLv - 1] ?? 0);
 
   // The turn's target (single-target debuffs of the NP land on it).
   const turnTarget = np.aoe ? npTarget(state) : targets[0];
@@ -119,7 +133,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   const mult = np.mult[ocLv - 1][npLv - 1];
   const used = new Set<Buff>();
   const enemies: Enemy[] = pre.enemies!.slice();
-  const pierces = ignoresInvincible(u);
+  const pierces = ignoresInvincible(u), level = phaseAt(u.svt, u.points), noDef = fromLevel(u, np.levels?.pierce);
   let gauge = u.gauge;
   let minMargin = Infinity;
   for (const ti of targets) {
@@ -129,9 +143,9 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
     // Our debuffs on the target: DEF down lowers its defence, card resist down
     // adds to the card modifier (damage and NP gain, as in Chaldea).
     const m = { ...m0, cardMod: m0.cardMod + debuffSum(t, 'cardResDown', np.card) };
-    const defMod = (t.defUp ?? 0) - debuffSum(t, 'defDown', np.card);
+    const defMod = (noDef ? 0 : t.defUp ?? 0) - debuffSum(t, 'defDown', np.card);
     for (const b of u.buffs) if (b.count > 0 && buffApplies(b, t, np.card)) used.add(b);
-    const se = specificRate(np, u.svt.traits, t, (tab) => tab[ocLv - 1][npLv - 1], u.svt.rarity, u.buffs);
+    const se = np.phase ? phaseRate(np, phaseAt(u.svt, u.points), (tab) => tab[ocLv - 1][npLv - 1]) : specificRate(np, u.svt.traits, t, (tab) => tab[ocLv - 1][npLv - 1], u.svt.rarity, u.buffs);
     // Invincible (Oberon's NP earlier this turn): no damage, and no refund counted, unless the shooter ignores it.
     const safe = t.invincible && !pierces;
     const damage = safe ? 0 : npDamage({
@@ -147,6 +161,8 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
       for (const h of hits) gauge = charge(npLv, gauge, npGainPerHit({ ...gain, overkill: h.overkill }));
     }
     enemies[ti] = t.full === undefined ? { ...consumeDebuffs(t, np.card), hp: hpLeft } : { ...consumeDebuffs(t, np.card), hp: t.hp - (t.full - hpLeft), full: hpLeft };
+    const kill = enemies[ti]!.hp > 0 && !t.invincible ? deathChance(np, level, t) : 0;
+    if (kill && deathCounts(kill, t)) enemies[ti] = { ...enemies[ti]!, hp: 0, slain: true, ...(t.deathOdds !== undefined && { deathOdds: t.deathOdds * Math.min(1, kill / 1000) }) };
   }
 
   // Count-limited buffs are consumed by the attack if they applied to it (any
@@ -178,7 +194,8 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   // A unit that died (selfDeath) takes its auras with it.
   const died = front.some((x, i) => !x && state.front[i]);
   // cond: field traits an extra changed (addField, subField).
-  const next = refillField({ ...state, front, cond: post.cond, enemies: after, npsFired: state.npsFired + 1, starsNext: npStars(state, np.extra, ocLv, npLv) });
+  const next = refillField({ ...state, front, cond: post.cond, enemies: after, npsFired: state.npsFired + 1,
+    starsNext: Math.min(MAX_STARS, npStars(state, np.extra, ocLv, npLv) + (fromLevel(u, np.levels?.stars?.from) ? np.levels!.stars!.value : 0)) });
   return { state: died ? syncAuras(next) : next, killedAll: after.every((e) => e.hp <= 0), minMargin };
 }
 

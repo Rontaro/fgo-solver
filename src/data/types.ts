@@ -149,6 +149,11 @@ export interface Effect {
   buffTraits?: number[];
   /** A debuff on enemies whose Rate (permille) is above 100%: it lands on an enemy that resists up to the excess (Enemy.resist). */
   rate?: number;
+  /**
+   * Does not stack: nothing happens on a unit that holds one of the same group already (Atlas buffGroup, Chaldea canStack: Oberon S3,
+   * the trigger of Ishtar S3). The buff group x 100, plus the place among the effects one trigger runs (they come together).
+   */
+  group?: number;
   /** traitBuff: the most a unit can hold of buffs with these traits. */
   stackMax?: number;
   /**
@@ -240,6 +245,27 @@ export interface EventBonus { eventId: number; item: number; kind: 'drop' | 'dro
 export type FarmKind = 'bond' | 'qp' | 'fp' | 'mc' | 'exp';
 export interface Farm { kind: FarmKind; value: number; flat?: true; traits?: number[]; eventId?: number }
 
+/**
+ * Critical damage up (Atlas upCriticaldamage; negative: downCriticaldamage), in
+ * permille. Kept apart from Effect: only the face cards of the 4-turn search
+ * read it (engine/cards.ts), the 3T search never sees it.
+ */
+export interface CritUp { target: 'self' | 'ptOne' | 'ptAll' | 'ptOther'; lv: LevelVal[]; cards?: Card[] }
+
+/**
+ * A gauge of the servant's own that makes its NP stronger (Atlas battlePoints:
+ * Space Ereshkigal's Master affection), from empty at battle start. Gains:
+ * front: starting on the front line; field: starting there on a field with this
+ * trait; skill: each skill it uses; mc: a Mystic Code skill cast on it or on the party; oc: its
+ * NP by overcharge level (index 0 = OC1), before the damage; bond: from the
+ * start at bond 5 or more (TeamMember.bond5); first: each of its skills
+ * used before those of the other servants that turn; card, brave: each face card of it played and a Brave Chain,
+ * when the cards are confirmed (solver/affection.ts).
+ * phases: the points each level asks for, from level 1. A friend's support has
+ * no gauge at all: level 0. Not counted: Command Spells.
+ */
+export interface Points { bond: number; first: number; card: number; brave: number; front: number; field?: { trait: number; add: number }; skill: number; mc: number; oc: number[]; phases: number[] }
+
 /** Event bonus passive (Atlas extraPassive): active only in quests of these events. */
 export interface EventPassive { eventIds: number[]; effects: Effect[]; }
 
@@ -276,6 +302,10 @@ export interface Skill {
    * (i18n npType); effects may be empty (critical strength).
    */
   options?: { pick: string; effects: Effect[] }[];
+  /** Critical damage up it gives (4-turn search only). Omitted when none. */
+  crit?: CritUp[];
+  /** Whose face cards stay out of this turn's hand (Atlas donotSelectCommandcard: C.I.E.L S3, Altria (Ruler) S3). NPs are not touched. */
+  noCards?: 'ptOther' | 'ptOne' | 'ptOneOther';
   /** The skill asks for the type of the NP (CompactServant.npTypes): how many the game offers, the ones we leave out included. */
   npPick?: number;
 }
@@ -298,6 +328,13 @@ export interface NoblePhantasm {
   sum?: { onEnemy: boolean; traits: number[]; base: number[][]; step: number[][]; max: number; buffs?: true };
   /** damageNpStateIndividualFix: specific rate `mult` against an enemy with one of our statuses of this trait (Enemy.status), else 1000. */
   state?: { trait: number; mult: number[][] };
+  /** damageNpBattlePointPhase: specific rate base + step x the level of the servant's gauge (CompactServant.points). [ocLv-1][npLv-1]. */
+  phase?: { base: number[][]; step: number[][] };
+  /**
+   * What the NP also does from a level of that gauge on. pierce: ignores defence up and invincible; stars: for the next
+   * turn; death: chance (permille) to kill what is left standing, times the enemy's own death rate, `up` more from a level on.
+   */
+  levels?: { pierce?: number; stars?: { from: number; value: number }; death?: { rate: number; up: number; from: number } };
   /**
    * damageNpRare: specific rate `mult` when the rarity of the target enemy
    * (onEnemy) or of the servant is in `rarities`, else 1000. [ocLv-1][npLv-1].
@@ -347,6 +384,9 @@ export interface CompactServant {
   append5?: number[];
   /** The five face cards (only the 4-turn search uses them, engine/cards.ts). Omitted when not five known ones. */
   cards?: Card[];
+  /** Star weight (Atlas starAbsorb) and critical damage of its passives: who gets the stars, and what a critical does (4-turn search only). */
+  starWeight?: number;
+  crit?: CritUp[];
   np: NoblePhantasm | null;
   /**
    * The NP when it deals no damage (Castoria, Oberon, Merlin...), noDamage:
@@ -379,6 +419,8 @@ export interface CompactServant {
   castBlockTraits?: number[];
   /** Event drop / point bonuses of its event passives (no condition), omitted when none. */
   eventBonus?: EventBonus[];
+  /** Its own gauge, see Points. Omitted when it has none. */
+  points?: Points;
   /** HP by level (Atlas hpGrowth), only for servants with a lossHp effect. */
   hp?: number[];
   /**
@@ -419,6 +461,9 @@ export interface CompactCE {
   atkGrowth: number[];
   effects: Effect[];
   effectsMlb: Effect[];
+  /** Critical damage up (base / MLB), for the 4-turn search only. Omitted when none. */
+  crit?: CritUp[];
+  critMlb?: CritUp[];
   unsupported: string[];
   /** Event drop / point bonuses (base / MLB), omitted when none. */
   bonus?: EventBonus[];

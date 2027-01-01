@@ -81,6 +81,9 @@ import type { UpgradeHints } from './upgrades';
  * exactLastTurn falls back to the greedy result past EXACT_CAP evaluations.
  */
 
+/** What an uncertain line hangs on. cards: the ones Space Ereshkigal is dealt; death: an instant death; both: debuff and damage; mixed: several of these. */
+export type Luck = 'debuff' | 'damage' | 'both' | 'cards' | 'death' | 'mixed';
+
 export interface Step {
   kind: 'skill' | 'mc' | 'np';
   unit?: string;
@@ -103,7 +106,7 @@ export interface Solution { turns: Step[][]; margins: number[]; actions: number;
   /** How often it works (0-1), when it needs debuffs an enemy may resist (solver/likely.ts); absent = always. */
   chance?: number;
   /** What the chance hangs on: a debuff that must land, a damage roll above the lowest, or both. */
-  luck?: 'debuff' | 'damage' | 'both'; }
+  luck?: Luck; }
 /** wave and turn are 1-based. */
 export interface Partial { wave: number; turn: number; reason: string; missingDamagePct?: number; gaugeShort?: number; }
 /** Who fires on which waves (0 = the first), by member key; a member that is not there never fires. */
@@ -492,10 +495,20 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const levelOf = (s: BattleState, m: Move) => (m.kind === 'mc' ? mcIdx : (s.front[m.slot]?.skillLv[m.num - 1] ?? 1) - 1);
   /** Cooldown cut the ready moves can still give this turn (an upper bound for any one skill). */
   const shortenLeft = (s: BattleState, list: readonly Move[]) => {
-    let n = 0;
+    const by = (m: Move) => effectsOf(s, m).reduce((a, e) => a + (e.kind === 'shortenSkill' ? e.lv[levelOf(s, m)]?.value ?? 0 : 0), 0);
+    let n = 0, wait: { cd: number; by: number }[] = [];
     for (const m of list) {
-      if (onCooldown(s, m)) continue;
-      for (const e of effectsOf(s, m)) if (e.kind === 'shortenSkill') n += e.lv[levelOf(s, m)]?.value ?? 0;
+      const v = by(m);
+      if (!v) continue;
+      if (!onCooldown(s, m)) n += v;
+      // One on cooldown may be brought back by the others, and then cut too (Space Ereshkigal S3 after a Mystic Code cut).
+      else if (m.kind === 'skill') wait.push({ cd: s.front[m.slot]!.cd[m.num - 1]!, by: v });
+    }
+    for (let more = true; more;) {
+      const back = wait.filter((w) => w.cd <= n);
+      more = back.length > 0;
+      for (const w of back) n += w.by;
+      wait = wait.filter((w) => !back.includes(w));
     }
     return n;
   };
@@ -528,7 +541,14 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     // A skill on cooldown that the shortens left could bring back this turn (never without a shorten in the team).
     const cut = hasShorten ? shortenLeft(s, moves) : 0;
     const cooling = (m: Move) => m.kind === 'skill' && onCooldown(s, m) && (s.front[m.slot]?.cd[m.num - 1] ?? 0) <= cut;
-    const key = s.front.map((u, slot) => (u ? `${u.key}${u.svt.form === 'high' ? 'H' : ''}${cut ? [1, 2, 3].map((num) => (cooling({ kind: 'skill', slot, num: num as 1 | 2 | 3 }) ? 1 : 0)).join('') : ''}` : '-')).join('/');
+    // A skill the shortens left can bring back in the turn it is used: twice this turn (Space Ereshkigal S1). Not one that cuts cooldowns itself (cutUntil).
+    const many = cut >= 3 && cutLeft(s) < Infinity;
+    const twice = (m: Move) => {
+      if (!many || m.kind !== 'skill' || onCooldown(s, m) || has(s, m, 'shortenSkill')) return false;
+      const u = s.front[m.slot], k = u?.svt.skills.find((x) => x.num === m.num);
+      return !!u && !!k && k.cooldown[u.skillLv[m.num - 1]! - 1]! - (u.reload && !((u.reloaded ?? 0) & (1 << (m.num - 1))) ? 1 : 0) <= cut;
+    };
+    const key = s.front.map((u, slot) => (u ? `${u.key}${u.svt.form === 'high' ? 'H' : ''}${cut ? [1, 2, 3].map((num) => { const m: Move = { kind: 'skill', slot, num: num as 1 | 2 | 3 }; return cooling(m) ? 1 : twice(m) ? 2 : 0; }).join('') : ''}` : '-')).join('/');
     let o = orders.get(key);
     if (!o) {
       // Its own caster's sealing skill gives the trait it asks for (Cnoc na Riabh S1 after S2, which seals the allies).
@@ -540,6 +560,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         && moves.some((o) => o.kind === 'skill' && o.slot === m.slot && empties(o));
       const late = (m: Move) => cooling(m) || seals(s, m) || afterSeal(m) || refills(m);
       const mcUp = (m: Move) => m.kind === 'skill' && has(s, m, 'mcValueUp');
+      const back = [false, true].flatMap((cuts) => moves.filter((m) => (cooling(m) || twice(m)) && !seals(s, m) && !afterSeal(m) && has(s, m, 'shortenSkill') === cuts));
       const plain = moves.filter((m) => !late(m) && !has(s, m, 'shortenSkill') && !mcUp(m));
       o = [
         // What makes the Mystic Code stronger comes before its skills (Abigail (Santa) S2).
@@ -553,11 +574,21 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         ...moves.filter((m) => !late(m) && has(s, m, 'shortenSkill') && !mcUp(m)),
         ...moves.filter((m) => refills(m) && !cooling(m) && !seals(s, m) && !afterSeal(m)),
         // On cooldown now: usable only once a shorten above cut it to 0.
-        ...moves.filter((m) => cooling(m) && !seals(s, m) && !afterSeal(m)),
+        ...back,
+        // One that cuts cooldowns itself, back only now: what it brings back in turn.
+        ...(back.some((m) => has(s, m, 'shortenSkill')) ? back.filter((m) => !has(s, m, 'shortenSkill')) : []),
         // A seal / stun on allies stops the target's skills: after everyone's.
         ...moves.filter((m) => seals(s, m)),
         ...moves.filter(afterSeal),
       ];
+      // A servant whose gauge fills more when its skills come before the others' (Points.first): its skills go ahead. They ask for nothing the others give.
+      const hers = (m: Move) => m.kind === 'skill' && !!s.front[m.slot]?.svt.points?.first && !effectsOf(s, m).some((e) => e.holderTraits);
+      const firsts = (m: Move) => hers(m) && !late(m);
+      if (o.some(hers)) {
+        // Those a Mystic Code cut brings back too, with the cut (both are tried again at their usual place).
+        const again = back.filter(hers), cuts = again.length ? o.filter((m) => m.kind === 'mc' && has(s, m, 'shortenSkill')) : [];
+        o = [...o.filter(firsts), ...cuts, ...(cuts.length || again.some((m) => has(s, m, 'shortenSkill')) || o.some((m) => firsts(m) && has(s, m, 'shortenSkill')) ? again : []), ...o.filter((m, i, l) => !firsts(m) || l.indexOf(m) !== i)];
+      }
       orders.set(key, o);
       orderIds.set(o, orderIds.size);
     }
@@ -574,7 +605,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const objIds = new Map<object, number>();
   const objId = (o: object | null) => { if (!o) return -1; let i = objIds.get(o); if (i === undefined) objIds.set(o, i = objIds.size); return i; };
   const buildOf = new Map(team.map((m) => [m.key, intern(JSON.stringify([
-    objId(m.svt), m.lv, m.npLv, m.skillLv, m.append2Lv, m.append3Lv ?? 0, m.append5Lv ?? 0, !!m.grand, scoreKey(m.score), m.fou, objId(m.ce), m.ceLv, m.ceMlb,
+    objId(m.svt), m.lv, m.npLv, m.skillLv, m.append2Lv, m.append3Lv ?? 0, m.append5Lv ?? 0, !!m.grand, !!m.support, !!m.bond5, scoreKey(m.score), m.fou, objId(m.ce), m.ceLv, m.ceMlb,
   ]))]));
   // Waves left including the current one: a buff lasting longer, or a cooldown
   // that ends later, is the same as one that never ends.
@@ -697,6 +728,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const mcUp = u.buffs.filter((b) => b.kind === 'mcValueUp');
       if (mcUp.length) h += `:m${mcUp.map((b) => `${b.value}.${b.turns < 0 ? -1 : Math.min(b.turns, left(wave))}`).sort().join('_')}`;
       if (u.hp !== undefined) h += `:h${u.hp}`;
+      if (u.points !== undefined && firesFrom(u.key, wave)) h += `:p${u.points}`;
       if (u.reload) h += `:r${u.reload}.${u.reloaded}`;
       if (u.pending.length) h += `:${pendingHash(u, wave)}`;
       unitHashes[wave].set(u, { cut, h });
@@ -730,8 +762,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
    * depend on slot order (turn start, NP phase, delay checks). Nodes inside a
    * turn (a list position, a swap slot) use the slot-ordered hash.
    */
+  const asksFirst = team.some((m) => m.svt.points?.first && !m.support);
   const partyHash = (s: BattleState, canon = true) =>
-    `${s.wave}|${line(s.front.map((u) => unitHash(u, s.wave, cutLeft(s))), canon)}|${backHash(s, canon)}|${s.mcCd.map((c) => capCd(c, s.wave)).join(',')}${s.swapped ? 'S' : ''}${hasShorten ? `c${cutLeft(s)}` : ''}${starsMatter ? starHash(s) : ''}`;
+    `${s.wave}|${line(s.front.map((u) => unitHash(u, s.wave, cutLeft(s))), canon)}|${backHash(s, canon)}|${s.mcCd.map((c) => capCd(c, s.wave)).join(',')}${s.swapped ? 'S' : ''}${asksFirst && s.acted ? 'a' : ''}${hasShorten ? `c${cutLeft(s)}` : ''}${starsMatter ? starHash(s) : ''}`;
   /**
    * Stars on hand and for next turn (capped at starNeed), and the star
    * regeneration of every unit (front and back: a back unit may come in), as
@@ -831,9 +864,15 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       return true;
     });
 
+  /** Its own gauge (CompactServant.points) still makes an NP of it stronger: whatever fills it is worth a move. */
+  const wantsPoints = (s: BattleState, u: Unit | null | undefined): u is Unit =>
+    !!u && u.points !== undefined && !!u.svt.np?.phase && u.points < u.svt.points!.phases.at(-1)! && firesFrom(u.key, s.wave);
+
   function targetsOf(s: BattleState, effects: readonly Effect[], idx: number, caster: string | null, last: boolean): (string | undefined)[] | null {
-    let relevant = false, needTarget = false;
     const targets = new Set<string>();
+    let relevant = caster !== null && wantsPoints(s, s.front.find((u) => u?.key === caster)), needTarget = false;
+    if (caster === null && effects.some((e) => e.target === 'ptAll') && s.front.some((u) => wantsPoints(s, u))) relevant = true;
+    else if (caster === null && effects.some((e) => e.target === 'ptOne')) for (const u of s.front) if (wantsPoints(s, u)) { targets.add(u.key); relevant = true; }
     for (const e of effects) {
       const v = e.lv[idx];
       if (e.target === 'ptOne') needTarget = true;
@@ -1282,7 +1321,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         const rest = u.gauge - g;
         return g === 0 || Math.floor((rest < 20000 ? rest : rest - (10000 - GAUGE_FULL_FROM)) / 10000) === Math.floor(u.gauge / 10000);
       });
-      if (wasted) return true;
+      // It also filled a gauge that makes the NP stronger.
+      const filled = s.front.some((u) => u?.points !== undefined && firesFrom(u.key, s.wave) && (!caster || caster.key === u.key));
+      if (wasted && !filled) return true;
     }
     return false;
   }
@@ -1453,7 +1494,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         if (r.killedAll) waveCleared(r.state);
         // Survivors made invincible (Oberon's NP): no later NP can clear this turn, but one that ignores it.
         else if (depth + 1 < MAX_NP_PER_TURN && (!r.state.field.some((ei) => ei >= 0 && r.state.enemies[ei].invincible)
-          || r.state.front.some((o, i) => o && i !== slot && !(used & (1 << i)) && o.gauge >= 10000 && ignoresInvincible(o)))) fireSeq(r.state, used | (1 << slot), depth + 1, start, first);
+          || r.state.front.some((o, i) => o && i !== slot && !(used & (1 << i)) && o.gauge >= 10000 && (ignoresInvincible(o) || o.svt.np?.levels?.pierce)))) fireSeq(r.state, used | (1 << slot), depth + 1, start, first);
         else recordShort(r.state);
         cur().pop();
         if (firstStep) cur()[first] = firstStep;

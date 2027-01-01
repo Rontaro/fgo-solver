@@ -26,10 +26,23 @@ export interface DamageInput {
 /** Position bonus of the 2nd and 3rd card, and the +50% a buster in 1st place gives the turn (Atlas NiceCard: adjustAtk 1000/1200/1400, addAtk 500). */
 const PLACE = [1, 1.2, 1.4], FIRST_BUSTER = 0.5;
 
-/** A face card in place 0..2: no crit, no chain bonus but the first buster's. npDmgMod, mult and seMult do not count. */
-export function cardDamage(i: Omit<DamageInput, 'mult' | 'npDmgMod' | 'seMult'>, place: number, busterFirst: boolean): number {
+/** What a Buster chain adds to each of its face cards (share of ATK), and the Extra attack of a Brave chain: after three cards of one colour, or not. */
+const BUSTER_CHAIN = 0.2, EXTRA_SAME = 3.5, EXTRA = 2;
+type CardInput = Omit<DamageInput, 'mult' | 'npDmgMod' | 'seMult'>;
+
+/** A face card in place 0..2. npDmgMod, mult and seMult do not count. crit: critical damage up in permille, when it is a critical hit. */
+export function cardDamage(i: CardInput, place: number, busterFirst: boolean, crit?: number, busterChain = false): number {
   const k = (v: number) => v / 1000;
   const v = i.atk * 0.23 * (CARD_VALUE[i.card] * PLACE[place]! * (1 + clamp(k(i.cardMod), -1, 4)) + (busterFirst ? FIRST_BUSTER : 0))
+    * k(i.classAtk) * k(i.triangle) * k(i.attribute) * RANDOM_MIN * (crit === undefined ? 1 : 2)
+    * Math.max(0, 1 + clamp(k(i.atkMod), -1, 4) - clamp(k(i.defMod), -1, 1)) * Math.max(0.001, 1 + clamp(k(i.powerMod), -1, 10) + clamp(k(crit ?? 0), -1, 5));
+  return Math.max(0, Math.floor(v) + (i.dmgPlus ?? 0) + (busterChain && i.card === 'buster' ? Math.floor(i.atk * BUSTER_CHAIN) : 0));
+}
+
+/** The Extra attack after three cards of one servant: never a critical, no card up (i.card and i.cardMod do not count). */
+export function extraDamage(i: CardInput, busterFirst: boolean, sameColour: boolean): number {
+  const k = (v: number) => v / 1000;
+  const v = i.atk * 0.23 * (1 + (busterFirst ? FIRST_BUSTER : 0)) * (sameColour ? EXTRA_SAME : EXTRA)
     * k(i.classAtk) * k(i.triangle) * k(i.attribute) * RANDOM_MIN
     * Math.max(0, 1 + clamp(k(i.atkMod), -1, 4) - clamp(k(i.defMod), -1, 1)) * Math.max(0.001, 1 + clamp(k(i.powerMod), -1, 10));
   return Math.max(0, Math.floor(v) + (i.dmgPlus ?? 0));

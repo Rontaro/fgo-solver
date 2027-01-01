@@ -260,6 +260,7 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
       {p && ps && p.what === 'stats' && ps.collectionNo !== null && servants.get(ps.collectionNo) && (
         <StatsEditor name={servants.get(ps.collectionNo)!.name} stats={statsFor(ps)} maxLv={servants.get(ps.collectionNo)!.atkGrowth.length} custom={!!ps.stats}
           grand={grandClasses.includes(servants.get(ps.collectionNo)!.className)}
+          bond={ps.kind !== 'support' && !!servants.get(ps.collectionNo)!.points?.bond}
           onChange={(stats) => update(p.slot, { stats })} onReset={() => update(p.slot, { stats: undefined })} onClose={shut} />
       )}
       {p && ps && p.what === 'servant' && (

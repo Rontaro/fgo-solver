@@ -19,6 +19,8 @@ export interface OwnedServant {
   /** Its class score, joined from RosterDoc.classScore when a team is made (withBoards): never saved here. */
   score?: ClassScore;
   defaultCe?: number;
+  /** Bond 5 or more: asked only for a servant whose strength depends on it (CompactServant.points). */
+  bond5?: true;
 }
 
 export interface OwnedCE {

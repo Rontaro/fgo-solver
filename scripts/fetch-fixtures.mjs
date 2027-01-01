@@ -17,6 +17,8 @@ const files = {
   'melusine.json': '/nice/NA/servant/304800?lore=false', // forms: S3 transform (data/forms.ts)
   'oberon.json': '/nice/NA/servant/316?lore=false', // buffRate, end-of-turn triggers (966456, 966458)
   'kukulcan.json': '/nice/NA/servant/2501100?lore=false', // star-cost skill options (SelectAddInfo STAR_HIGHER)
+  'ciel.json': '/nice/NA/servant/418?lore=false', // S3: donotSelectCommandcard (Skill.noCards), S2: critical damage with HP conditions
+  'space-ereshkigal.json': '/nice/NA/servant/417?lore=false', // her own gauge (battlePoints, damageNpBattlePointPhase)
   // Chaldea battle_test.dart scenarios (JP data, as Chaldea's own game data).
   'jp-altria.json': '/nice/JP/servant/100100?lore=false',
   'jp-koyanskaya-light.json': '/nice/JP/servant/604200?lore=false',

@@ -2,9 +2,9 @@ import type { CompactMC, Constants, Effect } from '../data/types';
 import { inForm } from '../data/forms';
 import { npsOf, typesOf, withNp } from '../data/np-types';
 import { STATUS_TRAITS } from '../data/status';
-import { affKey, affinity, effectActive, isEnemyDebuff, debuffLands, layoutOf, skillEffects, usableServant, type BattleState, type Buff, type Enemy, type Quest, type Unit } from '../engine/state';
+import { affKey, affinity, phaseAt, effectActive, isEnemyDebuff, debuffLands, layoutOf, skillEffects, usableServant, type BattleState, type Buff, type Enemy, type Quest, type Unit } from '../engine/state';
 import { npDamage } from '../engine/damage';
-import { specificRate } from '../engine/np';
+import { deathChance, deathCounts, phaseRate, specificRate } from '../engine/np';
 
 /*
  * Optimistic damage bound, used to prune the search. For each wave from the
@@ -79,11 +79,12 @@ const maxRow = (grid: readonly (readonly number[])[], npLv: number) => Math.max(
 
 /**
  * How often a skill with current cooldown cd and base cooldown cool can be used on turns T..W (waves are turns), when
- * at most `cut` turns of cooldown can be taken off it: n uses need cd + (n - 1) * cool - cut turns, one use per turn.
+ * at most `cut` turns of cooldown can be taken off it: n uses need cd + (n - 1) * cool - cut turns. More than one use
+ * per turn only with a cut known to pay for it (Infinity: unknown, the solver tries no second use then).
  */
 export const usesUntil = (T: number, W: number, cd: number, cool: number, cut: number) => {
   const room = W - T + cut - cd;
-  return room < 0 ? 0 : Math.min(W - T + 1, 1 + Math.floor(room / Math.max(1, cool)));
+  return room < 0 ? 0 : Math.min(cut === Infinity ? W - T + 1 : Infinity, 1 + Math.floor(room / Math.max(1, cool)));
 };
 
 /** Per kit: how much stronger its skills and NP make the Mystic Code (mcValueUp), all at once. */
@@ -148,7 +149,7 @@ export function cutUntil(s: BattleState, W: number, c: BoundCtx): number {
     let n = fixed;
     for (const { u, c: x } of units) for (const k of x.skills) {
       const lv = u.skillLv[k.num - 1]! - 1;
-      n += k.by[lv]! * (cut === Infinity ? turns : usesUntil(T, W, u.cd[k.num - 1]!, k.cooldown[lv]!, cut));
+      n += k.by[lv]! * Math.min(turns, usesUntil(T, W, u.cd[k.num - 1]!, k.cooldown[lv]!, cut));
     }
     if (n >= cut) break;
     cut = n;
@@ -311,6 +312,16 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
           if (reaches(e.target, null, u)) put(e, v * n); else putDebuff(e, v * n);
         }
       }
+      // Its own gauge at the most it can hold by then: every skill, every Mystic Code skill on it, full overcharge each turn.
+      let points = u.points;
+      if (np.phase && points !== undefined) {
+        const gain = u.svt.points!, slot = rest ? s.front.findIndex((x) => x?.key === u.key) : -1;
+        for (const sk of u.svt.skills) points += (gain.skill + gain.first) * uses(!rest || (slot >= 0 && rest.skill(slot, sk.num)), W, u.cd[sk.num - 1]!, sk.cooldown[u.skillLv[sk.num - 1]! - 1]!, cut);
+        for (const [i, sk] of c.mc.skills.entries()) points += gain.mc * uses(!rest || rest.mc(i), W, s.mcCd[i]!, sk.cooldown[c.mcLv - 1]!, 0);
+        points += Math.max(...gain.oc) * (W - T + 1);
+        for (let t = T; t <= W; t++) points += s.cardPoints?.[t] ?? 0;
+      }
+      const level = phaseAt(u.svt, points), noDef = np.levels?.pierce !== undefined && level >= np.levels.pierce;
       const mult = maxRow(np.mult, u.npLv), k = Math.min(5000, 1000 + rate) / 1000;
       const up = (v: number) => (rate > 0 && v > 0 ? v * k : v);
       for (let i = 0; i < ne; i++) {
@@ -319,11 +330,11 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
         const a = W === T && s.aff[affKey(u)] ? s.aff[affKey(u)][i]! : affinity(c.constants, u.svt, en);
         const d = npDamage({
           atk: u.atk, mult, card: np.card, cardMod: up(sum[o + 1]!) + sum[o + RES]!, classAtk: a.classAtk, triangle: bestTriangle(u, en, a.triangle, pool),
-          attribute: a.attribute, atkMod: up(sum[o]!), defMod: (en.defUp ?? 0) - sum[o + DEF]!, npDmgMod: up(sum[o + 2]!), powerMod: up(sum[o + 3]!),
-          seMult: specificRate(np, u.svt.traits, en, (tab) => maxRow(tab, u.npLv), u.svt.rarity, 'max', c.statusMost), dmgPlus: up(sum[o + 4]!) - (en.dmgCut ?? 0),
+          attribute: a.attribute, atkMod: up(sum[o]!), defMod: (noDef ? 0 : en.defUp ?? 0) - sum[o + DEF]!, npDmgMod: up(sum[o + 2]!), powerMod: up(sum[o + 3]!),
+          seMult: np.phase ? phaseRate(np, level, (tab) => maxRow(tab, u.npLv)) : specificRate(np, u.svt.traits, en, (tab) => maxRow(tab, u.npLv), u.svt.rarity, 'max', c.statusMost), dmgPlus: up(sum[o + 4]!) - (en.dmgCut ?? 0),
         });
-        // Keep the strongest MAX_NPS, in order.
-        for (let q = i * MAX_NPS, x = d; q < (i + 1) * MAX_NPS; q++) if (x > tops[q]!) { const y = tops[q]!; tops[q] = x; x = y; }
+        // Keep the strongest MAX_NPS, in order. An instant death that counts takes all it has.
+        for (let q = i * MAX_NPS, x = np.levels?.death && deathCounts(deathChance(np, level, en), en) ? Math.max(d, en.hp) : d; q < (i + 1) * MAX_NPS; q++) if (x > tops[q]!) { const y = tops[q]!; tops[q] = x; x = y; }
       }
     }
 
