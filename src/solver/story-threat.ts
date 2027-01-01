@@ -9,7 +9,7 @@ import type { StoryBar } from '../engine/story';
 
 export interface Kept { hp: number; max: number; guards: readonly { kind: Guard['kind']; value: number; turns: number; count: number }[] }
 /** An enemy standing, its charge and how much its ATK is changed (permille). */
-export interface Charging { bar: StoryBar; charge: number; atkMod: number }
+export interface Charging { bar: StoryBar; charge: number; /** turns it has had */ acted: number; atkMod: number }
 
 /** ATK x this x class x attribute is the damage of an attack (Atlas attackRate 230). */
 const RATE = 0.23;
@@ -18,7 +18,16 @@ export function plainHit(b: StoryBar, u: Unit, constants: Constants, atkMod: num
   return b.atk * RATE * (rel / 1000) * (attr / 1000) * (cls / 1000) * Math.max(0, 1 + atkMod / 1000);
 }
 
+/** Its charge after the skills that bring the NP nearer: taken as used as soon as they are ready, before it decides whether to fire. */
+export const hastened = (b: StoryBar, charge: number, acted: number): number => (b.charge > 0 ? (b.haste ?? []).reduce((c, h) => (acted % h.every === 0 ? Math.min(b.charge, c + h.by) : c), charge) : charge);
+
 const AHEAD = 2;
+/** In how many enemy turns the NP comes (1 = the next one), up to AHEAD. */
+function npDue({ bar, charge, acted }: Charging): number {
+  let c = charge;
+  for (let n = 1; n <= AHEAD; n++) { c = hastened(bar, c, acted + n - 1); if (c >= bar.charge) return n; c++; }
+  return AHEAD + 1;
+}
 const SAVES = new Set<Guard['kind']>(['invincible', 'evade', 'guts', 'gutsRatio']);
 const saves = (g: Pick<Guard, 'kind' | 'count'>) => SAVES.has(g.kind) && g.count !== 0;
 
@@ -48,9 +57,10 @@ function coverable(s: BattleState, bodies: Readonly<Record<string, Kept>>, due: 
  */
 export function npThreat(foes: readonly Charging[], s: BattleState, bodies: Readonly<Record<string, Kept>>, constants: Constants): number {
   let n = 0;
-  for (const { bar, charge, atkMod } of foes) {
+  for (const f of foes) {
+    const { bar, atkMod } = f;
     if (!bar.np || bar.charge <= 0) continue;
-    const due = bar.charge - charge + 1;
+    const due = npDue(f);
     if (due > AHEAD) continue;
     const ready = coverable(s, bodies, due);
     if (ready.all) continue;

@@ -10,7 +10,7 @@ export interface RawFunc {
   /** Per skill level. */
   svals?: readonly { Value?: number }[];
 }
-export interface RawSkill { name?: string; functions: readonly RawFunc[]; }
+export interface RawSkill { name?: string; functions: readonly RawFunc[]; coolDown?: readonly number[] }
 export interface RawEnemy {
   deck: string; deckId: number; name: string; hp: number;
   svt: { className: string; attribute: string; rarity?: number };

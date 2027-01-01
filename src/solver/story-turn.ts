@@ -1,0 +1,190 @@
+import type { Card, CompactMC, Constants } from '../data/types';
+import { cardDamage } from '../engine/damage';
+import { npGainPerHit } from '../engine/npgain';
+import type { StoryQuest } from '../engine/story';
+import { affKey, charge, debuffSum, mods, triangleOf, type BattleState, type Unit } from '../engine/state';
+import type { Step } from './solve';
+import { barOf, moreBars, move, tick, type Bodies, type Body, type Foe, type FoeView, type Played, type State, type StoryTurn } from './story-state';
+import { hastened, plainHit } from './story-threat';
+
+/* Long battles (see story.ts): one turn played, our NPs and cards, then the enemies. */
+
+const HAND = 5;
+/** Enemy cards: the average of the three, and the strongest with the highest roll. */
+const AVG_CARD = 1.1, WORST_CARD = 1.5 * 1.1;
+/** Charge of a card by place (Atlas NiceCard adjustTdGauge: arts 3, 4.5, 6; quick 1, 1.5, 2). */
+const GAIN_AT = [1, 1.5, 2];
+
+/** Enemies standing on the field, the one to hit first at the front. */
+export function standing(s: BattleState, big: boolean): number[] {
+  const at = s.field.filter((ei) => ei >= 0 && s.enemies[ei]!.hp > 0);
+  return at.sort((a, b) => (s.enemies[b]!.hp - s.enemies[a]!.hp) * (big ? 1 : -1) || a - b);
+}
+
+/** Who the next hit goes to: the target stays while it stands, and an emptied bar takes the rest of the turn for nothing (-1: the next bar comes up after our turn). */
+function hitNext(q: StoryQuest, st: Pick<State, 'wave' | 'foes'>, s: BattleState, big: boolean, aim: number): number | undefined {
+  const on = aim >= 0 && s.field.includes(aim);
+  if (on && s.enemies[aim]!.hp > 0) return aim;
+  return on && moreBars(q, st.wave, st.foes[aim]!, aim) ? -1 : standing(s, big)[0];
+}
+
+/** Mean damage and charge of the best cards out of five, played after the NPs. */
+function playCards(q: StoryQuest, st: State, big: boolean, aim: number): { st: State; damage: number; played: number } {
+  let s = st.s;
+  const plays = 3 - s.npsFired;
+  let damage = 0, played = 0;
+  const gauge = new Map<string, number>();
+  for (let j = 0; j < plays; j++) {
+    const ei = hitNext(q, st, s, big, aim);
+    if (ei === undefined) break;
+    if (ei < 0) { played++; continue; }
+    aim = ei;
+    const t = s.enemies[ei]!, place = s.npsFired + j, deck: { u: Unit; card: Card; dmg: number; gain: number }[] = [];
+    for (const u of s.front) {
+      if (!u?.svt.cards || u.buffs.some((b) => b.kind === 'stun')) continue;
+      const a = s.aff[affKey(u)]?.[ei];
+      if (!a) continue;
+      for (const card of u.svt.cards) {
+        const m = mods(u, t, card), cardMod = m.cardMod + debuffSum(t, 'cardResDown', card), np = u.svt.np ?? u.svt.supportNp;
+        const dmg = t.invincible ? 0 : cardDamage({ atk: u.atk, card, cardMod, classAtk: a.classAtk, triangle: triangleOf(u, t, a.triangle), attribute: a.attribute,
+          atkMod: m.atkMod, defMod: (t.defUp ?? 0) - debuffSum(t, 'defDown', card), powerMod: m.powerMod, dmgPlus: m.dmgPlus - (t.dmgCut ?? 0) }, place, false);
+        const gain = np ? npGainPerHit({ npRate: np.npRate[u.npLv - 1] ?? 0, card, cardMod, tdRate: t.tdRate, npGainMod: m.npGainMod, overkill: false }) * (u.svt.cardHits?.[card] ?? 2) * GAIN_AT[place]! : 0;
+        deck.push({ u, card, dmg, gain });
+      }
+    }
+    const n = deck.length;
+    if (n < HAND) break;
+    // damage first, and the charge of who is not full yet
+    const top = Math.max(1, ...deck.map((d) => d.dmg)), worth = (d: (typeof deck)[number]) => d.dmg / top + (d.u.gauge < 10000 && (d.u.svt.np || d.u.svt.supportNp) ? Math.min(d.gain, 10000 - d.u.gauge) / 2500 : 0);
+    deck.sort((a, b) => worth(b) - worth(a));
+    // chance that the card of rank i is the j-th best of the five in hand
+    let dmg = 0;
+    for (let i = j; i < n; i++) {
+      const p = choose(i, j) * choose(n - 1 - i, HAND - 1 - j) / choose(n, HAND);
+      if (!p) continue;
+      dmg += p * deck[i]!.dmg;
+      gauge.set(deck[i]!.u.key, (gauge.get(deck[i]!.u.key) ?? 0) + p * deck[i]!.gain);
+    }
+    dmg = Math.floor(dmg);
+    damage += dmg; played++;
+    s = { ...s, enemies: s.enemies.map((e, i) => (i === ei ? { ...e, hp: e.hp - dmg } : e)) };
+  }
+  const front = s.front.map((u) => (u && gauge.get(u.key) ? { ...u, gauge: charge(u.npLv, u.gauge, Math.floor(gauge.get(u.key)!)) } : u));
+  return { st: { ...st, s: { ...s, front } }, damage, played };
+}
+function choose(n: number, k: number): number {
+  if (k < 0 || n < k) return 0;
+  let r = 1;
+  for (let i = 0; i < k; i++) r = r * (n - i) / (i + 1);
+  return r;
+}
+
+/** A hit on a body: what evade, invincible and defence leave of it. */
+function hurt(b: Body, hits: readonly { dmg: number; weight: number }[], defence = true): Body {
+  let guards = b.guards.slice(), hp = b.hp;
+  const def = defence ? guards.reduce((n, g) => n + (g.kind === 'defUp' ? g.value : 0), 0) / 1000 : 0, cut = guards.reduce((n, g) => n + (g.kind === 'dmgCut' ? g.value : 0), 0);
+  for (const h of hits) {
+    let weight = h.weight;
+    guards = guards.map((g) => {
+      if (weight <= 0 || (g.kind !== 'invincible' && g.kind !== 'evade')) return g;
+      if (g.count < 0) { weight = 0; return g; }
+      const used = Math.min(weight, g.count);
+      weight -= used;
+      return { ...g, count: g.count - used };
+    }).filter((g) => g.count === -1 || g.count > 0.001 || (g.kind !== 'invincible' && g.kind !== 'evade'));
+    hp -= weight * Math.max(0, h.dmg * Math.max(0, 1 - def) - cut);
+  }
+  if (hp <= 0) {
+    const i = guards.findIndex((g) => g.kind === 'guts' || g.kind === 'gutsRatio');
+    if (i >= 0) { const g = guards[i]!; hp = g.kind === 'guts' ? g.value : Math.floor(b.max * g.value / 1000); guards.splice(i, 1); }
+  }
+  return { ...b, hp: Math.max(0, Math.floor(hp)), guards };
+}
+
+interface Attack { bodies: Bodies; foes: Foe[]; nps: string[]; atRisk: string[]; deaths: string[] }
+/** The enemies' turn, on average. foes: after the next bars have come up. */
+function enemyTurn(q: StoryQuest, st: State, foes: readonly Foe[], constants: Constants): Attack {
+  const { s } = st, wave = q.waves[st.wave]!, units = s.front.filter((u): u is Unit => !!u), next = foes.map((f) => ({ ...f })), nps: string[] = [];
+  const on = s.field.filter((ei) => ei >= 0 && foes[ei]!.hp > 0);
+  const hits = new Map(units.map((u) => [u.key, [] as { dmg: number; weight: number }[]])), all = new Map(units.map((u) => [u.key, 0]));
+  const taunt = units.filter((u) => st.bodies[u.key]!.guards.some((g) => g.kind === 'taunt')), aimed = taunt.length ? taunt : units;
+  let acts = wave.acts;
+  const left = new Map(on.map((ei) => [ei, barOf(q, { wave: st.wave, foes }, ei).acts]));
+  const strike = (ei: number, mult: number, onAll: boolean) => {
+    const b = barOf(q, { wave: st.wave, foes }, ei), down = foes[ei]!.down.reduce((n, d) => n + d.value, 0), up = foes[ei]!.acted ? b.atkUp : 0;
+    for (const u of onAll ? units : aimed) {
+      const plain = plainHit(b, u, constants, up - down);
+      hits.get(u.key)!.push({ dmg: plain * (mult || AVG_CARD * (1 + b.crit / 1000)), weight: onAll ? 1 : 1 / aimed.length });
+      all.set(u.key, all.get(u.key)! + plain * (mult ? mult * 1.1 : WORST_CARD));
+    }
+  };
+  for (const ei of on) {
+    const b = barOf(q, { wave: st.wave, foes }, ei), f = next[ei]!;
+    f.charge = hastened(b, f.charge, f.acted);
+    if (b.np && b.charge > 0 && f.charge >= b.charge && acts > 0) {
+      strike(ei, b.np.mult / 1000, b.np.aoe);
+      nps.push(b.name); f.charge = 0; acts--; left.set(ei, left.get(ei)! - 1);
+    } else if (b.charge > 0) f.charge = Math.min(b.charge, f.charge + 1);
+    if (!f.acted) { f.hp = Math.min(b.enemy.hp, f.hp + b.after.heal + Math.ceil(b.enemy.hp * b.after.healPer / 1000)); }
+    f.acted++;
+    f.down = f.down.flatMap((d) => (d.turns > 1 || d.turns < 0 ? [{ ...d, turns: d.turns < 0 ? d.turns : d.turns - 1 }] : []));
+  }
+  for (let went = true; acts > 0 && went;) {
+    went = false;
+    for (const ei of on) if (acts > 0 && left.get(ei)! > 0) { strike(ei, 0, false); left.set(ei, left.get(ei)! - 1); acts--; went = true; }
+  }
+  const bodies: Record<string, Body> = { ...st.bodies }, atRisk: string[] = [], deaths: string[] = [];
+  for (const u of units) {
+    const b = st.bodies[u.key]!, after = hurt(b, hits.get(u.key)!);
+    const def = b.guards.reduce((n, g) => n + (g.kind === 'defUp' ? g.value : 0), 0) / 1000, sure = b.guards.some((g) => (g.kind === 'invincible' || g.kind === 'evade') && g.count < 0) || b.guards.some((g) => g.kind === 'guts' || g.kind === 'gutsRatio');
+    if (after.hp <= 0) deaths.push(u.key);
+    else if (!sure && all.get(u.key)! * Math.max(0, 1 - def) >= b.hp) atRisk.push(u.key);
+    const regen = b.guards.reduce((n, g) => n + (g.kind === 'regen' ? g.value : 0), 0);
+    bodies[u.key] = { ...after, hp: after.hp > 0 ? Math.min(after.max, after.hp + regen) : 0, guards: tick(after.guards) };
+  }
+  return { bodies, foes: next, nps, atRisk, deaths };
+}
+
+const views = (q: StoryQuest, wave: number, foes: readonly Foe[], field: readonly number[]): FoeView[] => field.filter((ei) => ei >= 0).flatMap((ei) => {
+  const f = foes[ei]!, bars = q.waves[wave]!.foes[ei]!.bars, b = bars[f.bar]!;
+  return [{ name: b.name, bar: f.bar + 1, bars: bars.length, hp: Math.max(0, f.hp), max: b.enemy.hp }];
+});
+
+/** NPs (in this order, those that can), cards, then the enemies' turn. */
+export function finish(q: StoryQuest, start: State, st0: State, steps: readonly Step[], nps: readonly string[], big: boolean, mc: CompactMC, mcLv: number, constants: Constants): Played {
+  let st = st0;
+  const line = [...steps], choice = standing(st.s, big), first = st.s.field.filter((ei) => ei >= 0 && st.s.enemies[ei]!.hp > 0);
+  let aimed = false;
+  for (const unit of nps) {
+    const to = st.s.npsFired === 0 && first.length > 1 ? { targetIndex: st.s.field.indexOf(choice[0]!) } : {};
+    const step: Step = { kind: 'np', unit, ...to }, r = standing(st.s, big).length ? move(q, st, step, mc, mcLv) : null, np = st.s.front.find((u) => u?.key === unit)?.svt;
+    if (r) { st = r; line.push(step); aimed ||= !!np?.np && (!np.np.aoe || np.np.extra.some((e) => e.target === 'enemy')); }
+  }
+  // no NP needs the target: it is set for the cards, on somebody who is still there after the NPs
+  const aim = aimed ? choice[0]! : standing(st.s, big)[0] ?? choice[0]!, np1 = line.findIndex((x) => x.targetIndex !== undefined);
+  if (np1 >= 0) line[np1] = { ...line[np1]!, targetIndex: st.s.field.indexOf(aim) };
+  const c = playCards(q, st, big, aim);
+  st = c.st;
+  const wave = q.waves[st.wave]!, before = start.foes, breaks: string[] = [];
+  const hit = st.foes.map((f, i) => ({ ...f, hp: Math.max(0, st.s.enemies[i]!.hp) }));
+  const won1 = hit.some((f, i) => f.hp <= 0 && wave.foes[i]!.leader && !moreBars(q, st.wave, f, i));
+  // an emptied bar: the next one stands before the enemies attack, whatever was left of the damage
+  const up = hit.map((f, i): Foe => {
+    if (f.hp > 0 || !moreBars(q, st.wave, f, i) || before[i]!.hp <= 0) return f;
+    breaks.push(wave.foes[i]!.bars[f.bar]!.name);
+    return { ...f, bar: f.bar + 1, hp: wave.foes[i]!.bars[f.bar + 1]!.enemy.hp, acted: 0 };
+  });
+  const waveOver = won1 || up.every((f) => f.hp <= 0), won = waveOver && st.wave === q.waves.length - 1;
+  const turn: StoryTurn = {
+    wave: st.wave, steps: line, big, ...(first.length > 1 && { focus: barOf(q, start, aim).name }),
+    foes: views(q, st.wave, before, start.s.field), left: views(q, st.wave, hit, start.s.field), cards: c.damage, played: c.played, breaks, nps: [], deaths: [], atRisk: [],
+  };
+  if (waveOver || !up.some((f, i) => f.hp > 0 && st.s.field.includes(i))) {
+    // nobody attacks: only time passes
+    const bodies = Object.fromEntries(Object.entries(st.bodies).map(([k, b]) => [k, st.s.front.some((u) => u?.key === k) ? { ...b, guards: tick(b.guards) } : b]));
+    return { st: { ...st, bodies }, turn, won, waveOver, foes: up };
+  }
+  const a = enemyTurn(q, st, up, constants);
+  const party = st.s.front.flatMap((u) => (u ? [{ key: u.key, hp: a.bodies[u.key]!.hp, max: a.bodies[u.key]!.max }] : []));
+  return { st: { ...st, bodies: a.bodies, deaths: st.deaths + a.deaths.length }, turn: { ...turn, party, nps: a.nps, deaths: a.deaths, atRisk: a.atRisk }, won, waveOver, foes: a.foes };
+}
