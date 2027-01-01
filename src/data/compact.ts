@@ -865,7 +865,8 @@ function deferredOf(f: any, at: Deferred['at'], opts: ConvOpts): Effect[] | stri
   }
   const out = innerOf(skill, lvs, opts, 0);
   if (typeof out === 'string') return out;
-  return out.map((e) => ({ ...e, target, deferred: { at, turns } }));
+  const group: number = f.buffs?.[0]?.buffGroup ?? 0;
+  return out.map((e, i) => ({ ...e, target, deferred: { at, turns }, ...(group > 0 && { group: group * 100 + i }) }));
 }
 
 /**
@@ -1334,7 +1335,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
         if (onEnemy) { drop('holderTrait:' + c.kind); continue; } // all of several cards: never
         e.opAll = true;
       }
-      if (c.kind === 'buffRate') e.rateOf = rateTraitsOf(f)!;
+      if (c.kind === 'buffRate') { e.rateOf = rateTraitsOf(f)!; if (b.buffGroup > 0) e.group = b.buffGroup * 100; }
       else if (!onEnemy) {
         const tr: number[] = (b.vals ?? []).map((t: any) => t.id).filter((id: number) => RATE_TRAITS.has(id));
         if (tr.length) e.buffTraits = tr;

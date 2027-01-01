@@ -79,11 +79,12 @@ const maxRow = (grid: readonly (readonly number[])[], npLv: number) => Math.max(
 
 /**
  * How often a skill with current cooldown cd and base cooldown cool can be used on turns T..W (waves are turns), when
- * at most `cut` turns of cooldown can be taken off it: n uses need cd + (n - 1) * cool - cut turns, one use per turn.
+ * at most `cut` turns of cooldown can be taken off it: n uses need cd + (n - 1) * cool - cut turns. More than one use
+ * per turn only with a cut known to pay for it (Infinity: unknown, the solver tries no second use then).
  */
 export const usesUntil = (T: number, W: number, cd: number, cool: number, cut: number) => {
   const room = W - T + cut - cd;
-  return room < 0 ? 0 : Math.min(W - T + 1, 1 + Math.floor(room / Math.max(1, cool)));
+  return room < 0 ? 0 : Math.min(cut === Infinity ? W - T + 1 : Infinity, 1 + Math.floor(room / Math.max(1, cool)));
 };
 
 /** Per kit: how much stronger its skills and NP make the Mystic Code (mcValueUp), all at once. */
@@ -148,7 +149,7 @@ export function cutUntil(s: BattleState, W: number, c: BoundCtx): number {
     let n = fixed;
     for (const { u, c: x } of units) for (const k of x.skills) {
       const lv = u.skillLv[k.num - 1]! - 1;
-      n += k.by[lv]! * (cut === Infinity ? turns : usesUntil(T, W, u.cd[k.num - 1]!, k.cooldown[lv]!, cut));
+      n += k.by[lv]! * Math.min(turns, usesUntil(T, W, u.cd[k.num - 1]!, k.cooldown[lv]!, cut));
     }
     if (n >= cut) break;
     cut = n;

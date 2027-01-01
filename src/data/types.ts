@@ -149,6 +149,11 @@ export interface Effect {
   buffTraits?: number[];
   /** A debuff on enemies whose Rate (permille) is above 100%: it lands on an enemy that resists up to the excess (Enemy.resist). */
   rate?: number;
+  /**
+   * Does not stack: nothing happens on a unit that holds one of the same group already (Atlas buffGroup, Chaldea canStack: Oberon S3,
+   * the trigger of Ishtar S3). The buff group x 100, plus the place among the effects one trigger runs (they come together).
+   */
+  group?: number;
   /** traitBuff: the most a unit can hold of buffs with these traits. */
   stackMax?: number;
   /**

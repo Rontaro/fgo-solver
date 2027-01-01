@@ -162,4 +162,14 @@ describe('Space Ereshkigal', () => {
       expect(simulate(team(npLv), mc, 10, quest, constants, best.turns).ok).toBe(true);
     }
   });
+  it('uses S1 twice in one turn when the cuts pay for it', () => {
+    // 6 turns: -1 Skill Reload, -2 her S3, -3 the Mystic Code.
+    const mc = { id: 1, name: 'cut', skills: [{ num: 1, name: '', cooldown: Array(10).fill(13), effects: [{ kind: 'shortenSkill', target: 'ptOne', lv: Array(10).fill({ value: 3, turns: -1, count: -1 }) }] }] } as unknown as CompactMC;
+    const team = [member({ ...eresh, append5: Array(10).fill(1) }, 'E', { npLv: 1, append5Lv: 10, append2Lv: 10 })]; // 20 + 20 + 50, and 20 again
+    const go = (hp: number, prune = true) => solve(team, mc, 10, q(hp), constants, { maxMs: 20_000, prune }).solutions[0];
+    const best = go(1000)!;
+    expect(best.turns[0]!.filter((x) => x.unit === 'E' && x.num === 1)).toHaveLength(2);
+    expect(best.actions).toBe(go(1000, false)!.actions);
+    expect(simulate(team, mc, 10, q(1000), constants, best.turns).ok).toBe(true);
+  });
 });

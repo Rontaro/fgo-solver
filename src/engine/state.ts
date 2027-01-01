@@ -17,6 +17,8 @@ export interface Buff {
   readonly cards?: readonly Card[]; readonly opTraits?: readonly number[];
   /** buffRate: buff traits it amplifies; other kinds: their traits a buffRate can target (Effect). */
   readonly rateOf?: readonly number[]; readonly buffTraits?: readonly number[];
+  /** Effect.group. */
+  readonly group?: number;
   /** Effect.grow / Effect.opAll. */
   readonly grow?: { readonly add: number; readonly max: number }; readonly opAll?: true;
   /** Aura (Effect.onField): counts only while the unit with this key is on the front line. */
@@ -459,6 +461,7 @@ function toBuff(e: Effect, kind: BuffKind, v: LevelVal): Buff {
   if (e.cards) b.cards = e.cards;
   if (e.opTraits) b.opTraits = e.opTraits;
   if (e.rateOf) b.rateOf = e.rateOf;
+  if (e.group) b.group = e.group;
   if (e.buffTraits) b.buffTraits = e.buffTraits;
   if (e.classRel) b.classRel = e.classRel;
   if (e.grow) b.grow = e.grow;
@@ -471,6 +474,7 @@ function toBuff(e: Effect, kind: BuffKind, v: LevelVal): Buff {
 
 /** One effect on one unit; returns the new unit. */
 function effectOn(u: Unit, e: Effect, v: LevelVal): Unit {
+  if (e.group && (e.deferred ? u.pending.some((p) => p.e.group === e.group) : u.buffs.some((b) => b.group === e.group))) return u;
   if (e.deferred) {
     const delay = e.deferred.at === 'delay';
     const p: Pending = { e, v, wait: delay ? e.deferred.turns : 1, times: delay ? 1 : e.deferred.turns };

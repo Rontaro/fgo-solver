@@ -541,7 +541,14 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     // A skill on cooldown that the shortens left could bring back this turn (never without a shorten in the team).
     const cut = hasShorten ? shortenLeft(s, moves) : 0;
     const cooling = (m: Move) => m.kind === 'skill' && onCooldown(s, m) && (s.front[m.slot]?.cd[m.num - 1] ?? 0) <= cut;
-    const key = s.front.map((u, slot) => (u ? `${u.key}${u.svt.form === 'high' ? 'H' : ''}${cut ? [1, 2, 3].map((num) => (cooling({ kind: 'skill', slot, num: num as 1 | 2 | 3 }) ? 1 : 0)).join('') : ''}` : '-')).join('/');
+    // A skill the shortens left can bring back in the turn it is used: twice this turn (Space Ereshkigal S1). Not one that cuts cooldowns itself (cutUntil).
+    const many = cut >= 3 && cutLeft(s) < Infinity;
+    const twice = (m: Move) => {
+      if (!many || m.kind !== 'skill' || onCooldown(s, m) || has(s, m, 'shortenSkill')) return false;
+      const u = s.front[m.slot], k = u?.svt.skills.find((x) => x.num === m.num);
+      return !!u && !!k && k.cooldown[u.skillLv[m.num - 1]! - 1]! - (u.reload && !((u.reloaded ?? 0) & (1 << (m.num - 1))) ? 1 : 0) <= cut;
+    };
+    const key = s.front.map((u, slot) => (u ? `${u.key}${u.svt.form === 'high' ? 'H' : ''}${cut ? [1, 2, 3].map((num) => { const m: Move = { kind: 'skill', slot, num: num as 1 | 2 | 3 }; return cooling(m) ? 1 : twice(m) ? 2 : 0; }).join('') : ''}` : '-')).join('/');
     let o = orders.get(key);
     if (!o) {
       // Its own caster's sealing skill gives the trait it asks for (Cnoc na Riabh S1 after S2, which seals the allies).
@@ -553,7 +560,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         && moves.some((o) => o.kind === 'skill' && o.slot === m.slot && empties(o));
       const late = (m: Move) => cooling(m) || seals(s, m) || afterSeal(m) || refills(m);
       const mcUp = (m: Move) => m.kind === 'skill' && has(s, m, 'mcValueUp');
-      const back = [false, true].flatMap((cuts) => moves.filter((m) => cooling(m) && !seals(s, m) && !afterSeal(m) && has(s, m, 'shortenSkill') === cuts));
+      const back = [false, true].flatMap((cuts) => moves.filter((m) => (cooling(m) || twice(m)) && !seals(s, m) && !afterSeal(m) && has(s, m, 'shortenSkill') === cuts));
       const plain = moves.filter((m) => !late(m) && !has(s, m, 'shortenSkill') && !mcUp(m));
       o = [
         // What makes the Mystic Code stronger comes before its skills (Abigail (Santa) S2).
@@ -580,7 +587,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       if (o.some(hers)) {
         // Those a Mystic Code cut brings back too, with the cut (both are tried again at their usual place).
         const again = back.filter(hers), cuts = again.length ? o.filter((m) => m.kind === 'mc' && has(s, m, 'shortenSkill')) : [];
-        o = [...o.filter(firsts), ...cuts, ...(cuts.length || again.some((m) => has(s, m, 'shortenSkill')) || o.some((m) => firsts(m) && has(s, m, 'shortenSkill')) ? again : []), ...o.filter((m) => !firsts(m))];
+        o = [...o.filter(firsts), ...cuts, ...(cuts.length || again.some((m) => has(s, m, 'shortenSkill')) || o.some((m) => firsts(m) && has(s, m, 'shortenSkill')) ? again : []), ...o.filter((m, i, l) => !firsts(m) || l.indexOf(m) !== i)];
       }
       orders.set(key, o);
       orderIds.set(o, orderIds.size);

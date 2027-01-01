@@ -149,6 +149,18 @@ describe('Ghost Room "The Dangerous Invention" golden test (Laplace)', () => {
     expect(unit('ish').dormant).toHaveLength(2);
     expect(unit('ob').buffs.some((b) => b.src)).toBe(false);
   });
+  it('buffs of one group do not stack (Atlas buffGroup): S3 twice in a turn, two Oberon S3 on one ally', () => {
+    let s = initBattle(team(), mcCombat, 10, quest, constants);
+    for (const x of [['ish', 3], ['koy2', 1], ['koy3', 1], ['ish', 3]] as const) s = useSkill(s, x[0], x[1], 'ish');
+    expect(s.front[0]!.pending).toHaveLength(1);
+    // On the next turn it has run its course: it can be given again.
+    const next = endTurn({ ...s, enemies: s.enemies.map((e) => ({ ...e, hp: 0 })) });
+    expect(next.front[0]!.pending).toHaveLength(0);
+    expect(useSkill({ ...next, front: next.front.map((u) => u && { ...u, cd: [0, 0, 0] as const }) }, 'ish', 3).front[0]!.pending).toHaveLength(1);
+    let o = initBattle([team()[0], member(oberon, 'o1'), member(oberon, 'o2')], mcCombat, 10, quest, constants);
+    o = useSkill(useSkill(o, 'o1', 3, 'ish'), 'o2', 3, 'ish');
+    expect(o.front[0]!.buffs.filter((b) => b.kind === 'buffRate')).toHaveLength(1);
+  });
   it('solver: without the bond CE no 3T, but the closest line is reported (a few % short on the boss)', () => {
     const r = solve(team(), mcCombat, 10, quest, constants, { maxMs: 30_000 });
     expect(r.solutions).toHaveLength(0);
