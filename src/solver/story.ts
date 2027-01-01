@@ -6,6 +6,7 @@ import type { Risk } from '../engine/enemy-turn';
 import { memberHp, type StoryBar, type StoryQuest } from '../engine/story';
 import { affKey, canNp, canSkill, charge, debuffSum, endTurn, initBattle, mods, nextWave, skillEffects, triangleOf, type BattleState, type Enemy, type Quest, type TeamMember, type Unit, type WaveLayout } from '../engine/state';
 import { stepBattle, type Step } from './solve';
+import { npThreat, plainHit } from './story-threat';
 
 /*
  * Long battles (story bosses): several turns on the same enemies, HP bars that break, enemies that hit back.
@@ -42,8 +43,6 @@ export interface StoryResult { solutions: StorySolution[]; /** without a win: ho
 
 export const MAX_TURNS = 25;
 const KEEP = 3, HAND = 5;
-/** ATK x this x card x class... is the damage of an attack (Atlas attackRate 230). */
-const RATE = 0.23;
 /** Enemy cards: the average of the three, and the strongest with the highest roll. */
 const AVG_CARD = 1.1, WORST_CARD = 1.5 * 1.1;
 /** Charge of a card by place (Atlas NiceCard adjustTdGauge: arts 3, 4.5, 6; quick 1, 1.5, 2). */
@@ -212,8 +211,7 @@ function enemyTurn(q: StoryQuest, st: State, foes: readonly Foe[], constants: Co
   const strike = (ei: number, mult: number, onAll: boolean) => {
     const b = barOf(q, { wave: st.wave, foes }, ei), down = foes[ei]!.down.reduce((n, d) => n + d.value, 0), up = foes[ei]!.acted ? b.atkUp : 0;
     for (const u of onAll ? units : aimed) {
-      const rel = constants.classRel[b.enemy.className]?.[u.svt.className] ?? 1000, attr = constants.attrRel[b.enemy.attribute]?.[u.svt.attribute] ?? 1000, cls = constants.classAtk[b.enemy.className] ?? 1000;
-      const plain = b.atk * RATE * (rel / 1000) * (attr / 1000) * (cls / 1000) * Math.max(0, 1 + (up - down) / 1000);
+      const plain = plainHit(b, u, constants, up - down);
       hits.get(u.key)!.push({ dmg: plain * (mult || AVG_CARD * (1 + b.crit / 1000)), weight: onAll ? 1 : 1 / aimed.length });
       all.set(u.key, all.get(u.key)! + plain * (mult ? mult * 1.1 : WORST_CARD));
     }
@@ -355,9 +353,20 @@ function toDo(q: StoryQuest, wave: number, foes: readonly Foe[], per: number): n
   return n;
 }
 const leftToDo = (q: StoryQuest, p: Played, per: number): number => (p.waveOver ? toDo(q, p.st.wave + 1, p.won ? [] : newWave(q, p.st.wave + 1), per) : toDo(q, p.st.wave, p.foes, per));
+/**
+ * Weight of a servant the next enemy NP would take (a fallen one costs 1.6). Keeping the defences for it wins some battles and
+ * loses others to slower damage: every pass of the search is made both ways, and the best line of the two is kept.
+ */
+const CARES = [1.6, 0];
 /** How good the battle looks after a turn: the higher the better. */
-function worth(q: StoryQuest, p: Played, per: number): number {
+function worth(q: StoryQuest, p: Played, per: number, constants: Constants, care: number): number {
   const { st } = p;
+  const standing = p.waveOver ? [] : st.s.field.flatMap((ei) => {
+    const f = ei >= 0 ? p.foes[ei]! : null;
+    if (!f || f.hp <= 0) return [];
+    const bar = barOf(q, { wave: st.wave, foes: p.foes }, ei);
+    return [{ bar, charge: f.charge, atkMod: (f.acted ? bar.atkUp : 0) - f.down.reduce((n, d) => n + d.value, 0) }];
+  });
   let v = -leftToDo(q, p, per) - st.deaths * 1.6 - p.turn.atRisk.length * 0.12;
   for (const u of st.s.front) if (u) {
     const b = st.bodies[u.key]!;
@@ -366,6 +375,7 @@ function worth(q: StoryQuest, p: Played, per: number): number {
     if (u.svt.np || u.svt.supportNp) v += 0.35 * Math.min(1.5, u.gauge / 10000);
     for (const x of u.buffs) if (!x.passive && x.turns > 1 && x.value > 0) v += 0.03 * Math.min(2, x.turns - 1);
   }
+  if (care) v -= care * npThreat(standing, st.s, st.bodies, constants);
   return v - 0.02 * st.s.mcCd.reduce((a, b) => a + b, 0) - (st.s.swapped ? 0.15 : 0);
 }
 
@@ -396,14 +406,14 @@ export function solveStory(q: StoryQuest, team: readonly TeamMember[], mc: Compa
   let far: StoryResult['far'], farAt = -Infinity, per = 120_000;
   const root = startStory(q, team, mc, mcLv, constants);
   const bestScore = () => Math.min(MAX_TURNS + 1, ...[...found.values()].map(score));
-  for (const [inner, outer] of WIDTHS) {
+  for (const [inner, outer, care] of WIDTHS.flatMap(([i, o]) => CARES.map((c) => [i, o, c] as const))) {
     if (over()) break;
     let beam: State[] = [root];
     for (let turn = 1; beam.length && turn <= MAX_TURNS && turn <= bestScore() && !over(); turn++) {
       const ends: { p: Played; v: number }[] = [];
       for (const from of beam) {
         if (over()) break;
-                const look = (st: State, steps: Step[]) => { const p = finish(q, from, st, steps, npOrders(st.s)[0]!, true, mc, mcLv, constants); return { p, v: p.won ? 1000 : worth(q, p, per) }; };
+        const look = (st: State, steps: Step[]) => { const p = finish(q, from, st, steps, npOrders(st.s)[0]!, true, mc, mcLv, constants); return { p, v: p.won ? 1000 : worth(q, p, per, constants, care) }; };
         const pool: { st: State; steps: Step[]; v: number }[] = [{ st: from, steps: [], v: look(from, []).v }], seen = new Set<string>();
         let lines = pool.slice();
         while (lines.length && !over()) {
@@ -426,7 +436,7 @@ export function solveStory(q: StoryQuest, team: readonly TeamMember[], mc: Compa
           if (p.won) {
             const s = summary([...from.turns, p.turn], p.st.deaths), k = JSON.stringify(s.turns.map((t) => t.steps));
             if (!found.has(k)) { const better = score(s) < bestScore(); found.set(k, s); if (better) opts.onSolution?.(s); }
-          } else ends.push({ p, v: worth(q, p, per) });
+          } else ends.push({ p, v: worth(q, p, per, constants, care) });
         }
       }
       if (turn === 1) per = Math.max(40_000, 0.6 * Math.max(0, ...ends.map(({ p }) => p.turn.foes.reduce((n, f, i) => n + f.hp - p.turn.left[i]!.hp, 0))));
