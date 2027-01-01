@@ -790,6 +790,7 @@ export const en = {
     limits: {
       heading: 'Limitations',
       intro: 'What the solver does not do, so you know when to double-check:',
+      points: 'Space Ereshkigal: the affection of the Master grows with her starting in front, her skills, Mystic Code skills used on her and overcharge. What comes from bond 5, from using her skill first in the turn, from Command Spells and from face cards is left out, so she can only hit harder than shown. Borrowed from a friend, she has no affection at all, as in the game.',
       npOnly: 'Only NPs. Normal cards, critical hits and Brave chains are never used in a 3T, even when they could help in practice. Only "Try in 4 turns" counts them.',
       unsupported: 'Servants, skills, NPs or CEs are marked "not simulable" or "partial" when one of their effects is not modelled yet. "Not simulable" ones cannot be used; for "partial" ones the listed parts are ignored. The tool never guesses an effect.',
       any: '"Any" slot searches are time-limited and not exhaustive: finding nothing does not prove there is no solution.',

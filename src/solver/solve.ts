@@ -574,7 +574,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const objIds = new Map<object, number>();
   const objId = (o: object | null) => { if (!o) return -1; let i = objIds.get(o); if (i === undefined) objIds.set(o, i = objIds.size); return i; };
   const buildOf = new Map(team.map((m) => [m.key, intern(JSON.stringify([
-    objId(m.svt), m.lv, m.npLv, m.skillLv, m.append2Lv, m.append3Lv ?? 0, m.append5Lv ?? 0, !!m.grand, scoreKey(m.score), m.fou, objId(m.ce), m.ceLv, m.ceMlb,
+    objId(m.svt), m.lv, m.npLv, m.skillLv, m.append2Lv, m.append3Lv ?? 0, m.append5Lv ?? 0, !!m.grand, !!m.support, scoreKey(m.score), m.fou, objId(m.ce), m.ceLv, m.ceMlb,
   ]))]));
   // Waves left including the current one: a buff lasting longer, or a cooldown
   // that ends later, is the same as one that never ends.
@@ -697,6 +697,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const mcUp = u.buffs.filter((b) => b.kind === 'mcValueUp');
       if (mcUp.length) h += `:m${mcUp.map((b) => `${b.value}.${b.turns < 0 ? -1 : Math.min(b.turns, left(wave))}`).sort().join('_')}`;
       if (u.hp !== undefined) h += `:h${u.hp}`;
+      if (u.points !== undefined && firesFrom(u.key, wave)) h += `:p${u.points}`;
       if (u.reload) h += `:r${u.reload}.${u.reloaded}`;
       if (u.pending.length) h += `:${pendingHash(u, wave)}`;
       unitHashes[wave].set(u, { cut, h });
@@ -831,9 +832,14 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       return true;
     });
 
+  /** Its own gauge (CompactServant.points) still makes an NP of it stronger: whatever fills it is worth a move. */
+  const wantsPoints = (s: BattleState, u: Unit | null | undefined): u is Unit =>
+    !!u && u.points !== undefined && !!u.svt.np?.phase && u.points < u.svt.points!.phases.at(-1)! && firesFrom(u.key, s.wave);
+
   function targetsOf(s: BattleState, effects: readonly Effect[], idx: number, caster: string | null, last: boolean): (string | undefined)[] | null {
-    let relevant = false, needTarget = false;
     const targets = new Set<string>();
+    let relevant = caster !== null && wantsPoints(s, s.front.find((u) => u?.key === caster)), needTarget = false;
+    if (caster === null && effects.some((e) => e.target === 'ptOne')) for (const u of s.front) if (wantsPoints(s, u)) { targets.add(u.key); relevant = true; }
     for (const e of effects) {
       const v = e.lv[idx];
       if (e.target === 'ptOne') needTarget = true;
@@ -1282,7 +1288,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         const rest = u.gauge - g;
         return g === 0 || Math.floor((rest < 20000 ? rest : rest - (10000 - GAUGE_FULL_FROM)) / 10000) === Math.floor(u.gauge / 10000);
       });
-      if (wasted) return true;
+      // It also filled a gauge that makes the NP stronger.
+      const filled = s.front.find((u) => u?.key === (caster ? caster.key : x.target));
+      if (wasted && !(filled?.points !== undefined && firesFrom(filled.key, s.wave))) return true;
     }
     return false;
   }

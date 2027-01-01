@@ -788,6 +788,7 @@ export const it: Messages = {
     limits: {
       heading: 'Limiti',
       intro: 'Cosa il solver non fa, così sai quando ricontrollare:',
+      points: 'Space Ereshkigal: l\'affetto del Master cresce se parte in prima linea, con le sue skill, con le skill della Mystic Code usate su di lei e con l\'overcharge. Restano fuori quello del bond 5, della sua skill usata per prima nel turno, dei Command Spell e delle carte normali, quindi può solo fare più danno di quello mostrato. Presa da un amico non ha affetto, come nel gioco.',
       npOnly: 'Solo NP. Carte normali, critici e Brave chain non vengono mai usati in un 3T, anche quando nella pratica potrebbero aiutare. Li conta solo "Prova in 4 turni".',
       unsupported: 'Servant, skill, NP o CE sono segnati "non simulabile" o "parziale" quando uno dei loro effetti non è ancora modellato. Quelli "non simulabili" non si possono usare; per quelli "parziali" le parti elencate vengono ignorate. Lo strumento non tira mai a indovinare un effetto.',
       any: 'Le ricerche con slot "Libero" hanno un limite di tempo e non sono esaustive: non trovare nulla non prova che non esista una soluzione.',

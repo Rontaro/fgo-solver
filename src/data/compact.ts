@@ -3,7 +3,7 @@ import { FORM_HIDES, formOfLimit, type FormHides } from './forms.ts';
 import { PIERCE, STATUS_TRAITS, SURE } from './status.ts';
 import type {
   EventBonus, Card, Effect, EffectKind, TargetKind, Skill, NoblePhantasm,
-  CompactServant, CompactCE, CompactMC, CritUp, LevelVal, EventPassive, Deferred, PartUnsupported, Farm, FarmKind } from './types';
+  CompactServant, CompactCE, CompactMC, CritUp, Points, LevelVal, EventPassive, Deferred, PartUnsupported, Farm, FarmKind } from './types';
 
 // Raw Atlas Academy input is untyped JSON: `any` on the input side only.
 //
@@ -278,7 +278,7 @@ const TRIGGER_ON_HIT = new Set([
 export const TRIGGER_BUFFS = new Set([
   'attackBeforeFunction', 'attackAfterFunction', 'attackAfterFunctionMainOnly',
   'commandattackBeforeFunction', 'commandattackBeforeFunctionMainOnly',
-  'commandattackAfterFunction', 'commandattackAfterFunctionMainOnly',
+  'commandattackAfterFunction', 'commandattackAfterFunctionMainOnly', 'skillTargetedBeforeFunction', 'fieldIndividualityChangedFunction',
   'selfturnstartFunction', 'selfturnendFunction', 'delayFunction', 'entryFunction',
   'npattackPrevBuff', 'skillBeforeFunction', 'treasureDeviceBeforeFunction', 'treasureDevicePostAfterFunction', 'confirmCommandFunction',
   ...TRIGGER_ON_HIT,
@@ -484,8 +484,14 @@ function plain(f: any, selfTraits?: Set<number>, quest = false): boolean {
 /** Critical damage only while HP is at least this much (permille): above it the one attack a 4T takes would likely end it. */
 const CRIT_HP = 500;
 /** Critical damage up given to allies (CritUp). A bonus under a condition we do not read is left out; a loss always counts. */
-function critsOf(funcs: any[], selfTraits?: Set<number>): CritUp[] {
+function critsOf(funcs: any[], selfTraits?: Set<number>, triggers?: TriggerLookup): CritUp[] {
   return funcs.flatMap((f): CritUp[] => {
+    // Given before each face card (Space Ereshkigal S2): there from the first one. They would add up with the next ones: counted once.
+    if (f.buffs?.[0]?.type === 'commandattackBeforeFunction' && f.funcTargetType === 'self' && f.funcTargetTeam !== 'enemy' && (f.buffs[0].ckSelfIndv ?? []).every((t: any) => t.id === 4008)
+      && !Object.keys(f.buffs[0].script ?? {}).length && (f.svals as any[]).every((v) => (v.Rate ?? 1000) >= 1000 && (v.Count ?? -1) < 0 && v.Value === f.svals[0].Value)) {
+      return critsOf(triggers?.get(f.svals[0].Value)?.functions ?? [], selfTraits).filter((c) => c.target === 'self')
+        .map((c) => ({ ...c, lv: (f.svals as any[]).map((v) => ({ value: c.lv[(v.Value2 ?? 1) - 1]?.value ?? 0, turns: v.Turn ?? -1, count: -1 })) }));
+    }
     const b = f.buffs?.[0], down = b?.type === 'downCriticaldamage';
     if (f.funcTargetTeam === 'enemy' || !(f.funcType === 'addState' || f.funcType === 'addStateShort') || !(down || b?.type === 'upCriticaldamage')) return [];
     const target = ({ ptFull: 'ptAll', ptOtherFull: 'ptOther' } as Record<string, string>)[f.funcTargetType] ?? f.funcTargetType;
@@ -1457,7 +1463,7 @@ function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
     if (pick && base.npTypes!.list.length > 1) effects.push({ kind: 'npType', target: 'self', lv: pick.svals.map((v: any) => ({ value: 1, turns: v.Turn ?? -1, count: -1 })) });
     const starOption = choice ? null : starOptionOf(s, base);
     if (drops.length) report?.push({ part: 's' + s.num, drops: uniq(drops) });
-    const crit = critsOf(choice?.own ?? s.functions, base.selfTraits), noCards = noCardsOf(s.functions);
+    const crit = critsOf(choice?.own ?? s.functions, base.selfTraits, base.triggers), noCards = noCardsOf(s.functions);
     return {
       num: s.num, cooldown: s.coolDown, effects,
       ...(unsupported.length && { unsupported: uniq(unsupported) }),
@@ -1526,7 +1532,7 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
     damageNpStateIndividualFix: ['Target', 'Correction', 'IncludeIgnoreIndividuality'],
     damageNpRare: ['Target', 'Correction', 'TargetRarityList'],
     damageNpHpratioLow: ['Target'],
-    // Beast Ereshkigal: Value2 + Correction * battle point phase (Chaldea); taken at phase 0.
+    // Space Ereshkigal: Value2 + Correction * battle point phase (Chaldea): NoblePhantasm.phase.
     damageNpBattlePointPhase: ['Target', 'Correction', 'Value2', 'DamageRateBattlePointPhase'],
     // AddIndividualty: read by neither Chaldea's damage.dart nor us (Lord Logres, Mash, Altria Caster Berserker).
     damageNpIndividual: ['AddIndividualty', 'AddIndividualtyList'],
@@ -1553,6 +1559,10 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
   if (dmg.funcType === 'damageNpStateIndividualFix' && STATUS_TRAITS.has(dmg.svals[0].Target)
     && ocs.flat().every((v) => v.Target === dmg.svals[0].Target && (v.Correction ?? 0) >= 1000)) {
     state = { trait: dmg.svals[0].Target, mult: ocs.map((oc) => oc.map((v) => v.Correction)) };
+  }
+  let phase: NoblePhantasm['phase'];
+  if (dmg.funcType === 'damageNpBattlePointPhase' && ocs.flat().every((v) => v.Target === svt.battlePoints?.[0]?.id && v.Value2 >= 1000 && v.Correction >= 0 && !v.DamageRateBattlePointPhase)) {
+    phase = { base: ocs.map((oc) => oc.map((v) => v.Value2)), step: ocs.map((oc) => oc.map((v) => v.Correction)) };
   }
   let sum: NoblePhantasm['sum'];
   if (isSum) {
@@ -1591,7 +1601,7 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
     mult: ocs.map((oc, o) => oc.map((v, l) => v.Value + plus(o, l))),
     seMult: se ? ocs.map((oc) => oc.map((v) => v.Correction)) : undefined,
     seTraits: se ? [dmg.svals[0].Target] : undefined,
-    ...(sum && { sum }),
+    ...(phase && { phase }), ...(sum && { sum }),
     ...(rare && { rare }),
     ...(state && { state }),
     hits: np.npDistribution,
@@ -1794,6 +1804,38 @@ function crossTarget(svt: any, others: Map<number, any> | undefined): any | null
 const traitsOf = (svt: any, now = Date.now() / 1000): number[] => [...new Set<number>([...svt.traits.map((t: any) => t.id),
   ...(svt.traitAdd ?? []).filter((a: any) => !a.eventId && a.condType === 'none' && a.limitCount === -1 && a.startedAt <= now && now < a.endedAt)
     .flatMap((a: any) => a.trait.map((t: any) => t.id))])];
+/** Functions that only fill the servant's own gauge (Points): they do nothing else. */
+const addsPoints = (f: any) => f.funcType === 'addBattlePoint' && f.funcTargetType === 'self' && (f.svals ?? []).every((v: any) => (v.BattlePointValue ?? 0) >= 0);
+function fillsPoints(f: any, triggers?: TriggerLookup): boolean {
+  if (addsPoints(f)) return true;
+  const ids = f.funcTargetType === 'self' ? triggerSkillIds(f) : [];
+  return ids.length > 0 && ids.every((id) => { const fs: any[] = triggers?.get(id)?.functions ?? []; return fs.length > 0 && fs.every(addsPoints); });
+}
+/** The gauge of a servant with one (Atlas battlePoints). */
+function pointsOf(svt: any, triggers?: TriggerLookup): Points | undefined {
+  const gauge = svt.battlePoints?.length === 1 ? svt.battlePoints[0] : undefined;
+  const phases: number[] = (gauge?.phases ?? []).filter((p: any) => p.phase > 0).sort((a: any, b: any) => a.phase - b.phase).map((p: any) => p.value);
+  if (!phases.length) return undefined;
+  const out: Points = { front: 0, skill: 0, mc: 0, oc: [0, 0, 0, 0, 0], phases };
+  const add = (f: any): number => f.svals?.[0]?.BattlePointValue ?? 0;
+  for (const f of (svt.classPassive ?? []).flatMap((p: any) => p.functions ?? [])) {
+    if (!fillsPoints(f, triggers)) continue;
+    if (addsPoints(f)) { if (JSON.stringify(f.svals?.[0]?.StartingPosition) === '[1,2,3]' && !f.svals[0].FriendShipAbove) out.front += add(f); continue; }
+    const b = f.buffs[0], script = b.script ?? {}, keys = Object.keys(script).join(), inner: any[] = triggers!.get(triggerSkillIds(f)[0]!).functions;
+    if (b.ckSelfIndv?.length || b.ckOpIndv?.length) continue;
+    const sum = inner.reduce((a, g) => a + add(g), 0);
+    if (b.type === 'skillBeforeFunction' && !keys) out.skill += sum;
+    else if (b.type === 'skillTargetedBeforeFunction' && keys === 'fromMasterEquip') out.mc += sum;
+    else if (b.type === 'fieldIndividualityChangedFunction' && keys === 'INDIVIDUALITIE' && !script.INDIVIDUALITIE.negative) out.field = { trait: script.INDIVIDUALITIE.id, add: sum };
+    else if (b.type === 'treasureDeviceBeforeFunction' && !keys) for (const g of inner) {
+      // Overcharge stage n = overcharge level n + 1: ["n<=", "<=n"].
+      const r: string[] = g.svals[0].CheckOverChargeStageRange ?? [], n = Number(r[0]?.replace('<=', ''));
+      if (r.length === 2 && r[0] === `${n}<=` && r[1] === `<=${n}` && n >= 1 && n <= 4) out.oc[n]! += add(g);
+    }
+  }
+  return out;
+}
+
 const passivesOf = (svt: any, opts: ConvOpts, unsupported: string[], drops: string[], castBlock: Set<number>): Effect[] =>
   svt.classPassive.flatMap((p: any) => convertFunctions(p.functions.filter((f: any) => {
     const tv = castBlockOf(f);
@@ -1839,7 +1881,8 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
   const eventPassives = eventPassivesOf(svt, unsupported, base);
   const castBlock = new Set<number>();
   const passiveDrops: string[] = [];
-  const passives = passivesOf(svt, base, unsupported, passiveDrops, castBlock);
+  const points = pointsOf(svt, triggers);
+  const passives = passivesOf(points ? { ...svt, classPassive: svt.classPassive.map((p: any) => ({ ...p, functions: p.functions.filter((f: any) => !fillsPoints(f, triggers)) })) } : svt, base, unsupported, passiveDrops, castBlock);
   if (passiveDrops.length) report?.push({ part: 'passive', drops: uniq(passiveDrops) });
   // A servant with forms: each kit drops the variants hidden in that form; the
   // top level is the 'high' one (see data/forms.ts).
@@ -1899,6 +1942,7 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     ...(types && { npTypes: types.list }),
     ...(supportNp && { supportNp }),
     unsupported: uniq(unsupported),
+    ...(points && { points }),
     ...(castBlock.size && { castBlockTraits: [...castBlock] }),
     ...((b) => (b.length ? { eventBonus: b } : {}))(servantBonusesOf(svt)),
     ...(losesHp && Array.isArray(svt.hpGrowth) && { hp: svt.hpGrowth }),

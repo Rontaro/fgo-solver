@@ -2,7 +2,7 @@ import { PIERCE } from '../data/status';
 import type { Effect, LevelVal, NoblePhantasm } from '../data/types';
 import { npDamage } from './damage';
 import { splitHits, hitsOnEnemy, npGainPerHit } from './npgain';
-import { MAX_STARS, affKey, effectActive, applyEffect, canNp, syncAuras, triangleOf, mods, buffApplies, charge, livingSlots, refillField, chooseTarget, npTarget, debuffSum, consumeDebuffs, type BattleState, type Buff, type EffectDraft, type Enemy, type Unit } from './state';
+import { MAX_STARS, addPoints, phaseAt, affKey, effectActive, applyEffect, canNp, syncAuras, triangleOf, mods, buffApplies, charge, livingSlots, refillField, chooseTarget, npTarget, debuffSum, consumeDebuffs, type BattleState, type Buff, type EffectDraft, type Enemy, type Unit } from './state';
 
 /** Its NP hurts invincible enemies (a pierceInvincible buff on it). */
 export const ignoresInvincible = (u: Unit): boolean => u.buffs.some((b) => b.kind === 'mark' && !!b.buffTraits?.includes(PIERCE));
@@ -41,6 +41,9 @@ export function specificRate(np: NoblePhantasm, selfTraits: readonly number[], e
   }
   return 1000;
 }
+
+/** The specific attack rate of an NP that grows with the gauge of its servant (NoblePhantasm.phase). */
+export const phaseRate = (np: NoblePhantasm, level: number, pick: (t: number[][]) => number): number => pick(np.phase!.base) + level * pick(np.phase!.step);
 
 /**
  * NP extras: self, ptAll (alive front line) and ptOther apply; ptOne is
@@ -106,7 +109,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   const ocUp = mods(u0, state.enemies[targets[0]], np.card).ocUp;
   const ocLv = Math.max(1, Math.min(5, Math.floor(u0.gauge / 10000) + ocUp + state.npsFired));
   const npLv = u0.npLv;
-  front[ui] = { ...u0, gauge: 0 };
+  front[ui] = addPoints({ ...u0, gauge: 0 }, u0.svt.points?.oc[ocLv - 1] ?? 0);
 
   // The turn's target (single-target debuffs of the NP land on it).
   const turnTarget = np.aoe ? npTarget(state) : targets[0];
@@ -131,7 +134,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
     const m = { ...m0, cardMod: m0.cardMod + debuffSum(t, 'cardResDown', np.card) };
     const defMod = (t.defUp ?? 0) - debuffSum(t, 'defDown', np.card);
     for (const b of u.buffs) if (b.count > 0 && buffApplies(b, t, np.card)) used.add(b);
-    const se = specificRate(np, u.svt.traits, t, (tab) => tab[ocLv - 1][npLv - 1], u.svt.rarity, u.buffs);
+    const se = np.phase ? phaseRate(np, phaseAt(u.svt, u.points), (tab) => tab[ocLv - 1][npLv - 1]) : specificRate(np, u.svt.traits, t, (tab) => tab[ocLv - 1][npLv - 1], u.svt.rarity, u.buffs);
     // Invincible (Oberon's NP earlier this turn): no damage, and no refund counted, unless the shooter ignores it.
     const safe = t.invincible && !pierces;
     const damage = safe ? 0 : npDamage({

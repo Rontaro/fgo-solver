@@ -57,6 +57,8 @@ export interface Unit {
   readonly reload?: number; readonly reloaded?: number;
   /** The NP type picked with a skill (data/np-types.ts), while it lasts: svt is the view with that NP. */
   readonly npPick?: { readonly pick: string; readonly turns: number };
+  /** Points of its own gauge (CompactServant.points), up to what the top level asks. Omitted without one (a friend's support too). */
+  readonly points?: number;
   /** HP left, tracked only for servants with lossHp effects (CompactServant.hp, no HP fou). */
   readonly hp?: number;
   /**
@@ -188,6 +190,8 @@ export interface TeamMember {
   append5Lv?: number;
   /** Append 3 "Anti-class Attack" level (CompactServant.append3), 0 = none. Optional: 0. */
   append3Lv?: number;
+  /** A friend's support: some servants lose a gauge of theirs (CompactServant.points). */
+  support?: true;
   /** A Grand servant: GRAND_ATK more. Its class trait is left out, nothing we model asks for it. */
   grand?: true;
   /** Class score: passive buffs in every quest (scoreEffects). */
@@ -222,6 +226,16 @@ export interface Quest {
 }
 
 const NO_TRAITS: readonly number[] = [];
+
+/** The level of a unit's own gauge (CompactServant.points) at this many points; 0 without a gauge. */
+export const phaseAt = (svt: Pick<CompactServant, 'points'>, points: number | undefined): number =>
+  (points === undefined ? 0 : svt.points?.phases.filter((p) => points >= p).length ?? 0);
+/** The unit with `add` more points on its gauge, if it has one that is not full. */
+export function addPoints(u: Unit, add: number): Unit {
+  const top = u.svt.points?.phases.at(-1);
+  if (u.points === undefined || top === undefined || !add || u.points >= top) return u;
+  return { ...u, points: Math.min(top, u.points + add) };
+}
 export const questCond = (q: Quest): QuestCond => ({ fieldTraits: q.fieldTraits ?? NO_TRAITS, eventId: q.eventId ?? 0 });
 
 /**
@@ -741,6 +755,8 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
       gauge, cd: [0, 0, 0], buffs, pending: NO_PENDING,
       ...(reload > 0 && { reload, reloaded: 0 }),
       ...(m.svt.hp && { hp: m.svt.hp[m.lv - 1] }),
+      ...(m.svt.points && !m.support && { points: Math.min(m.svt.points.phases.at(-1)!, mi < 3
+        ? m.svt.points.front + (m.svt.points.field && cond.fieldTraits.includes(m.svt.points.field.trait) ? m.svt.points.field.add : 0) : 0) }),
     };
   });
   // Party-wide battle-start effects (Chaldea activates every member's CE and
@@ -824,6 +840,7 @@ export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, ta
     if (d.stars < skill.starOption.cost) throw new Error(`${unitKey} skill ${num}: not enough stars`);
     d.stars -= skill.starOption.cost;
   }
+  if (u.points !== undefined) d.front[ui] = addPoints(u, u.svt.points!.skill);
   for (const e of skill.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey);
   if (opt) for (const e of skill.starOption!.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey);
   if (skill.options && pick !== undefined) {
@@ -875,6 +892,9 @@ export function useMc(state: BattleState, index: number, mc: CompactMC, mcLv: nu
   const d = draft(state);
   const idx = mcLv - 1;
   const up = mcValueUp(state);
+  // Cast on a unit with a gauge (only when it is the ally chosen: a skill for the whole party is not counted).
+  const aimed = targetKey === undefined ? -1 : d.front.findIndex((u) => u?.key === targetKey);
+  if (aimed >= 0) d.front[aimed] = addPoints(d.front[aimed]!, d.front[aimed]!.svt.points?.mc ?? 0);
   for (const e of skill.effects) {
     if (e.kind !== 'orderChange') { applyEffect(d, e, up === 1000 || NO_VALUE_UP.has(e.kind) ? e.lv[idx] : { ...e.lv[idx], value: Math.trunc(e.lv[idx].value * up / 1000) }, null, targetKey); continue; }
     if (e.lv[idx].value === 0) throw new Error('order change not available at this level');

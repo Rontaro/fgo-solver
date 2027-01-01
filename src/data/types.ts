@@ -247,6 +247,18 @@ export interface Farm { kind: FarmKind; value: number; flat?: true; traits?: num
  */
 export interface CritUp { target: 'self' | 'ptOne' | 'ptAll' | 'ptOther'; lv: LevelVal[]; cards?: Card[] }
 
+/**
+ * A gauge of the servant's own that makes its NP stronger (Atlas battlePoints:
+ * Space Ereshkigal's Master affection), from empty at battle start. Gains:
+ * front: starting on the front line; field: starting there on a field with this
+ * trait; skill: each skill it uses; mc: a Mystic Code skill cast on it; oc: its
+ * NP by overcharge level (index 0 = OC1), before the damage.
+ * phases: the points each level asks for, from level 1. A friend's support has
+ * no gauge at all: level 0. Not counted, all on the safe side: bond 5 (+5),
+ * the first skill of a turn (+2), Command Spells, the face cards played.
+ */
+export interface Points { front: number; field?: { trait: number; add: number }; skill: number; mc: number; oc: number[]; phases: number[] }
+
 /** Event bonus passive (Atlas extraPassive): active only in quests of these events. */
 export interface EventPassive { eventIds: number[]; effects: Effect[]; }
 
@@ -309,6 +321,8 @@ export interface NoblePhantasm {
   sum?: { onEnemy: boolean; traits: number[]; base: number[][]; step: number[][]; max: number; buffs?: true };
   /** damageNpStateIndividualFix: specific rate `mult` against an enemy with one of our statuses of this trait (Enemy.status), else 1000. */
   state?: { trait: number; mult: number[][] };
+  /** damageNpBattlePointPhase: specific rate base + step x the level of the servant's gauge (CompactServant.points). [ocLv-1][npLv-1]. */
+  phase?: { base: number[][]; step: number[][] };
   /**
    * damageNpRare: specific rate `mult` when the rarity of the target enemy
    * (onEnemy) or of the servant is in `rarities`, else 1000. [ocLv-1][npLv-1].
@@ -391,6 +405,8 @@ export interface CompactServant {
   castBlockTraits?: number[];
   /** Event drop / point bonuses of its event passives (no condition), omitted when none. */
   eventBonus?: EventBonus[];
+  /** Its own gauge, see Points. Omitted when it has none. */
+  points?: Points;
   /** HP by level (Atlas hpGrowth), only for servants with a lossHp effect. */
   hp?: number[];
   /**
