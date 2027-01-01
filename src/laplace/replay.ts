@@ -100,7 +100,8 @@ export function build(t: CorpusTeam, l: Lookup): Built | { skip: string } {
     selectSkills.set(key, new Set(pinned.skills.filter((k: any) => k.script?.SelectAddInfo?.length).map((k: any) => k.num)));
     const parts: PartDrops[] = [];
     const svt0: CompactServant = compactServant(pinned, l.triggers, parts);
-    drops.set(key, parts);
+    // Stars its NP gives at a gauge level are modelled on their own (NoblePhantasm.levels).
+    drops.set(key, svt0.np?.levels?.stars ? parts.map((p) => (p.part === 'np' ? { ...p, drops: p.drops.filter((d) => d !== 'cond:gainStar') } : p)).filter((p) => p.drops.length) : parts);
     const svt = svt0.forms && !svt0.formLocked ? inForm(svt0, formOfLimit(s.limitCount)) : svt0;
     const ce = s.equip?.id ? l.ce(s.equip.id) ?? null : null;
     if (s.equip?.id && !ce) throw new Error(`CE ${s.equip.id} not found`);
