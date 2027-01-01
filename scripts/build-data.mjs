@@ -11,6 +11,8 @@ const BASE = 'https://api.atlasacademy.io';
 const REGIONS = ['NA', 'JP'];
 const HEADERS = { 'User-Agent': 'fgo-solver-build' };
 const QUEST_TYPES = new Set(['free', 'event']);
+/** Story quests are only for the solver's quest list: nobody farms them. */
+const LISTED_TYPES = new Set([...QUEST_TYPES, 'main']);
 /** Field traits made for one event start here. */
 const EVENT_TRAITS = 94_000_000;
 const SERVANT_LIMIT = 4 * 1024 * 1024;
@@ -135,16 +137,19 @@ function questIndex(wars) {
     const quests = [];
     for (const spot of war.spots ?? []) {
       for (const q of spot.quests ?? []) {
-        if (!QUEST_TYPES.has(q.type)) continue;
+        if (!LISTED_TYPES.has(q.type)) continue;
+        // a phase may be only dialogue
+        const phases = q.type === 'main' ? q.phases.filter((p) => !q.phasesNoBattle?.includes(p)) : q.phases;
+        if (q.type === 'main' && (!phases.length || q.flags?.includes('noBattle'))) continue;
         quests.push({
-          id: q.id, name: q.name, type: q.type, phases: q.phases,
+          id: q.id, name: q.name, type: q.type, phases,
           ...(spot.name && { spot: spot.name }),
           ...(q.recommendLv && { lv: String(q.recommendLv) }),
           openedAt: q.openedAt, closedAt: q.closedAt,
         });
       }
     }
-    if (quests.length === 0) continue; // wars with only main/story quests are useless here
+    if (quests.length === 0) continue;
     out.push({
       warId: war.id,
       warName: (war.longName || war.name).replace(/\s*\n\s*/g, ' '),

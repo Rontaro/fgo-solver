@@ -65,7 +65,7 @@ export function waveHolds(raw: RawQuest): WaveHold[] {
         else if (!(state ? HARMLESS.has(what) || (passive && CHECKED_PASSIVE.has(what)) : HARMLESS_FUNCS.has(what))) why ??= whyOf(e.name, what);
       };
       const { skill1, skill2, skill3 } = e.skills ?? {};
-      for (const s of [skill1, skill2, skill3, e.noblePhantasm?.noblePhantasm]) for (const f of s?.functions ?? []) run(f, false);
+      for (const s of [skill1, skill2, skill3, e.noblePhantasm?.noblePhantasm, ...(e.aiSkills ?? [])]) for (const f of s?.functions ?? []) run(f, false);
       for (const s of [...(e.classPassive?.classPassive ?? []), ...(e.classPassive?.addPassive ?? [])]) for (const f of s.functions) run(f, true);
     });
     if (healUp) for (const a of after) { a.heal = Math.ceil(a.heal * (1 + healUp / 1000)); a.healPer = Math.ceil(a.healPer * (1 + healUp / 1000)); }

@@ -22,11 +22,19 @@ export interface RawEnemy {
   full?: number; grown?: { defUp: number; dmgCut: number };
   /** Active skills: never used in a 3T (enemies never act), read by enemy-turn.ts only. */
   skills?: { skill1?: RawSkill | null; skill2?: RawSkill | null; skill3?: RawSkill | null };
-  noblePhantasm?: { noblePhantasm?: RawSkill | null } | null;
+  noblePhantasm?: { noblePhantasm?: (RawSkill & { card?: string | number }) | null; noblePhantasmLv?: number } | null;
+  /** What only a long battle reads (engine/story.ts): who it is, how it attacks, and the bars behind this one (npcIds of the "shift" deck). */
+  npcId?: number; atk?: number; criticalRate?: number; chargeTurn?: number;
+  ai?: { aiId?: number; actPriority?: number; maxActNum?: number };
+  enemyScript?: { shift?: readonly number[]; leader?: boolean };
+  /** Skills its AI casts by itself (break skills, turn start...): not in Atlas's quest, put here by solverui/storyQuest.ts. */
+  aiSkills?: readonly RawSkill[];
   classPassive?: { classPassive?: readonly RawSkill[]; addPassive?: readonly RawSkill[] };
 }
 export interface RawStage {
   wave: number; enemyFieldPosCount?: number | null; call?: readonly number[];
+  /** Attacks of the whole side in a turn (3 when absent), and the turns given to win. */
+  enemyActCount?: number | null; turn?: number | null;
   /** 1-based field slots that are never refilled. */
   NoEntryIds?: readonly number[] | null;
   originalScript?: { enemyEntryOrder?: readonly number[]; enemyAutoTargetOrder?: readonly number[] } | null;
@@ -38,7 +46,15 @@ type Traits = readonly { id: number }[];
 export interface RawQuest {
   flags?: readonly string[]; stages: readonly RawStage[];
   /** isUseGrandBoard 1: the Grand boards and the two more CEs work here, which we do not model. */
-  extraDetail?: { isUseGrandBoard?: number | null } | null;
+  extraDetail?: { isUseGrandBoard?: number | null; overwriteEquipSkills?: { skills?: readonly { id: number; lv: number }[] } | null; aiNpc?: unknown; aiMultiNpc?: unknown } | null;
+  /** Story quests: the servants the game lends (solverui/npc.ts), whether only they may be the support, and who may not come. */
+  type?: string; isNpcOnly?: boolean;
+  supportServants?: readonly unknown[];
+  restrictions?: readonly { title?: string; dialogMessage?: string; noticeMessage?: string; restriction?: { name?: string } }[];
+  /** The waves as Atlas gives them, when the ones above were cut for a 3T (fetchQuest): what a long battle reads. */
+  whole?: readonly RawStage[];
+  /** Some enemy's AI could not be read. */
+  aiMissing?: true;
   /** Field traits: individuality, or battleBg + phaseIndividuality (see fieldTraitsOf). */
   individuality?: Traits; phaseIndividuality?: Traits | null; battleBg?: { individuality?: Traits } | null;
   /**
@@ -290,8 +306,9 @@ export function fieldTraitsOf(raw: RawQuest): number[] {
  * Atlas quest phase -> engine quest. Throws UnsupportedQuestError (with every
  * reason) for more reinforcements than a turn can clear, shift/call/change
  * decks and enemy passives that could reduce our damage or keep an enemy alive.
+ * warn: the reasons go there instead (long battles, which name them to the user).
  */
-export function questFromAtlas(atlas: RawQuest): Quest {
+export function questFromAtlas(atlas: RawQuest, warn?: string[]): Quest {
   const raw = splitRounds(atlas);
   const reasons: string[] = [];
   const immediate = raw.flags?.includes('enemyImmediateAppear') ?? false;
@@ -335,7 +352,8 @@ export function questFromAtlas(atlas: RawQuest): Quest {
         ...((own[i].immune.length || side.immune.length) && { immune: [...new Set([...own[i].immune, ...side.immune])] }),
       };
     }));
-  if (reasons.length) throw new UnsupportedQuestError([...new Set(reasons)]);
+  if (warn) warn.push(...new Set(reasons));
+  else if (reasons.length) throw new UnsupportedQuestError([...new Set(reasons)]);
   const fieldTraits = fieldTraitsOf(raw);
   return {
     waves, ...(layouts.some((l) => l) && { layouts }),

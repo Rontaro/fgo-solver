@@ -33,6 +33,9 @@ export function goalNeed(m: MatsData['servants'][string], rarity: number, now: L
   return to;
 }
 
+/** Everything is in the bag, coins included when they are known. */
+export const isReady = (s: Step): boolean => !s.done && s.need !== null && !s.lacks.size && (s.hasCoins ?? s.coins) >= s.coins;
+
 export const isDone = (now: Levels, goal: Goal): boolean =>
   now.lv >= goal.lv && goal.skillLv.every((l, i) => now.skillLv[i]! >= l) && APPENDS.every((k) => now[k] >= goal[k]);
 
@@ -45,6 +48,8 @@ export interface Step {
   grails: number;
   /** Coins for the append skills still closed. */
   coins: number;
+  /** Those in the bag; undefined = not known. */
+  hasCoins: number | undefined;
 }
 export interface Plan { steps: Step[]; /** For all the goals together. */ total: Map<number, number>; lacks: Map<number, number> }
 
@@ -60,6 +65,7 @@ export function planGoals(goals: readonly Goal[], owned: readonly OwnedServant[]
       goal, now, need, lacks, owned: owned.some((o) => o.collectionNo === no), done: isDone(now, goal),
       grails: rarity === undefined ? 0 : grailsBetween(rarity, now.lv, goal.lv),
       coins: APPEND_COINS * APPENDS.filter((k) => goal[k] > 0 && !now[k]).length,
+      hasCoins: owned.find((o) => o.collectionNo === no)?.coins,
     };
   });
   return { steps, total, lacks: missing(total, have) };

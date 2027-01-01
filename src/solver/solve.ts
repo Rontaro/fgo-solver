@@ -91,6 +91,8 @@ export interface Step {
   num?: number;
   target?: string;
   swap?: [number, number];
+  /** Long battles: who goes out and who comes in (places change when somebody falls). */
+  who?: [string, string];
   /**
    * NP steps: the turn's enemy target, a field slot at the start of the NPs.
    * Only on the turn's first NP step (one target per turn, as in the game);

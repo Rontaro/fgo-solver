@@ -312,8 +312,20 @@ export interface Look { ids: number[]; costume?: true; traits: number[] }
 /** Event bonus passive (Atlas extraPassive): active only in quests of these events. */
 export interface EventPassive { eventIds: number[]; effects: Effect[]; }
 
+/**
+ * What keeps our side alive (data/guard.ts), for long battles only (solver/story.ts).
+ * values: by skill / NP level, one when they are all the same: HP (heal, regen, maxHp, guts, dmgCut), permille
+ * (healPer, defUp, atkDown, gutsRatio) or 1 (invincible, evade, taunt). turns / count: -1 = no limit.
+ */
+export interface Guard {
+  kind: 'heal' | 'healPer' | 'regen' | 'maxHp' | 'defUp' | 'dmgCut' | 'invincible' | 'evade' | 'guts' | 'gutsRatio' | 'taunt' | 'atkDown';
+  target: TargetKind; values: number[]; turns: number; count: number;
+}
+
 export interface Skill {
   num: 1 | 2 | 3; cooldown: number[]; effects: Effect[];
+  /** What it does to keep the party alive; omitted when nothing. */
+  guard?: Guard[];
   /**
    * Effects of this skill we cannot model (same format as CompactServant.unsupported).
    * Non-empty = the skill is never used by the engine/solver (see usableServant);
@@ -404,6 +416,8 @@ export interface NoblePhantasm {
   hits: number[];          // npDistribution
   npRate: number[];        // npGain.np per npLv
   extra: Effect[];         // non-damage effects of the NP
+  /** What it does to keep the party alive, by NP level, at overcharge 1; omitted when nothing. */
+  guard?: Guard[];
   /** Effects of the NP we cannot model. Non-empty = the NP never fires (see usableServant); omitted when empty. */
   unsupported?: string[];
 }
@@ -425,6 +439,8 @@ export interface CompactServant {
   npNeedsAlly?: number[];
   /** For the servant's card in the catalog: its current NP (Atlas id), ATK and HP at the rarity's max level. */
   npId?: number; atkMax?: number; hpMax?: number;
+  /** HP at level 1: with hpMax, the HP at any level (engine/story.ts hpAt). */
+  hpBase?: number;
   skills: Skill[];
   passives: Effect[];
   eventPassives?: EventPassive[]; // omitted when empty
@@ -446,6 +462,8 @@ export interface CompactServant {
   /** Star weight (Atlas starAbsorb) and critical damage of its passives: who gets the stars, and what a critical does (4-turn search only). */
   starWeight?: number;
   crit?: CritUp[];
+  /** Hits of each face card (only long battles use them, for the NP they charge). */
+  cardHits?: Partial<Record<Card, number>>;
   np: NoblePhantasm | null;
   /**
    * The NP when it deals no damage (Castoria, Oberon, Merlin...), noDamage:
@@ -520,6 +538,11 @@ export interface CompactCE {
   /** Party cost (Atlas `cost`). */
   cost?: number;
   atkGrowth: number[];
+  /** HP it gives at level 1 and at its highest level; omitted when none. */
+  hp?: [number, number];
+  /** What it does to keep its holder or the party alive (base / MLB); omitted when nothing. */
+  guard?: Guard[];
+  guardMlb?: Guard[];
   effects: Effect[];
   effectsMlb: Effect[];
   /** Critical damage up (base / MLB), for the 4-turn search only. Omitted when none. */

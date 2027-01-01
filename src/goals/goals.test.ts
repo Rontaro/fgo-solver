@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MatsData } from '../events/mats';
 import { emptyRoster, importJson } from '../roster/store';
 import type { Goal, OwnedServant, Snapshot } from '../roster/types';
-import { goalNeed, goalOf, levelsOf, moved, newGoal, planGoals, progress, withGoal } from './goals';
+import { goalNeed, goalOf, isReady, levelsOf, moved, newGoal, planGoals, progress, withGoal } from './goals';
 
 const nine = (id: number): [number, number][][] => Array.from({ length: 9 }, (_, i) => [[id, i + 1]]);
 const m = { a: [[[1, 5]], [[1, 10]], [[2, 5]], [[2, 10]]], s: nine(3), p: nine(4) } as MatsData['servants'][string];
@@ -22,6 +22,13 @@ describe('goals', () => {
     expect([...goalNeed(m, 5, goal(7, { append2Lv: 9 }), goal(7, { append2Lv: 10, append5Lv: 3 }))]).toEqual([[4, 12]]);
     const { steps } = planGoals([goal(7, { append2Lv: 10, append5Lv: 1 })], [own({ append2Lv: 4 })], mats, () => 5);
     expect(steps[0]!.coins).toBe(120);
+  });
+
+  it('is ready only with enough coins, when they are known', () => {
+    const at = (coins?: number) => isReady(planGoals([goal(7, { append2Lv: 1 })], [own({ ...(coins !== undefined && { coins }) })], mats, () => 5).steps[0]!);
+    expect([at(), at(119), at(120)]).toEqual([true, false, true]);
+    const doc = { ...emptyRoster('JP'), servants: [own({ coins: 430 })] };
+    expect(importJson(JSON.stringify(doc), 'JP').servants[0]!.coins).toBe(430);
   });
 
   it('starts from the bottom for a servant that is not owned', () => {

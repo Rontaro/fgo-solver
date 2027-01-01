@@ -226,6 +226,8 @@ export interface TeamMember {
   fou: number; ce: CompactCE | null; ceLv: number; ceMlb: boolean; key: string;
   /** The art it is shown in, when chosen (one of Look.ids); absent = the best of its ascensions (looks.ts). */
   look?: number;
+  /** Its HP without the CE, when known (a story support): long battles only. */
+  hp?: number;
 }
 /**
  * Field layout of a wave with reinforcements. field: initial slot -> enemy
