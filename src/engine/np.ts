@@ -40,7 +40,7 @@ const extraVal = (e: Effect, ocLv: number, npLv: number): LevelVal => (e.oc ? e.
 export function specificRate(np: NoblePhantasm, selfTraits: readonly number[], enemy: Pick<Enemy, 'traits' | 'rarity' | 'status'>, pick: (t: number[][]) => number,
   selfRarity?: number, ownBuffs?: readonly Buff[] | 'max',
   statuses = (traits: readonly number[]) => enemy.status?.filter((t) => traits.includes(t)).length ?? 0): number {
-  if (np.seTraits && np.seMult && np.seTraits.some((tr) => enemy.traits.includes(tr))) return pick(np.seMult);
+  if (np.seTraits && np.seMult && np.seTraits[np.seAll ? 'every' : 'some']((tr) => enemy.traits.includes(tr))) return pick(np.seMult);
   if (np.rare) {
     const r = np.rare.onEnemy ? enemy.rarity : selfRarity;
     if (r !== undefined && np.rare.rarities.includes(r)) return pick(np.rare.mult);
@@ -73,6 +73,15 @@ function applyExtras(d: EffectDraft, extras: readonly Effect[], pre: boolean, oc
     if (!!e.pre !== pre || e.target === 'ptOne') continue;
     applyEffect(d, e, extraVal(e, ocLv, npLv), key, undefined, target);
   }
+}
+
+/** The back line after an NP that sends the one who fires it there (Miss Crane): last in line, her place free until the next turn; not when she is alone. */
+function stepsBack(state: BattleState, front: (BattleState['front'][number])[], np: NoblePhantasm, key: string): BattleState['back'] {
+  const i = front.findIndex((x) => x?.key === key);
+  if (i < 0 || !np.extra.some((e) => e.kind === 'retreat' && !e.deferred) || front.filter((x) => x).length < 2) return state.back;
+  const u = front[i]!;
+  front[i] = null;
+  return [...state.back, u];
 }
 
 /** What the others get of the gauge u0 has just spent on its NP (npShare: Solomon S2). */
@@ -115,6 +124,8 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   if (!np) throw new Error(`${unitKey} has no NP we model`);
   if (u0.gauge < 10000) throw new Error(`${unitKey} NP gauge below 100%`);
   if (!canNp(u0)) throw new Error(`${unitKey} cannot fire its NP (seal / stun)`);
+  const alone = u0.svt.npNeedsAlly;
+  if (alone && !front.some((x) => x && x.key !== unitKey && !x.svt.traits.some((t) => alone.includes(t)))) throw new Error(`${unitKey} needs another ally on the field for its NP`);
   if (np.noDamage) return fireEffectsOnly(state, front, ui, np);
 
   // Enemy indices (state.enemies) hit by the NP.
@@ -140,7 +151,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
 
   // The turn's target (single-target debuffs of the NP land on it).
   const turnTarget = np.aoe ? npTarget(state) : targets[0];
-  const pre: EffectDraft = { front, cond: state.cond, enemies: state.enemies, field: state.field };
+  const pre: EffectDraft = { front, cond: state.cond, enemies: state.enemies, field: state.field, mcCd: state.mcCd };
   applyExtras(pre, np.extra, true, ocLv, npLv, unitKey, turnTarget);
 
   const u = front[ui]!;
@@ -168,7 +179,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
     const damage = safe ? 0 : npDamage({
       atk: u.atk, mult, card: np.card, cardMod: m.cardMod,
       classAtk: a.classAtk, triangle: triangleOf(u, t, a.triangle), attribute: a.attribute,
-      atkMod: m.atkMod, defMod, npDmgMod: m.npDmgMod, powerMod: m.powerMod,
+      atkMod: m.atkMod, defMod, npDmgMod: m.npDmgMod + debuffSum(t, 'npResDown', np.card), powerMod: m.powerMod,
       seMult: se, dmgPlus: m.dmgPlus - (t.dmgCut ?? 0),
     });
     minMargin = Math.min(minMargin, damage / t.hp);
@@ -196,7 +207,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   }
   front[ui] = { ...u, buffs, gauge };
 
-  const post: EffectDraft = { front, cond: pre.cond, enemies, field: state.field };
+  const post: EffectDraft = { front, cond: pre.cond, enemies, field: state.field, mcCd: pre.mcCd };
   applyExtras(post, np.extra, false, ocLv, npLv, unitKey, turnTarget);
   // After-NP triggers on the shooter (afterNp buffs it had when it fired): once
   // per target hit, while the NP spends one count of the buff, as above
@@ -210,10 +221,11 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   // enemies holds the reserve too (full HP until it enters): every enemy dead
   // means field and reserve are empty.
   const after = post.enemies!;
+  const back = stepsBack(state, front, np, unitKey);
   // A unit that died (selfDeath) takes its auras with it.
   const died = front.some((x, i) => !x && state.front[i]);
   // cond: field traits an extra changed (addField, subField).
-  const next = refillField({ ...state, front, cond: post.cond, enemies: after, npsFired: state.npsFired + 1,
+  const next = refillField({ ...state, front, back, mcCd: post.mcCd!, cond: post.cond, enemies: after, npsFired: state.npsFired + 1,
     starsNext: Math.min(MAX_STARS, npStars(state, np.extra, ocLv, npLv) + (fromLevel(u, np.levels?.stars?.from) ? np.levels!.stars!.value : 0)) });
   return { state: died ? syncAuras(next) : next, killedAll: after.every((e) => e.hp <= 0), minMargin };
 }
@@ -229,12 +241,13 @@ function fireEffectsOnly(state: BattleState, front: (BattleState['front'][number
   const u0 = front[ui]!;
   const ocLv = Math.max(1, Math.min(5, Math.floor(u0.gauge / 10000) + state.npsFired));
   front[ui] = { ...u0, gauge: 0 };
-  const d: EffectDraft = { front, cond: state.cond, enemies: state.enemies, field: state.field };
+  const d: EffectDraft = { front, cond: state.cond, enemies: state.enemies, field: state.field, mcCd: state.mcCd };
   const target = npTarget(state);
   applyExtras(d, np.extra, true, ocLv, u0.npLv, u0.key, target);
   applyExtras(d, np.extra, false, ocLv, u0.npLv, u0.key, target);
   shareSpent(front, u0);
+  const back = stepsBack(state, front, np, u0.key);
   const died = front.some((x, i) => !x && state.front[i]);
-  const next = refillField({ ...state, front, cond: d.cond, enemies: d.enemies!, npsFired: state.npsFired + 1, starsNext: npStars(state, np.extra, ocLv, u0.npLv) });
+  const next = refillField({ ...state, front, back, mcCd: d.mcCd!, cond: d.cond, enemies: d.enemies!, npsFired: state.npsFired + 1, starsNext: npStars(state, np.extra, ocLv, u0.npLv) });
   return { state: died ? syncAuras(next) : next, killedAll: false, minMargin: Infinity };
 }

@@ -264,7 +264,7 @@ describe('convertFunctions', () => {
     // Removing every positive buff (Hassan of the Hundred S3): the clearBuffs demerit.
     expect(run([func('subState', 'self', {}, { traitVals: [{ id: 3004 }] })]).out).toEqual([{ kind: 'clearBuffs', target: 'self', lv: [{ value: 1, turns: -1, count: -1 }] }]);
     // Removing buffs of some other kind (a trait we do not track) stays unsupported.
-    expect(run([func('subState', 'self', {}, { traitVals: [{ id: 2386 }] })]).unsupported).toEqual(['func:subState']);
+    expect(run([func('subState', 'self', {}, { traitVals: [{ id: 99999 }] })]).unsupported).toEqual(['func:subState']);
   });
   it('ptOtherFull maps to ptOther (backline buff dropped: conservative)', () => {
     expect(run([buff('upAtk', 'ptOtherFull')]).out[0].target).toBe('ptOther');
@@ -340,7 +340,7 @@ describe('convertFunctions', () => {
     // Removing every positive buff (Hassan of the Hundred S3): the clearBuffs demerit.
     expect(run([func('subState', 'self', {}, { traitVals: [{ id: 3004 }] })]).out).toEqual([{ kind: 'clearBuffs', target: 'self', lv: [{ value: 1, turns: -1, count: -1 }] }]);
     // Removing buffs of some other kind (a trait we do not track) stays unsupported.
-    expect(run([func('subState', 'self', {}, { traitVals: [{ id: 2386 }] })]).unsupported).toEqual(['func:subState']);
+    expect(run([func('subState', 'self', {}, { traitVals: [{ id: 99999 }] })]).unsupported).toEqual(['func:subState']);
     expect(run([func('subState', 'self')]).unsupported).toEqual(['func:subState']);
     // Removing debuffs only (traitVals = buffNegativeEffect): matters to an NP that counts them (Typhon Ephemeros).
     expect(run([func('subState', 'self', {}, { traitVals: [{ id: 3005 }] })])).toEqual({ out: [expect.objectContaining({ kind: 'cleanse', target: 'self' })], unsupported: [] });

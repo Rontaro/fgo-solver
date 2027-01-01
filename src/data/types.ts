@@ -97,6 +97,16 @@ export type EffectKind =
   // Instant death (NoblePhantasm.deaths): the holder's chance up (Atlas upGrantInstantdeath), an enemy's
   // resistance down (upNonresistInstantdeath, one of Enemy.debuffs).
   | 'deathUp' | 'deathResDown'
+  // NP damage resistance of an enemy down (Atlas downDefenceNpdamage, François Prélati's NP): adds to our NP damage up.
+  | 'npResDown'
+  // Max HP down, or HP taken without killing (Atlas subMaxhp, lossHpPerSafe): at least 1 is left. Only read by lossHp.
+  | 'hpDown'
+  // Fills the gauge Effect.gauge of its holder at battle start (Atlas addBattlePoint on a CE: Space Ereshkigal's).
+  | 'points'
+  // The holder's class becomes that of the targeted enemy (Atlas overwriteBattleclass, Kazuradrop S3), among OWN_CLASSES.
+  | 'ownClass'
+  // Every Mystic Code skill that is ready waits `value` turns more (Atlas extendUserEquipSkill, Kingprotea Alter's NP).
+  | 'mcDelay'
   // The holder's debuffs land more easily (Atlas upGrantstate on debuffs, permille: Item Construction, Oberon's aura for the
   // whole party): taken off what the enemy resists (Enemy.resist).
   | 'debuffUp'
@@ -151,6 +161,14 @@ export interface Effect {
   whenField?: number[];
   /** afterNp: the effects on the holder after each of its NPs (same level index as lv). */
   then?: Effect[];
+  /** ptOther: only the first of them on the field (Atlas ptSelfAnotherFirst: Miss Crane's NP). */
+  first?: true;
+  /** Skill with two outcomes (Atlas script condBranchSkillInfo): only when it is used on its caster, or on another. */
+  branch?: 'self' | 'other';
+  /** The value counts once per Mystic Code skill that is ready, at most this many (Kingprotea Alter's NP). */
+  perMc?: number;
+  /** points: which gauge (Points.id). */
+  gauge?: number;
   /** shortenSkill: only this skill of the target (Aesc's NP: S3); absent = all of them. */
   skill?: 1 | 2 | 3;
   /** buffRate: the buff traits it amplifies (Atlas script.UpBuffRateBuffIndiv). */
@@ -279,7 +297,7 @@ export interface CritUp { target: 'self' | 'ptOne' | 'ptAll' | 'ptOther'; lv: Le
  * phases: the points each level asks for, from level 1. A friend's support has
  * no gauge at all: level 0. Not counted: Command Spells.
  */
-export interface Points { bond: number; first: number; card: number; brave: number; front: number; field?: { trait: number; add: number }; skill: number; mc: number; oc: number[]; phases: number[] }
+export interface Points { /** Atlas battlePointId. */ id: number; bond: number; first: number; card: number; brave: number; front: number; field?: { trait: number; add: number }; skill: number; mc: number; oc: number[]; phases: number[] }
 
 /**
  * Traits a servant has only in some of its arts (Atlas ascensionAdd.individuality), on top of CompactServant.traits.
@@ -323,6 +341,10 @@ export interface Skill {
    * (i18n npType); effects may be empty (critical strength).
    */
   options?: { pick: string; effects: Effect[] }[];
+  /** What it needs to be used (Atlas script NP_HIGHER, STAR_HIGHER): its caster's gauge, and the stars on hand, of which it spends `spend`. */
+  needs?: { gauge?: number; stars?: number; spend?: number };
+  /** Cooldown it starts the battle with (Atlas script battleStartRemainingTurn: Aesc S3). */
+  firstCd?: number[];
   /** Critical damage up it gives (4-turn search only). Omitted when none. */
   crit?: CritUp[];
   /** Whose face cards stay out of this turn's hand (Atlas donotSelectCommandcard: C.I.E.L S3, Altria (Ruler) S3). NPs are not touched. */
@@ -337,6 +359,8 @@ export interface NoblePhantasm {
   mult: number[][];        // [ocLv-1][npLv-1], permille
   seMult?: number[][];     // supereffective multiplier, permille
   seTraits?: number[];
+  /** seTraits must all be on the enemy (damageNpAndOrCheckIndividuality: XX Alter's Saber servants). */
+  seAll?: true;
   /**
    * damageNpIndividualSum: specific rate = base + count * step (capped at max
    * counts when max > 0) when count > 0, else 1000. count = traits of the
@@ -390,6 +414,11 @@ export interface CompactServant {
   /** Party cost (Atlas `cost`). */
   cost?: number;
   atkGrowth: number[];
+  /**
+   * Its NP sacrifices an ally: it cannot be fired with none on the field but those with one of these traits (Atlas
+   * donotNobleCondMismatch, Chen Gong).
+   */
+  npNeedsAlly?: number[];
   /** For the servant's card in the catalog: its current NP (Atlas id), ATK and HP at the rarity's max level. */
   npId?: number; atkMax?: number; hpMax?: number;
   skills: Skill[];

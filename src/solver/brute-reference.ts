@@ -27,7 +27,7 @@ export function bruteMinActions(team: readonly TeamMember[], mc: CompactMC, mcLv
   const plainMcs = mc.skills.flatMap((_, i) => (swapMcs.includes(i) ? [] : [i]));
   const memo = new Map<string, number>();
   const key = (s: BattleState) => JSON.stringify(
-    [s.wave, s.front, s.back, s.enemies.map((e) => e.hp), s.field, s.mcCd, s.swapped, s.stars, s.starsNext],
+    [s.wave, s.front, s.back, s.enemies.map((e) => e.hp), s.field, s.mcCd, s.swapped, s.stars, s.starsNext, s.cond.fieldTraits],
     (k, v) => (k === 'svt' ? undefined : v),
   );
   // One target per turn, chosen before the NPs: every living field slot, then
@@ -38,8 +38,9 @@ export function bruteMinActions(team: readonly TeamMember[], mc: CompactMC, mcLv
   };
   const fire = (s: BattleState, used: number, depth: number, out: BattleState[]) => {
     s.front.forEach((u, slot) => {
-      if (!u || !u.svt.np || used & (1 << slot) || u.gauge < 10000 || depth >= 3) return;
-      const r = fireNp(s, u.key);
+      if (!u || !(u.svt.np ?? u.svt.supportNp) || used & (1 << slot) || u.gauge < 10000 || depth >= 3) return;
+      let r: ReturnType<typeof fireNp>;
+      try { r = fireNp(s, u.key); } catch { return; } // sealed, asleep, or nobody to fire it with
       if (r.killedAll) out.push(r.state); else fire(r.state, used | (1 << slot), depth + 1, out);
     });
   };
@@ -51,7 +52,7 @@ export function bruteMinActions(team: readonly TeamMember[], mc: CompactMC, mcLv
       for (const sk of u.svt.skills) {
         const id = u.key + sk.num;
         if (done.has(id) || u.cd[sk.num - 1] > 0) continue;
-        const tg = sk.effects.some((e) => e.target === 'ptOne') ? frontKeys(s) : [undefined];
+        const tg = sk.effects.some((e) => e.target === 'ptOne' || e.branch) ? frontKeys(s) : [undefined];
         const opts = tg.map((t) => (x: BattleState) => castSkill(x, u.key, sk.num, t));
         // The NP type a skill asks for.
         if (sk.effects.some((e) => e.kind === 'npType')) opts.push(...typesOf(u.svt).filter((y) => y.np).flatMap((y) => tg.map((t) => (x: BattleState) => castSkill(x, u.key, sk.num, t, false, y.pick))));

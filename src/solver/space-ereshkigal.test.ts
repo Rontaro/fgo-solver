@@ -28,7 +28,7 @@ describe('Space Ereshkigal', () => {
   it('can be used, every skill and the NP', () => {
     expect(eresh.unsupported).toEqual([]);
     expect([...eresh.skills.map((k) => k.unsupported), eresh.np!.unsupported]).toEqual([undefined, undefined, undefined, undefined]);
-    expect(eresh.points).toEqual({ bond: 5, first: 2, card: 3, brave: 6, front: 5, field: { trait: 2039, add: 10 }, skill: 3, mc: 5, oc: [0, 5, 10, 15, 20], phases: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90] });
+    expect(eresh.points).toEqual({ id: expect.any(Number), bond: 5, first: 2, card: 3, brave: 6, front: 5, field: { trait: 2039, add: 10 }, skill: 3, mc: 5, oc: [0, 5, 10, 15, 20], phases: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90] });
   });
   it('fills her gauge: starting in front, the shore, her skills, a Mystic Code skill on her', () => {
     const team = [member(eresh, 'E'), member(castoria, 'a')];

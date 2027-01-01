@@ -2,7 +2,7 @@
 // compact JSON to public/data/{NA,JP}/. Reuses src/data/compact.ts via
 // Node 24's built-in type stripping (no flag, no tsx).
 import { writeFile, readFile, mkdir, stat } from 'node:fs/promises';
-import { compactServant, compactCE, compactMC, triggerSkillIds, partUnsupported } from '../src/data/compact.ts';
+import { compactServant, compactCE, compactMC, triggerSkillIds, branchSkillIds, partUnsupported } from '../src/data/compact.ts';
 import { buildClassConstants, classGaps } from '../src/data/constants.ts';
 import { readBoardMaps, readClassBoards, readGrandGroups } from '../src/data/boards.ts';
 import { readDrops } from '../src/events/drops.ts';
@@ -53,6 +53,7 @@ async function triggerLookup(region, hash, entities) {
   let fetched = 0, missing = 0;
   let ids = new Set();
   for (const f of functionsOf(entities)) for (const id of triggerSkillIds(f)) ids.add(id);
+  for (const e of entities) for (const s of e.skills ?? []) for (const id of branchSkillIds(s)) ids.add(id);
   for (let depth = 0; depth < TRIGGER_DEPTH && ids.size; depth++) {
     const next = new Set();
     const queue = [...ids];
