@@ -16,8 +16,8 @@ describe('a quest as a long battle', () => {
     expect(barsIn(ivan)).toBe(3);
     expect(foe!.bars.map((b) => [b.enemy.hp, b.atk])).toEqual([[245005, 11000], [309229, 12000], [356803, 12500]]);
     expect(foe!.bars[0]).toMatchObject({ crit: 150, charge: 5, acts: 3, np: { aoe: true, mult: 5000 } });
-    // the invincible of his third skill is only there on the last bar
-    expect(foe!.bars.map((b) => b.why?.what)).toEqual([undefined, undefined, 'invincible']);
+    // his third skill, Emergency Prerogative A (464550, invincible), is there on every bar
+    expect(foe!.bars.map((b) => b.why?.what)).toEqual(['invincible', 'invincible', 'invincible']);
     expect(q.waves[0]!.field).toEqual([-1, 0, -1]);
   });
   it('the same quest is still refused as a 3T', () => expect(() => questFromAtlas(ivan)).toThrow(/shift deck/));
