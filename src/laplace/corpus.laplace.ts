@@ -123,7 +123,7 @@ describe.skipIf(!existsSync(`${DIR}/corpus.json`))('Laplace corpus', () => {
         const key = `${i < 3 ? 'f' : 'b'}${i < 3 ? i : i - 3}`;
         if (!sv || !steps.some((st) => st.kind === 'np' && st.unit === key)) return;
         const np = (l.rawServant(sv.svtId)?.noblePhantasms ?? []).find((n: any) => n.id === sv.tdId);
-        if (np?.functions.some((f: any) => f.funcType === 'instantDeath')) row.drops!.push(`${row.keyName!.get(key)} np: instantDeath`);
+        if (np?.functions.some((f: any) => f.funcType === 'instantDeath') && !built.team.find((m) => m.key === key)?.svt.np?.levels?.death) row.drops!.push(`${row.keyName!.get(key)} np: instantDeath`);
       });
       if (SOLVE_MS > 0 && row.replay.ok) {
         const r = solve(b.team, b.mc, b.mcLv, b.quest, l.constants, { maxMs: SOLVE_MS, maxSolutions: 1 });
