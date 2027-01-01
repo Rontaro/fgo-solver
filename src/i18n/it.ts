@@ -341,7 +341,7 @@ export const it: Messages = {
     holdAbout: "Una wave resta viva un turno in più e la finiscono le carte normali o un'altra NP.",
     holdRunning: 'Cerco una linea in 4 turni...',
     holdTitle: 'In 4 turni',
-    holdWarn: 'Probabile, non sicuro: i nemici rimasti attaccano una volta e il sito non calcola i danni che fanno. Le percentuali contano tutte le mani di carte possibili, senza critici e col danno minimo.',
+    holdWarn: 'Probabile, non sicuro: i nemici rimasti attaccano una volta e il sito non calcola i danni che fanno. Le percentuali contano tutte le mani di carte possibili giocate nell\'ordine migliore, catene comprese, col danno minimo. I critici contano solo con le stelle date di sicuro da skill, NP e CE: quelle prodotte dai tuoi colpi sono in più.',
     holdNone: 'Neanche in 4 turni: nessuna linea trovata.',
     holdNoneTime: 'Nessuna linea in 4 turni trovata nel tempo dato. Con un tempo massimo più lungo la ricerca va più a fondo.',
     holdBlocked: (wave, name, what) => `La wave ${wave} non si può lasciare viva: ${name} ${what}.`,
@@ -788,7 +788,7 @@ export const it: Messages = {
     limits: {
       heading: 'Limiti',
       intro: 'Cosa il solver non fa, così sai quando ricontrollare:',
-      npOnly: 'Solo NP. Carte normali, critici e Brave chain non vengono mai usati, anche quando nella pratica potrebbero aiutare.',
+      npOnly: 'Solo NP. Carte normali, critici e Brave chain non vengono mai usati in un 3T, anche quando nella pratica potrebbero aiutare. Li conta solo "Prova in 4 turni".',
       unsupported: 'Servant, skill, NP o CE sono segnati "non simulabile" o "parziale" quando uno dei loro effetti non è ancora modellato. Quelli "non simulabili" non si possono usare; per quelli "parziali" le parti elencate vengono ignorate. Lo strumento non tira mai a indovinare un effetto.',
       any: 'Le ricerche con slot "Libero" hanno un limite di tempo e non sono esaustive: non trovare nulla non prova che non esista una soluzione.',
       support: 'I support sono considerati a lv 90, NP1, skill 10/10/10 e fou 1000. I support reali possono essere più forti.',

@@ -240,6 +240,13 @@ export interface EventBonus { eventId: number; item: number; kind: 'drop' | 'dro
 export type FarmKind = 'bond' | 'qp' | 'fp' | 'mc' | 'exp';
 export interface Farm { kind: FarmKind; value: number; flat?: true; traits?: number[]; eventId?: number }
 
+/**
+ * Critical damage up (Atlas upCriticaldamage; negative: downCriticaldamage), in
+ * permille. Kept apart from Effect: only the face cards of the 4-turn search
+ * read it (engine/cards.ts), the 3T search never sees it.
+ */
+export interface CritUp { target: 'self' | 'ptOne' | 'ptAll' | 'ptOther'; lv: LevelVal[]; cards?: Card[] }
+
 /** Event bonus passive (Atlas extraPassive): active only in quests of these events. */
 export interface EventPassive { eventIds: number[]; effects: Effect[]; }
 
@@ -276,6 +283,10 @@ export interface Skill {
    * (i18n npType); effects may be empty (critical strength).
    */
   options?: { pick: string; effects: Effect[] }[];
+  /** Critical damage up it gives (4-turn search only). Omitted when none. */
+  crit?: CritUp[];
+  /** Whose face cards stay out of this turn's hand (Atlas donotSelectCommandcard: C.I.E.L S3, Altria (Ruler) S3). NPs are not touched. */
+  noCards?: 'ptOther' | 'ptOne' | 'ptOneOther';
   /** The skill asks for the type of the NP (CompactServant.npTypes): how many the game offers, the ones we leave out included. */
   npPick?: number;
 }
@@ -345,6 +356,9 @@ export interface CompactServant {
   append5?: number[];
   /** The five face cards (only the 4-turn search uses them, engine/cards.ts). Omitted when not five known ones. */
   cards?: Card[];
+  /** Star weight (Atlas starAbsorb) and critical damage of its passives: who gets the stars, and what a critical does (4-turn search only). */
+  starWeight?: number;
+  crit?: CritUp[];
   np: NoblePhantasm | null;
   /**
    * The NP when it deals no damage (Castoria, Oberon, Merlin...), noDamage:
@@ -415,6 +429,9 @@ export interface CompactCE {
   atkGrowth: number[];
   effects: Effect[];
   effectsMlb: Effect[];
+  /** Critical damage up (base / MLB), for the 4-turn search only. Omitted when none. */
+  crit?: CritUp[];
+  critMlb?: CritUp[];
   unsupported: string[];
   /** Event drop / point bonuses (base / MLB), omitted when none. */
   bonus?: EventBonus[];

@@ -1,7 +1,7 @@
-import type { CompactMC, Constants } from '../data/types';
-import { afterCards, cardOdds } from '../engine/cards';
+import type { CompactMC, Constants, CritUp } from '../data/types';
+import { afterCards, cardOdds, cardPower, type CardTurn, type CritBuff, type Fired } from '../engine/cards';
 import type { WaveHold, Why } from '../engine/enemy-turn';
-import { endTurn, initBattle, layoutOf, nextWave, refillField, type BattleState, type Enemy, type Quest, type TeamMember, type WaveLayout } from '../engine/state';
+import { castBlocked, endTurn, initBattle, layoutOf, nextWave, refillField, type BattleState, type Enemy, type Quest, type TeamMember, type WaveLayout } from '../engine/state';
 import { countingTries, landingOdds, likelyQuest, MIN_CHANCE } from './likely';
 import { solve, stepBattle, type Solution, type Step } from './solve';
 
@@ -17,9 +17,14 @@ import { solve, stepBattle, type Solution, type Step } from './solve';
  * themselves (engine/enemy-turn.ts), and the share of hands whose cards finish
  * it (engine/cards.ts). Only what clears that is reported.
  *
+ * The 3T search gives no reason to use a skill on a turn of cards, so when they
+ * are not enough in every hand the skills and NPs still ready are tried there
+ * (helpCards): buffs, stars, critical damage, a hand of one servant's cards.
+ *
  * Not modelled: the enemies' attacks and what they do to our side (a line is
  * likely, not certain). Our debuffs on the wave are taken as gone after its
- * first turn, and the NP charged by the cards is not counted.
+ * first turn, and neither the NP charged by the cards nor the stars dropped by
+ * our hits are counted.
  */
 
 /** wave: the held one (0-based: its turns are wave and wave + 1). left: each enemy's HP before the second turn (0 = dead). share: how much of the wave's HP that is (0..1). odds: share of hands (0..1) that finish it, 1 when the NPs do or any hand does. */
@@ -29,6 +34,8 @@ export interface HoldSolution extends Solution { hold: Hold }
 const sum = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
 /** Lines that need a luckier hand than this are not shown. */
 const MIN_ODDS = 0.5;
+/** Time to look for skills that help the cards of one line. */
+const HELP_MS = 400;
 
 /** The quest with wave w twice, so that turns, cooldowns and "last wave" skills count the extra turn. */
 const twice = (q: Quest, w: number): Quest => {
@@ -56,11 +63,52 @@ function secondTurn(s: BattleState, q: Quest, w: number, after: WaveHold['after'
   return nextWave(endTurn({ ...f, enemies: f.enemies.map((e) => ({ ...e, hp: 0 })) }), played, constants);
 }
 
+/** Critical damage ups on the field: until = the last turn (0-based) they count. */
+type Crits = (CritBuff & { until: number })[];
+/** The ones every member starts with: passives and CEs (party-wide ones from the front line's and its own, as at battle start). */
+function startCrits(s: BattleState, team: readonly TeamMember[]): Crits {
+  const front = s.front.flatMap((u) => (u ? [u.key] : []));
+  return team.flatMap((m): Crits => {
+    const all: [CritUp, number][] = (m.svt.crit ?? []).map((c): [CritUp, number] => [c, c.lv.length - 1]);
+    if (m.ce) for (const c of (m.ceMlb ? m.ce.critMlb : m.ce.crit) ?? []) all.push([c, 0]);
+    return all.flatMap(([c, i]) => given(c, i, 0, m.key, undefined, c.target === 'self' ? [m.key] : front));
+  });
+}
+function given(c: CritUp, lv: number, turn: number, caster: string | undefined, target: string | undefined, front: readonly string[]): Crits {
+  const v = c.lv[Math.min(lv, c.lv.length - 1)]!;
+  const to = c.target === 'self' ? [caster] : c.target === 'ptOne' ? [target] : c.target === 'ptOther' ? front.filter((k) => k !== caster) : front;
+  return v.value ? to.flatMap((key) => (key ? [{ key, value: v.value, ...(c.cards && { cards: c.cards }), until: v.turns < 0 ? Infinity : turn + v.turns - 1 }] : [])) : [];
+}
+/** What a step changes for the cards of turn t, besides the state (before it). */
+function noteStep(s: BattleState, st: Step, mc: CompactMC, mcLv: number, t: number, crits: Crits, turn: { fired: Fired[]; out: Set<string> }): void {
+  const u = s.front.find((x) => x?.key === st.unit), front = s.front.flatMap((x) => (x ? [x.key] : []));
+  if (st.kind === 'np') {
+    const np = u?.svt.np ?? u?.svt.supportNp;
+    if (u && np) turn.fired.push({ key: u.key, card: np.card });
+    return;
+  }
+  const k = st.kind === 'mc' ? mc.skills[st.num! - 1] : u?.svt.skills.find((x) => x.num === st.num);
+  if (!castBlocked(s.front, u)) for (const c of k?.crit ?? []) crits.push(...given(c, (st.kind === 'mc' ? mcLv : u!.skillLv[st.num! - 1]!) - 1, t, u?.key, st.target, front));
+  if (k?.noCards === 'ptOther') for (const x of front) { if (x !== u?.key) turn.out.add(x); }
+  else if (k?.noCards && st.target) turn.out.add(st.target);
+}
+
+/** The turn of cards, just before they are played. */
+interface AtCards { s: BattleState; turn: CardTurn }
+
 export type HoldSimulation = { ok: true; margins: number[]; hold: Hold } | { ok: false; reason: string };
 
 /** Plays a line where wave `wave` takes two turns. margins: by wave, the held one on what was left of it. */
 export function simulateHold(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
   turns: readonly (readonly Step[])[], wave: number, holds: readonly WaveHold[], onWave?: (enemies: readonly Enemy[]) => void): HoldSimulation {
+  const r = play(team, mc, mcLv, quest, constants, turns, wave, holds, onWave);
+  if (r.ok && r.hold.odds < MIN_ODDS) return { ok: false, reason: `the cards finish wave ${wave + 1} in ${Math.round(r.hold.odds * 100)}% of the hands` };
+  return r;
+}
+
+/** simulateHold, whatever the odds. atCards: looks at the turn of cards instead of working its odds out (then 0). */
+function play(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
+  turns: readonly (readonly Step[])[], wave: number, holds: readonly WaveHold[], onWave?: (enemies: readonly Enemy[]) => void, atCards?: (x: AtCards) => void): HoldSimulation {
   const h = holds[wave];
   if (!h || h.why) return { ok: false, reason: h?.why ? `${h.why.name}: ${h.why.what}` : 'no such wave' };
   if (turns.length !== quest.waves.length + 1) return { ok: false, reason: `${turns.length} turns for ${quest.waves.length} waves` };
@@ -68,9 +116,11 @@ export function simulateHold(team: readonly TeamMember[], mc: CompactMC, mcLv: n
   let left: number[] = [], odds = 1;
   try {
     let s = initBattle(team, mc, mcLv, q, constants);
+    const crits = startCrits(s, team);
     for (let t = 0; t < turns.length; t++) {
-      const start = s.enemies;
+      const start = s.enemies, turn = { fired: [] as Fired[], out: new Set<string>() };
       for (const st of turns[t]!) {
+        if (t <= wave + 1) noteStep(s, st, mc, mcLv, t, crits, turn);
         const r = stepBattle(s, st, mc, mcLv);
         if (typeof r === 'string') return { ok: false, reason: r };
         s = r;
@@ -84,8 +134,8 @@ export function simulateHold(team: readonly TeamMember[], mc: CompactMC, mcLv: n
         continue;
       }
       if (alive && t === wave + 1) {
-        odds = cardOdds(s, s.npsFired);
-        if (odds < MIN_ODDS) return { ok: false, reason: `the cards finish wave ${wave + 1} in ${Math.round(odds * 100)}% of the hands` };
+        const now: CardTurn = { ...turn, crits: crits.filter((c) => c.until >= t) };
+        if (atCards) { atCards({ s, turn: now }); odds = 0; } else odds = cardOdds(s, now);
         s = { ...afterCards(s), enemies: s.enemies.map((e) => ({ ...e, hp: 0 })) };
       } else if (alive) return { ok: false, reason: `wave ${(t > wave ? t - 1 : t) + 1} not cleared` };
       onWave?.(s.enemies);
@@ -98,13 +148,79 @@ export function simulateHold(team: readonly TeamMember[], mc: CompactMC, mcLv: n
   }
 }
 
+/**
+ * The line with what is still ready used on the turn of cards, when that makes
+ * them finish the wave more often; the line itself when nothing helps. A skill
+ * the later waves need is left for them: every try is played to the end.
+ */
+function helpCards(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
+  turns: Step[][], wave: number, holds: readonly WaveHold[], until: number): Step[][] {
+  const run = (l: Step[][], atCards?: (x: AtCards) => void) => play(team, mc, mcLv, quest, constants, l, wave, holds, undefined, atCards);
+  const look = (l: Step[][]): AtCards | null => { let at: AtCards | null = null; const r = run(l, (x) => { at = x; }); return r.ok ? at : null; };
+  const odds = (l: Step[][]) => { const r = run(l); return r.ok ? r.hold.odds : -1; };
+  const t = wave + 1, late = () => performance.now() > until;
+  const start = look(turns), base = start ? odds(turns) : 1;
+  if (!start || base >= 1) return turns;
+  /** A skill goes before the turn's NPs. */
+  const withSkill = (l: Step[][], st: Step) => l.map((x, i) => { if (i !== t) return x; const at = x.findIndex((y) => y.kind === 'np'); return at < 0 ? [...x, st] : [...x.slice(0, at), st, ...x.slice(at)]; });
+  const front = start.s.front.flatMap((u) => (u ? [u] : [])), tries: Step[][] = [];
+  const aimed = (st: Step, one: boolean) => tries.push(one ? front.map((u) => ({ ...st, target: u.key })) : [st]);
+  for (const u of front) for (const k of u.svt.skills) {
+    if (u.cd[k.num - 1]! > 0 || k.options || k.npPick || k.effects.some((e) => e.kind === 'orderChange')) continue;
+    aimed({ kind: 'skill', unit: u.key, num: k.num }, k.noCards === 'ptOne' || k.noCards === 'ptOneOther' || [...k.effects, ...(k.crit ?? [])].some((e) => e.target === 'ptOne'));
+  }
+  mc.skills.forEach((k, i) => {
+    if ((start.s.mcCd[i] ?? 1) > 0 || k.effects.some((e) => e.kind === 'orderChange')) return;
+    aimed({ kind: 'mc', num: i + 1 }, [...k.effects, ...(k.crit ?? [])].some((e) => e.target === 'ptOne'));
+  });
+  // By what an average card then does: cheap, and it sees each skill of a pair (stars, then critical damage) once the other is in.
+  const added: Step[] = [];
+  let line = turns, power = cardPower(start.s, start.turn);
+  for (let again = true; again && !late();) {
+    again = false;
+    for (let i = tries.length - 1; i >= 0 && !late(); i--) {
+      let best: { line: Step[][]; st: Step; power: number } | null = null;
+      for (const st of tries[i]!) {
+        const l = withSkill(line, st), at = look(l), p = at ? cardPower(at.s, at.turn) : 0;
+        if (p > power * 1.001 && p > (best?.power ?? 0)) best = { line: l, st, power: p };
+      }
+      if (!best) continue;
+      ({ line, power } = best); added.push(best.st); tries.splice(i, 1); again = true;
+    }
+  }
+  let top = line === turns ? base : odds(line);
+  // The gauge those skills filled may fire an NP first: it takes a card's place, and is part of the chain.
+  for (const u of look(line)?.s.front ?? []) {
+    if (!u || u.gauge < 10000 || late() || top >= 1 || !(u.svt.np ?? u.svt.supportNp)) continue;
+    const l = line.map((x, i) => (i === t ? [...x, { kind: 'np' as const, unit: u.key }] : x)), o = odds(l);
+    if (o > top + 1e-9) { line = l; top = o; }
+  }
+  // A cast that fills a gauge only matters when its NP fires: try it for the ones that fall short.
+  for (const u of front) {
+    if (late() || top >= 1 || !u.svt.np || u.gauge >= 10000) continue;
+    for (const one of tries.flat()) {
+      if (one.target && one.target !== u.key) continue;
+      const l = withSkill(line, one).map((x, i) => (i === t ? [...x, { kind: 'np' as const, unit: u.key }] : x)), o = odds(l);
+      if (o > top + 1e-9) { line = l; top = o; added.push(one); break; }
+    }
+  }
+  if (top <= base + 1e-9) return turns;
+  // What changes nothing in the end goes.
+  for (const st of added) {
+    if (late()) break;
+    const l = line.map((x, i) => (i === t ? x.filter((y) => y !== st) : x));
+    if (odds(l) >= top - 1e-9) line = l;
+  }
+  return line;
+}
+
 /** A way to cut a wave in two: the solver's quest; bare: the second turn is the battle's last and has no NP (the quest stops at the first one). */
 interface Cut { wave: number; quest: Quest; aim?: number; bare?: true }
 
 /** Roughly what three cards of the team's strongest attacker do, buffs and class aside: the first guess of what may be left. */
-const cardPower = (team: readonly TeamMember[]) => Math.max(...team.map((m) => (m.svt.atkGrowth[m.lv - 1] ?? 0) + m.fou)) * 0.8;
+const teamPower = (team: readonly TeamMember[]) => Math.max(...team.map((m) => (m.svt.atkGrowth[m.lv - 1] ?? 0) + m.fou)) * 0.8;
 
-function cuts(quest: Quest, w: number, after: WaveHold['after'], power: number): { cards: Cut[]; nps: Cut[] } {
+function cuts(quest: Quest, w: number, after: WaveHold['after'], power: number, crits: boolean): { cards: Cut[]; nps: Cut[] } {
   const es = quest.waves[w]!, lay = layoutOf(quest, w), q = twice(quest, w), cards: Cut[] = [], nps: Cut[] = [];
   const put = <T,>(l: readonly T[], x: T, y: T) => [...l.slice(0, w), x, y, ...l.slice(w + 2)];
   /** The wave with only these HP to take off (0 = the enemy is not in it). held: the rest stays, else the enemies have had their turn. */
@@ -146,7 +262,8 @@ function cuts(quest: Quest, w: number, after: WaveHold['after'], power: number):
   }
   // Everybody loses up to `cap`: an area NP. For the cards, the caps that leave about 1, 2 and 4 times what they do.
   const leaves = (cap: number) => es.reduce((a, e) => a + Math.max(0, e.hp - cap), 0);
-  for (const share of [1, 2, 4]) {
+  // (critical hits and an Extra attack do many times more)
+  for (const share of crits ? [1, 2, 4, 10] : [1, 2, 4]) {
     let lo = 0, hi = max;
     while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (leaves(mid) > power * share) lo = mid; else hi = mid; }
     if (hi > max * 0.2) forCards(es.map((e) => Math.min(e.hp, hi)));
@@ -181,8 +298,9 @@ interface HoldOptions { maxMs: number; cancel?: { cancelled: boolean }; onSoluti
 /** quest: the one searched. real: the one every line is played on. */
 function searchHold(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, real: Quest, constants: Constants, holds: readonly WaveHold[], opts: HoldOptions): HoldResult {
   const t0 = performance.now(), left = () => opts.maxMs - (performance.now() - t0);
-  const found = new Map<string, HoldSolution>(), power = cardPower(team);
-  const all = quest.waves.map((_, w) => (holds[w] && !holds[w].why ? cuts(quest, w, holds[w].after, power) : { cards: [], nps: [] }));
+  const found = new Map<string, HoldSolution>(), power = teamPower(team);
+  const crits = team.some((m) => m.svt.skills.some((k) => k.crit || k.noCards));
+  const all = quest.waves.map((_, w) => (holds[w] && !holds[w].why ? cuts(quest, w, holds[w].after, power, crits) : { cards: [], nps: [] }));
   // last-turn-only skills have effects we do not follow into another turn
   const calm = team.map((m) => (m.svt.skills.some((k) => k.lastTurnOnly?.length) ? { ...m, svt: { ...m.svt, skills: m.svt.skills.filter((k) => !k.lastTurnOnly?.length) } } : m));
   let todo = [...all.flatMap((x) => x.cards), ...all.flatMap((x) => x.nps)];
@@ -199,6 +317,7 @@ function searchHold(team: readonly TeamMember[], mc: CompactMC, mcLv: number, qu
         let turns = c.aim === undefined || first < 0 || s.turns[c.wave]![first]!.targetIndex !== undefined ? s.turns
           : s.turns.map((l, t) => (t === c.wave ? l.map((x, k) => (k === first ? { ...x, targetIndex: c.aim } : x)) : l));
         if (c.bare) turns = [...turns, []];
+        turns = helpCards(team, mc, mcLv, real, constants, turns, c.wave, holds, Math.min(performance.now() + HELP_MS, t0 + opts.maxMs));
         const key = JSON.stringify(turns);
         if (found.has(key)) continue;
         let chance = 1;

@@ -342,7 +342,7 @@ export const en = {
     holdAbout: 'One wave stays alive for a turn more, and the face cards or another NP finish it.',
     holdRunning: 'Looking for a 4-turn line...',
     holdTitle: 'In 4 turns',
-    holdWarn: 'Likely, not certain: the enemies left attack once, and the site does not work out the damage they do. The percentages count every possible hand of cards, with no crits and the lowest damage.',
+    holdWarn: 'Likely, not certain: the enemies left attack once, and the site does not work out the damage they do. The percentages count every possible hand of cards played in the best order, chains included, at the lowest damage. Critical hits count only with the stars that skills, NPs and CEs give for sure; those your hits drop are extra.',
     holdNone: 'Not in 4 turns either: no line found.',
     holdNoneTime: 'No 4-turn line found in the time given. A longer maximum time searches deeper.',
     holdBlocked: (wave: number, name: string, what: string) => `Wave ${wave} cannot be left alive: ${name} ${what}.`,
@@ -790,7 +790,7 @@ export const en = {
     limits: {
       heading: 'Limitations',
       intro: 'What the solver does not do, so you know when to double-check:',
-      npOnly: 'Only NPs. Normal cards, critical hits and Brave chains are never used, even when they could help in practice.',
+      npOnly: 'Only NPs. Normal cards, critical hits and Brave chains are never used in a 3T, even when they could help in practice. Only "Try in 4 turns" counts them.',
       unsupported: 'Servants, skills, NPs or CEs are marked "not simulable" or "partial" when one of their effects is not modelled yet. "Not simulable" ones cannot be used; for "partial" ones the listed parts are ignored. The tool never guesses an effect.',
       any: '"Any" slot searches are time-limited and not exhaustive: finding nothing does not prove there is no solution.',
       support: 'Supports are assumed at lv 90, NP1, skills 10/10/10 and fou 1000. Real supports may be stronger.',

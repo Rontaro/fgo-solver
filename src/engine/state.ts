@@ -526,7 +526,7 @@ function syncDraft(d: EffectDraft): void {
 }
 
 /** The buffs this unit casts fail: somebody on the front line blocks them (CompactServant.castBlockTraits, Oberon for Merlin). */
-const castBlocked = (front: readonly (Unit | null)[], caster: Unit | null | undefined): boolean =>
+export const castBlocked = (front: readonly (Unit | null)[], caster: Unit | null | undefined): boolean =>
   !!caster && front.some((u) => u?.svt.castBlockTraits?.some((t) => caster.svt.traits.includes(t)));
 
 /**

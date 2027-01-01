@@ -3,7 +3,7 @@ import { FORM_HIDES, formOfLimit, type FormHides } from './forms.ts';
 import { PIERCE, STATUS_TRAITS, SURE } from './status.ts';
 import type {
   EventBonus, Card, Effect, EffectKind, TargetKind, Skill, NoblePhantasm,
-  CompactServant, CompactCE, CompactMC, LevelVal, EventPassive, Deferred, PartUnsupported, Farm, FarmKind } from './types';
+  CompactServant, CompactCE, CompactMC, CritUp, LevelVal, EventPassive, Deferred, PartUnsupported, Farm, FarmKind } from './types';
 
 // Raw Atlas Academy input is untyped JSON: `any` on the input side only.
 //
@@ -72,6 +72,9 @@ const IGNORED_BUFFS_ALLY = new Set([
   // Seals one card type (Nocknarea S3 "Arts Seal"): Chaldea checks it only in
   // canCommandCard, never in canNP, so it blocks face cards, never the NP.
   'donotActCommandtype',
+  // Keeps the holder's face cards out of the hand (C.I.E.L S3): the NP card is
+  // not dealt, so it still fires. The 4-turn search reads it as Skill.noCards.
+  'donotSelectCommandcard',
   // Hit through enemy invincible/evade: it can only help (pierceInvincible for
   // some turns is a mark, see PIERCE; the rest is dropped: conservative).
   'pierceInvincible', 'breakAvoidance',
@@ -476,6 +479,30 @@ function plain(f: any, selfTraits?: Set<number>, quest = false): boolean {
   // other match modes on lists, and several ckSelfIndv traits, are not modelled.
   if ('checkIndvType' in script && ((b.ckSelfIndv?.length ?? 0) > 1 || ((b.ckOpIndv?.length ?? 0) > 1 && !ALL_MATCH.has(script.checkIndvType)))) return false;
   return true;
+}
+
+/** Critical damage only while HP is at least this much (permille): above it the one attack a 4T takes would likely end it. */
+const CRIT_HP = 500;
+/** Critical damage up given to allies (CritUp). A bonus under a condition we do not read is left out; a loss always counts. */
+function critsOf(funcs: any[], selfTraits?: Set<number>): CritUp[] {
+  return funcs.flatMap((f): CritUp[] => {
+    const b = f.buffs?.[0], down = b?.type === 'downCriticaldamage';
+    if (f.funcTargetTeam === 'enemy' || !(f.funcType === 'addState' || f.funcType === 'addStateShort') || !(down || b?.type === 'upCriticaldamage')) return [];
+    const target = ({ ptFull: 'ptAll', ptOtherFull: 'ptOther' } as Record<string, string>)[f.funcTargetType] ?? f.funcTargetType;
+    if (!['self', 'ptOne', 'ptAll', 'ptOther'].includes(target)) return [];
+    const { HP_HIGHER: hp = 0, ...script } = b.script ?? {}, self: number[] = (b.ckSelfIndv ?? []).map((t: any) => t.id);
+    const cards = self.flatMap((id) => CARD_BY_TRAIT[id] ?? []);
+    if (!down && (hp > CRIT_HP || b.ckOpIndv?.length || cards.length !== self.length || !plain({ ...f, buffs: [{ ...b, script }] }, selfTraits))) return [];
+    // A bonus for one or two attacks may be gone before the card that needs it.
+    const lv = (f.svals as any[]).map((v) => ({
+      value: down ? -Math.abs(v.Value ?? 0) : (v.Rate ?? 1000) < 1000 || isChancy(v) || (v.Count > 0 && v.Count < 3) ? 0 : v.Value ?? 0, turns: v.Turn ?? -1, count: v.Count ?? -1,
+    }));
+    return lv.some((v) => v.value) ? [{ target: target as CritUp['target'], lv, ...(!down && cards.length && { cards }) }] : [];
+  });
+}
+function noCardsOf(funcs: any[]): Skill['noCards'] {
+  return funcs.find((f) => f.buffs?.[0]?.type === 'donotSelectCommandcard' && f.funcTargetTeam !== 'enemy'
+    && ['ptOther', 'ptOne', 'ptOneOther'].includes(f.funcTargetType))?.funcTargetType;
 }
 
 const isChancy = (v: any) => CHANCE_KEYS.some((k) => k in v);
@@ -1430,12 +1457,15 @@ function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
     if (pick && base.npTypes!.list.length > 1) effects.push({ kind: 'npType', target: 'self', lv: pick.svals.map((v: any) => ({ value: 1, turns: v.Turn ?? -1, count: -1 })) });
     const starOption = choice ? null : starOptionOf(s, base);
     if (drops.length) report?.push({ part: 's' + s.num, drops: uniq(drops) });
+    const crit = critsOf(choice?.own ?? s.functions, base.selfTraits), noCards = noCardsOf(s.functions);
     return {
       num: s.num, cooldown: s.coolDown, effects,
       ...(unsupported.length && { unsupported: uniq(unsupported) }),
       ...(restrict.length && { lastTurnOnly: uniq(restrict) }),
       ...(starOption && { starOption }),
       ...(choice && { options: choice.options }),
+      ...(crit.length && { crit }),
+      ...(noCards && { noCards }),
       ...(pick && { npPick: base.npTypes!.of }),
     };
   });
@@ -1846,6 +1876,7 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
   // A support NP (no damage, not a form change): fired for its effects. Not on servants with forms.
   const supportNp = !np && !forms ? supportNpOf(svt, { ...base, svtId: svt.id }, report) : undefined;
   const deck: Card[] = (Array.isArray(svt.cards) ? svt.cards : []).flatMap((c: unknown) => CARD_BY_ID[String(c)] ?? []);
+  const passiveCrit = critsOf((svt.classPassive ?? []).flatMap((p: any) => p.functions ?? []), selfTraits).filter((c) => c.target === 'self');
   const losesHp = [...skills.flatMap((k) => k.effects), ...(np?.extra ?? []), ...(supportNp?.extra ?? [])].some((e) => e.kind === 'lossHp');
   return {
     id: svt.id, collectionNo: svt.collectionNo, name: svt.name,
@@ -1862,6 +1893,8 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     ...(append5 && { append5 }),
     ...(a3ok && { append3 }),
     ...(deck.length === 5 && { cards: deck }),
+    ...(svt.starAbsorb > 0 && { starWeight: svt.starAbsorb }),
+    ...(passiveCrit.length && { crit: passiveCrit }),
     np,
     ...(types && { npTypes: types.list }),
     ...(supportNp && { supportNp }),
@@ -1939,6 +1972,10 @@ export function compactCE(ce: any, triggers?: TriggerLookup, report?: PartDrops[
   if (bonus.length) out.bonus = bonus;
   if (bonusMlb.length) out.bonusMlb = bonusMlb;
   const farm = (mlb: boolean) => farmOf(nums.flatMap((num) => group(num, mlb).flatMap((s: any) => s.functions)));
+  const crit = (mlb: boolean) => critsOf(nums.flatMap((num) => group(num, mlb).flatMap((s: any) => s.functions)));
+  const c0 = crit(false), c4 = crit(true);
+  if (c0.length) out.crit = c0;
+  if (c4.length) out.critMlb = c4;
   const f0 = farm(false), f4 = farm(true);
   if (f0.length) out.farm = f0;
   if (f4.length) out.farmMlb = f4;
@@ -1952,6 +1989,7 @@ export function compactMC(mc: any, triggers?: TriggerLookup): CompactMC {
   // MC skills all have num 0 in Atlas: order in the array is the in-game order.
   const skills: Skill[] = mc.skills.map((s: any, i: number) => ({
     num: (i + 1) as Skill['num'], cooldown: s.coolDown, effects: convertFunctions(s.functions, unsupported, { triggers }),
+    ...((c) => c.length && { crit: c })(critsOf(s.functions)),
   }));
   return { id: mc.id, name: mc.name, skills, unsupported: [...new Set(unsupported)] };
 }
