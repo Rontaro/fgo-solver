@@ -46,6 +46,11 @@ export type EffectKind =
   // (Atlas attackAfterFunction on a cardNP attack, Chloe (Summer) S1), while
   // it lasts (turns, count = uses).
   | 'afterNp'
+  // A share (permille) of the gauge another member spends on its NP, for the holder: while it lasts, each NP of
+  // an ally on the front line with one of Effect.buffTraits (Atlas gainNpFromOtherUsedNpValue: Solomon S2, Casters).
+  | 'npShare'
+  // Our debuffs on our own side go (only the traitBuffs of status.ts DEBUFF: Typhon's NP counts them).
+  | 'cleanse'
   // NP charge of value per buff of the target carrying one of Effect.buffTraits
   // (Atlas gainNpBuffIndividualSum, Chloe (Summer) S3; traitBuffs only).
   | 'gainNpPerBuff'
@@ -143,6 +148,8 @@ export interface Effect {
   whenField?: number[];
   /** afterNp: the effects on the holder after each of its NPs (same level index as lv). */
   then?: Effect[];
+  /** shortenSkill: only this skill of the target (Aesc's NP: S3); absent = all of them. */
+  skill?: 1 | 2 | 3;
   /** buffRate: the buff traits it amplifies (Atlas script.UpBuffRateBuffIndiv). */
   rateOf?: number[];
   /**

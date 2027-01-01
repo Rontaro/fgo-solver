@@ -5,7 +5,7 @@ import { npsOf, typesOf } from '../data/np-types';
 import { ANY_DEBUFF, PIERCE, STATUS_TRAITS, SURE } from '../data/status';
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
-import { CARD_BUFF, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
+import { CARD_BUFF, countsDebuffs, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
 import { canSlay, fireNp, ignoresInvincible } from '../engine/np';
 import { npGainPerHit } from '../engine/npgain';
 import { cutUntil, damageBound, mcUpMost, statusMost, usesUntil, forDamage, type BoundCtx } from './bound';
@@ -650,10 +650,12 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   // Field traits change during the battle (Tezcatlipoca S3, Archetype: EARTH's NP): part of the state.
   const fieldFx = (e: Effect) => e.kind === 'subField' || e.kind === 'addField';
   const subField = team.some((m) => m.svt.skills.some((k) => skillEffects(k).some(fieldFx)) || !!m.svt.np?.extra.some(fieldFx) || !!m.svt.supportNp?.extra.some(fieldFx));
-  const partyChargeNp = team.some((m) => [m.svt.np, m.svt.supportNp].some((np) => np?.extra.some((e) => e.kind === 'gainNp' && e.target !== 'self')));
+  const partyChargeNp = team.some((m) => [m.svt.np, m.svt.supportNp].some((np) => np?.extra.some((e) => e.kind === 'gainNp' && e.target !== 'self'))) || team.some((m) => m.svt.skills.some((k) => skillEffects(k).some((e) => e.kind === 'npShare')));
+  /** The largest share of the gauge an NP spends that somebody of the team takes (npShare). */
+  const shareMost = Math.max(0, ...team.flatMap((m) => m.svt.skills.flatMap(skillEffects)).flatMap((e) => (e.kind === 'npShare' ? e.lv.map((v) => v.value) : [])));
   /** Most NP charge a support NP can give the others (CompactServant.supportNp), 0 for none. */
   const supportCharge = (u: Unit) => {
-    let n = 0;
+    let n = u.svt.supportNp ? 30 * shareMost : 0;
     for (const e of u.svt.supportNp?.extra ?? []) {
       if (e.kind !== 'gainNp' || e.target === 'self' || e.target === 'enemy' || e.target === 'enemyAll') continue;
       n += Math.max(...e.lv.map((v) => v.value), ...(e.oc ?? []).flat().map((v) => v.value));
@@ -853,7 +855,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const forAll = (k: Effect['kind']) => k === 'mcValueUp' || k === 'subField';
   /** Some enemy can die by instant death. */
   const mortal = quest.waves.some((w) => w.some((en) => en.death));
-  const helps = (e: { kind: Effect['kind']; cards?: readonly Card[] }, u: Unit): boolean =>
+  const helps = (e: { kind: Effect['kind']; cards?: readonly Card[]; buffTraits?: readonly number[] }, u: Unit): boolean =>
     // A stronger Mystic Code (Abigail (Santa), who has no NP of her own to buff) is felt by whoever it is cast on.
     e.kind === 'mcValueUp' ||
     // A support NP: its charge and its overcharge (OC-scaled effects).
@@ -861,6 +863,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     // A unit with forms: either kit's NP (it may transform before firing).
     (u.svt.forms ? [u.svt.np, inForm(u.svt, u.svt.form === 'low' ? 'high' : 'low').np] : npsOf(u.svt)).some((np) => {
       if (!np || np.noDamage) return false;
+      if (e.kind === 'cleanse' || (e.kind === 'traitBuff' && e.buffTraits?.includes(ANY_DEBUFF) && !countsDebuffs(u.svt))) return false;
       if (e.kind === 'deathUp') return mortal && canSlay(np);
       if (e.cards && !e.cards.includes(np.card) && !cardAsked(e)) return false;
       if (e.kind === 'npGainUp' && np.card === 'buster') return false;
@@ -1244,7 +1247,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       if (need > 0 && partyChargeNp) {
         for (const o of s.front) {
           if (!o || o === u) continue;
-          need -= supportCharge(o);
+          need -= Math.max(supportCharge(o), 30 * shareMost);
           for (const e of o.svt.np?.extra ?? []) {
             if (e.kind !== 'gainNp' || e.target === 'self' || e.target === 'enemy' || e.target === 'enemyAll') continue;
             need -= Math.max(...e.lv.map((v) => v.value), ...(e.oc ?? []).flat().map((v) => v.value));
@@ -1343,7 +1346,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const soles = [...new Set(sole.filter((k) => k !== null))];
   // Charge that depends on the moment (a multiplier, per trait buff, after an NP) is not counted: no bound then.
   const plainCharge = !team.some((m) => m.svt.forms || m.svt.supportNp || typesOf(m.svt).length > 0 || [...m.svt.passives, ...m.svt.skills.flatMap(skillEffects), ...(m.svt.np?.extra ?? []), ...(m.svt.eventPassives ?? []).flatMap((p) => p.effects), ...(m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : [])]
-    .concat(mc.skills.flatMap((k) => k.effects)).some((e) => e.kind === 'multiplyNp' || e.kind === 'gainNpPerBuff' || e.kind === 'afterNp'));
+    .concat(mc.skills.flatMap((k) => k.effects)).some((e) => e.kind === 'multiplyNp' || e.kind === 'gainNpPerBuff' || e.kind === 'afterNp' || e.kind === 'npShare'));
   const unitsOf = (s: BattleState) => [...s.front, ...s.back].filter((u): u is Unit => u !== null);
   const reach = (e: Effect, caster: string | null, u: Unit) => e.target === 'ptAll' || e.target === 'ptOne' || (caster !== null && (e.target === 'self' ? caster === u.key : e.target === 'ptOther' && caster !== u.key));
   const top = (e: Effect, i: number) => Math.max(0, e.lv[i]?.value ?? 0, ...(e.oc ?? []).map((r) => r[i]?.value ?? 0));

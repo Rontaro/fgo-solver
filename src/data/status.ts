@@ -10,7 +10,7 @@
  * 3010: any mental debuff. Each status landed is one entry per trait: the NPs of
  * NoblePhantasm.sum count them (Locusta: +15% per poison).
  * 3005 (ANY_DEBUFF): any debuff at all, DEF down and card resist down included
- * (Arjuna Alter S1, whose NP puts Buster resist down before it hits).
+ * (Arjuna Alter S1, whose NP puts Buster resist down before it hits). On our own side only Typhon Ephemeros's NP counts it.
  */
 /** "Ignore Invincible" (pierceInvincible), kept as a mark: its holder's NP hurts enemies Oberon's NP made invincible. */
 export const PIERCE = 3059;

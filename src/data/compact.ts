@@ -1,6 +1,6 @@
 // Explicit .ts: scripts/build-data.mjs loads this file with Node directly (type stripping).
 import { FORM_HIDES, formOfLimit, type FormHides } from './forms.ts';
-import { PIERCE, STATUS_TRAITS, SURE } from './status.ts';
+import { ANY_DEBUFF, PIERCE, STATUS_TRAITS, SURE } from './status.ts';
 import type {
   EventBonus, Card, Effect, EffectKind, TargetKind, Skill, NoblePhantasm,
   CompactServant, CompactCE, CompactMC, CritUp, Points, LevelVal, EventPassive, Deferred, PartUnsupported, Farm, FarmKind } from './types';
@@ -777,6 +777,13 @@ function perTarget(f: any): Effect | null {
   return null;
 }
 
+/** A cooldown cut of one skill only (sval Value2: Aesc's NP cuts S3). */
+function oneSkill(f: any): { f: any; skill?: 1 | 2 | 3 } {
+  const n = f.svals?.[0]?.Value2;
+  if (f.funcType !== 'shortenSkill' || ![1, 2, 3].includes(n) || !svalSets(f).every((s) => s.every((v: any) => v.Value2 === n))) return { f };
+  return { f: { ...f, ...Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map(({ Value2: _, ...v }: any) => v)])) }, skill: n };
+}
+
 function traitBuffKeys(f: any): { f: any; stackMax?: number } {
   const sets = (g: (v: any) => any) => Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map(g)]));
   const tr = sumTraitsOf(f);
@@ -927,6 +934,20 @@ function afterNpOf(f: any, opts: ConvOpts): Effect | string {
   if (typeof then === 'string') return then;
   if (!then.length || then.some((e) => !AFTER_NP_KINDS.has(e.kind) || e.deferred)) return 'inner';
   return { kind: 'afterNp', target, lv: svals.map((v) => ({ value: 1, turns: v.Turn ?? -1, count: v.Count ?? -1 })), ...(card && { cards: [card] }), then };
+}
+
+/** Solomon S2: a share of the gauge an ally spends on its NP (EffectKind npShare); null when it is not exactly that. */
+function npShareOf(f: any, opts: ConvOpts): Effect | null {
+  const svals: any[] = f.svals ?? [], b = f.buffs[0], from: any[] = b.ckOpIndv ?? [];
+  const inner = opts.triggers?.get(svals[0]?.Value)?.functions, g = inner?.[0];
+  if (f.funcTargetType !== 'self' || f.functvals?.length || f.funcquestTvals?.length || b.ckSelfIndv?.length || Object.keys(b.script ?? {}).length || from.some((t) => t.negative) || !from.length) return null;
+  // 8: an ally on the field (not the holder).
+  if (!svals.every((v) => v.Value === svals[0].Value && v.FunctionTriggerActorTargetFlag === 8 && (v.Rate ?? 1000) >= 1000 && !isChancy(v)
+    && Object.keys(v).every((k) => ['Rate', 'Turn', 'Count', 'Value', 'Value2', 'FunctionTriggerActorTargetFlag', 'ShowState'].includes(k)))) return null;
+  if (inner?.length !== 1 || g.funcType !== 'gainNpFromOtherUsedNpValue' || g.funcTargetType !== 'self' || g.functvals?.length || g.funcquestTvals?.length) return null;
+  const at = (v: any) => g.svals[(v.Value2 ?? 1) - 1] ?? g.svals[0];
+  if (!svals.every((v) => (at(v).Rate ?? 1000) >= 1000 && at(v).Value > 0)) return null;
+  return { kind: 'npShare', target: 'self', lv: svals.map((v) => ({ value: at(v).Value, turns: v.Turn ?? -1, count: v.Count ?? -1 })), buffTraits: from.map((t) => t.id) };
 }
 
 const selfState = (g: any, type: string) =>
@@ -1098,7 +1119,8 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
       for (const t of stateTraitsOf(fw)) granted.set(t, { type: fw.funcTargetType, turns: (fw.svals ?? []).map((v: any) => v.Turn ?? -1) });
     }
     const { f: f2, stackMax } = traitBuffKeys(f1);
-    const { f, grow } = opts.start ? growKeys(f2) : { f: f2, grow: undefined };
+    const { f: f3, grow } = opts.start ? growKeys(f2) : { f: f2, grow: undefined };
+    const { f, skill: only } = oneSkill(f3);
     // A state of its own another skill asks for: a mark that lasts as long (never spent).
     if (opts.ownStates && givesState(f) && opts.ownStates.has(f.svals[0].Value) && plain(f, opts.selfTraits)) {
       prevOk = true;
@@ -1233,6 +1255,21 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
       opts.restrict.push(c.cls === 'unsupported' ? c.reason : 'trigger:' + bt + ':' + d);
       continue;
     }
+    if (isState && bt === 'treasureDevicePostAfterFunction') {
+      const d = npShareOf(f, opts);
+      if (d) { if (opts.npDamage && !afterDamage) d.pre = true; out.push(d); continue; }
+    }
+    // A demerit that does nothing we count (a curse), but is a debuff all the same. Its Rate (500%) beats any resistance.
+    if (isState && bt && SIDE[f.funcTargetType] === 'ally' && TARGET[f.funcTargetType] && f.funcTargetTeam !== 'enemy' && f.buffs[0].vals?.some((t: any) => t.id === ANY_DEBUFF) && IGNORED_BUFFS_ALLY.has(bt)
+      && !f.functvals?.length && !f.funcquestTvals?.length && svals.length && sets.flat().every((v: any) => v.Rate >= 5000 && !v.UnSubState && !isChancy(v))) {
+      out.push({ kind: 'traitBuff', target: TARGET[f.funcTargetType]!, lv: svals.map((v: any) => ({ value: 1, turns: v.Turn ?? -1, count: v.Count ?? -1 })), buffTraits: [ANY_DEBUFF], ...(opts.npDamage && !afterDamage && { pre: true as const }) });
+      continue;
+    }
+    // Debuffs removed on our side (one ally picked: not counted on, it can be somebody else).
+    if (f.funcType === 'subState' && SIDE[f.funcTargetType] === 'ally' && TARGET[f.funcTargetType] && f.funcTargetType !== 'ptOne' && f.funcTargetTeam !== 'enemy' && f.traitVals?.some((t: any) => t.id === ANY_DEBUFF) && f.traitVals.every((t: any) => t.id !== 3004)) {
+      out.push({ kind: 'cleanse', target: TARGET[f.funcTargetType]!, lv: svals.map(() => ({ value: 1, turns: -1, count: -1 })), ...(opts.npDamage && !afterDamage && { pre: true as const }) });
+      continue;
+    }
     if (isState && bt && AFTER_NP.has(bt) && SIDE[f.funcTargetType] === 'ally' && f.funcTargetTeam !== 'enemy') {
       const d = afterNpOf(f, opts);
       if (typeof d !== 'string') { if (opts.npDamage && !afterDamage) d.pre = true; out.push(d); continue; }
@@ -1352,6 +1389,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
       e.lv = e.lv.map((v) => ({ ...v, value: 1, count: -1 }));
       e.buffTraits = markTraitsOf(f);
     }
+    if (only) e.skill = only;
     if (c.kind === 'gainNpPerBuff') e.buffTraits = (f.traitVals as any[]).map((t) => t.id);
     if (c.kind === 'traitBuff') {
       // Its value is only "present" (Atlas Value is the trait it adds, or 0: not ours).
@@ -1579,7 +1617,7 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
       base: ocs.map((oc) => oc.map((v) => v.Value2)), step: ocs.map((oc) => oc.map((v) => v.Correction ?? 0)),
       max: v0.ParamAddMaxCount ?? 0,
       // Counts the holder's trait buffs too (engine: specificRate); only with a cap (the bound assumes it).
-      ...(v0.Target !== 1 && (v0.ParamAddMaxCount ?? 0) > 0 && v0.TargetList.some((t: number) => SUM_BUFF_TRAITS.has(t)) && { buffs: true as const }),
+      ...(v0.Target !== 1 && (v0.ParamAddMaxCount ?? 0) > 0 && v0.TargetList.some((t: number) => SUM_BUFF_TRAITS.has(t) || t === ANY_DEBUFF) && { buffs: true as const }),
     };
   }
   if (ocs.some((oc) => oc.some((v) => (v.Rate ?? 1000) < 1000))) unsupported.push('np:rate');

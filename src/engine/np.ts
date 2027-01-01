@@ -75,6 +75,14 @@ function applyExtras(d: EffectDraft, extras: readonly Effect[], pre: boolean, oc
   }
 }
 
+/** What the others get of the gauge u0 has just spent on its NP (npShare: Solomon S2). */
+function shareSpent(front: (BattleState['front'][number])[], u0: Unit) {
+  front.forEach((x, i) => {
+    if (!x || x.key === u0.key) return;
+    for (const b of x.buffs) if (b.kind === 'npShare' && b.buffTraits!.some((t) => u0.svt.traits.includes(t))) front[i] = { ...front[i]!, gauge: charge(x.npLv, front[i]!.gauge, Math.trunc(u0.gauge * b.value / 1000)) };
+  });
+}
+
 /** Stars the NP's gainStar extras gather for the next turn (BattleState.starsNext). */
 function npStars(state: BattleState, extras: readonly Effect[], ocLv: number, npLv: number): number {
   let n = state.starsNext;
@@ -197,6 +205,8 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
     for (const b of u.buffs) if (b.kind === 'afterNp' && (!b.cards || b.cards.includes(np.card))) for (let k = 0; k < targets.length; k++) for (const x of b.then ?? []) applyEffect(post, x.e, x.v, unitKey);
   }
 
+  shareSpent(front, u0);
+
   // enemies holds the reserve too (full HP until it enters): every enemy dead
   // means field and reserve are empty.
   const after = post.enemies!;
@@ -223,6 +233,7 @@ function fireEffectsOnly(state: BattleState, front: (BattleState['front'][number
   const target = npTarget(state);
   applyExtras(d, np.extra, true, ocLv, u0.npLv, u0.key, target);
   applyExtras(d, np.extra, false, ocLv, u0.npLv, u0.key, target);
+  shareSpent(front, u0);
   const died = front.some((x, i) => !x && state.front[i]);
   const next = refillField({ ...state, front, cond: d.cond, enemies: d.enemies!, npsFired: state.npsFired + 1, starsNext: npStars(state, np.extra, ocLv, u0.npLv) });
   return { state: died ? syncAuras(next) : next, killedAll: false, minMargin: Infinity };
