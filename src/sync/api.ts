@@ -118,6 +118,13 @@ export const fetchAll = (s: SyncSession, region: Region) => call<ServerDocs>(`${
 export const putDoc = (s: SyncSession, region: Region, kind: SyncKind, data: unknown) =>
   call<{ ok: true; updatedAt: string }>(`${syncPath(s)}/${region}/${kind}`, { method: 'PUT', body: JSON.stringify({ data }) }, s.token);
 
+/** The roster key of a login: dates only, the key itself is in the answer that makes it. */
+export interface KeyInfo { createdAt: string; lastUsedAt: string | null }
+const keyPath = (s: SyncSession) => (s.account ? `${ACCOUNT}/key` : '/api/fgo/key');
+export const fetchKey = async (s: SyncSession) => (await call<{ key: KeyInfo | null }>(keyPath(s), {}, s.token)).key;
+export const createKey = (s: SyncSession) => post<{ key: string; createdAt: string }>(keyPath(s), {}, s.token);
+export const deleteKey = (s: SyncSession) => call<{ ok: true }>(keyPath(s), { method: 'DELETE' }, s.token);
+
 /** The followed servants and rate-ups: the server sends their alerts to the linked Telegram chat (`telegram` = there is one). */
 const watchPath = (s: SyncSession) => (s.account ? `${ACCOUNT}/watch` : '/api/fgo/watch');
 export const fetchWatch = (s: SyncSession) => call<{ watch: WatchDoc | null; telegram?: boolean }>(watchPath(s), {}, s.token);

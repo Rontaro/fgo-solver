@@ -10,6 +10,7 @@ import {
   changePassword, clearSession, deleteAccount, exportAccount, fetchAll, login, logoutAll, putDoc, recover, register,
   SyncAuthError, SyncRefusal, useSession, type ServerDocs, type SyncSession,
 } from './api';
+import { KeyPanel } from './KeyPanel';
 import { dropInvite, inviteFromUrl, resetFromUrl } from './invite';
 
 const inp = 'w-full rounded-lg border border-gold-500/30 bg-night-950 px-3 py-2 text-sm text-night-50 focus:border-gold-400 focus:outline-none';
@@ -196,6 +197,7 @@ export function AccountPage() {
         </div>
         <p className="text-xs text-night-400">{t.help}</p>
       </section>
+      <KeyPanel session={session} run={run} busy={busy} />
       {session.account && <Manage session={session} run={run} busy={busy} onOut={out} say={setNote} />}
     </div>
   );
