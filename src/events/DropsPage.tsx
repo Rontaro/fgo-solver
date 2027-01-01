@@ -6,81 +6,42 @@ import { useRegionData } from '../app/RegionData';
 import { dropsPath, navigate, PATHS } from '../app/router';
 import { FaceIcon } from '../app/ServantIcon';
 import { matchesAll, normalize, queryWords } from '../data/search';
-import type { QuestEntry, QuestWar, Region } from '../data/types';
+import type { Region } from '../data/types';
 import { useT, type Messages } from '../i18n';
 import { IdbRosterStore } from '../roster/store';
 import type { RosterDoc } from '../roster/types';
 import type { SolverLoad } from '../solverui/SolverPage';
-import { loadCuts, loadDrops } from './atlas';
 import { DropList } from './DropList';
 import { hardness } from './farm';
 import { date } from './format';
 import { loadMats, matGroups, rosterLacks, type MatsData } from './mats';
-import { stored } from './stored';
-import { bestNodes, daysOf, opensOn, priceOf, readNodes, weekday, type Cut, type Node, type RawNode, type Spot } from './where';
+import { choices, useNodes, type Quests } from './useNodes';
+import { bestNodes, daysOf, opensOn, priceOf, weekday, type Cut, type Node, type Spot } from './where';
 
 const rosters = new IdbRosterStore();
-const choices = stored<{ max: string; pods: boolean }>('fgo-solver:where', { max: '', pods: true });
-const PAGE = 10, MAX_EVENT_NODES = 60, YEAR = 365 * 86400;
-
-const files = new Map<Region, Promise<Node[]>>();
-function loadNodes(region: Region): Promise<Node[]> {
-  const got = files.get(region) ?? fetch(`/data/${region}/drops.json`).then(async (r) => {
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return readNodes((await r.json()) as RawNode[]);
-  });
-  files.set(region, got);
-  got.catch(() => files.delete(region));
-  return got;
-}
-
-/** The nodes of the events open now, one request each: the site's own file has only the nodes that are always open. */
-const eventNodes = (wars: readonly QuestWar[], now: number) => wars.filter((w) => w.eventId > 0).flatMap((w) => w.quests)
-  .filter((q) => q.type === 'event' && q.openedAt <= now && q.closedAt > now && q.closedAt < now + YEAR && q.phases.length > 0)
-  .sort((a, b) => b.openedAt - a.openedAt).slice(0, MAX_EVENT_NODES);
+const PAGE = 10, YEAR = 365 * 86400;
 
 /** Pick an item, get the nodes that drop it with the least AP. */
 export function DropsPage({ region, item, onSolver }: { region: Region; item: number | null; onSolver: (l: Omit<SolverLoad, 'n'>) => void }) {
   const t = useT(), w = t.where;
   const { data } = useRegionData();
   const [mats, setMats] = useState<MatsData | null>(null);
-  const [nodes, setNodes] = useState<Node[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [cuts, setCuts] = useState<Cut[] | null>(null);
-  const [cutsFailed, setCutsFailed] = useState(false);
   const [doc, setDoc] = useState<RosterDoc | null>(null);
-  const [live, setLive] = useState<Map<number, Node | null>>(new Map());
-  const [now] = useState(() => Date.now() / 1000);
+  const { ready, error: nodesError, cuts, cutsFailed, quests, all, reading, now } = useNodes(region);
 
   useEffect(() => {
     let alive = true;
-    const on = <T,>(p: Promise<T>, ok: (x: T) => void, no: (e: unknown) => void) => { p.then((x) => { if (alive) ok(x); }, (e: unknown) => { if (alive) no(e); }); };
-    const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
-    on(loadMats(), setMats, fail);
-    on(loadNodes(region), setNodes, fail);
-    on(loadCuts(region), (c) => setCuts(c.cuts), () => { setCuts([]); setCutsFailed(true); });
-    on(rosters.load(region), setDoc, () => { /* no roster: no numbers on the icons */ });
+    loadMats().then((m) => { if (alive) setMats(m); }, (e: unknown) => { if (alive) setError(e instanceof Error ? e.message : String(e)); });
+    rosters.load(region).then((d) => { if (alive) setDoc(d); }, () => { /* no roster: no numbers on the icons */ });
     return () => { alive = false; };
   }, [region]);
-  const quests = useMemo(() => new Map((data?.quests ?? []).flatMap((war) => war.quests.map((quest) => [quest.id, { quest, war }] as const))), [data]);
-  const open = useMemo(() => eventNodes(data?.quests ?? [], now), [data, now]);
-  useEffect(() => {
-    let alive = true;
-    for (const q of open) {
-      const phase = q.phases[q.phases.length - 1]!;
-      loadDrops(region, q.id, phase).catch(() => null).then((d) => { if (alive) setLive((m) => new Map(m).set(q.id, d && { ...d, id: q.id, phase })); });
-    }
-    return () => { alive = false; };
-  }, [region, open]);
   const lacks = useMemo(() => {
     if (!mats || !doc || !data) return new Map<number, number>();
     return rosterLacks(mats, doc.servants, (no) => data.servants.get(no)?.rarity, doc.items);
   }, [mats, doc, data]);
-  const all = useMemo(() => {
-    const events = [...live.values()].flatMap((n) => (n ? [n] : []));
-    return [...events, ...(nodes ?? []).filter((n) => !live.get(n.id))];
-  }, [nodes, live]);
 
+  const failed = error ?? nodesError;
   const openNode = (n: Node) => { onSolver({ quest: { id: n.id, phase: n.phase } }); navigate(PATHS.app); };
   const mat = item === null ? undefined : mats?.items[item];
   return (
@@ -89,20 +50,19 @@ export function DropsPage({ region, item, onSolver }: { region: Region; item: nu
         <h1 className="font-display text-2xl font-bold text-gold-300">{w.title}</h1>
         {!mat && <p className="text-sm text-night-300">{w.intro}</p>}
       </header>
-      {error && <p role="alert" className="rounded border border-red-900 bg-red-950/50 px-3 py-2 text-sm text-red-300">{t.app.loadError(region, error)}</p>}
-      {!error && (!mats || !nodes || !cuts || !data) && <p role="status" className="text-sm text-night-400">{t.events.loading}</p>}
-      {!mat && nodes && cuts && <CutNow nodes={all.filter((n) => quests.has(n.id))} cuts={cuts} now={now} quests={quests} region={region} onNode={openNode} />}
-      {mats && !mat && <Items mats={mats} lacks={lacks} known={nodes && new Set(all.flatMap((n) => n.list.filter((d) => !d.svt).map((d) => d.id)))} />}
-      {mats && mat && nodes && cuts && data && (
+      {failed && <p role="alert" className="rounded border border-red-900 bg-red-950/50 px-3 py-2 text-sm text-red-300">{t.app.loadError(region, failed)}</p>}
+      {!failed && (!mats || !ready) && <p role="status" className="text-sm text-night-400">{t.events.loading}</p>}
+      {!mat && ready && <CutNow nodes={all} cuts={cuts} now={now} quests={quests} region={region} onNode={openNode} />}
+      {mats && !mat && <Items mats={mats} lacks={lacks} known={ready ? new Set(all.flatMap((n) => n.list.filter((d) => !d.svt).map((d) => d.id))) : null} />}
+      {mats && mat && ready && (
         <Best key={item} region={region} item={item!} name={mat.name} icon={mat.icon} lack={lacks.get(item!) ?? 0} now={now} quests={quests}
-          spots={bestNodes(item!, all.filter((n) => quests.has(n.id)), cuts, now)} reading={open.length - live.size} cutsFailed={cutsFailed}
+          spots={bestNodes(item!, all, cuts, now)} reading={reading} cutsFailed={cutsFailed}
           onNode={openNode} />
       )}
     </div>
   );
 }
 
-type Quests = ReadonlyMap<number, { quest: QuestEntry; war: QuestWar }>;
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /** The nodes that cost less AP right now, with what they drop. */

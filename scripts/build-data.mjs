@@ -344,7 +344,7 @@ async function buildRegion(region) {
  */
 const amounts = (stages) => Object.entries(stages ?? {}).sort((a, b) => a[0] - b[0]).map(([, x]) => x.items.map((i) => [i.item.id, i.amount]));
 async function writeMats(jpServants) {
-  const servants = Object.fromEntries(jpServants.map((s) => [s.collectionNo, { a: amounts(s.ascensionMaterials), s: amounts(s.skillMaterials), p: amounts(s.appendSkillMaterials) }]));
+  const servants = Object.fromEntries(jpServants.map((s) => [s.collectionNo, { r: s.rarity, a: amounts(s.ascensionMaterials), s: amounts(s.skillMaterials), p: amounts(s.appendSkillMaterials) }]));
   const used = new Set(Object.values(servants).flatMap((m) => [...m.a, ...m.s, ...m.p].flat().map(([id]) => id)));
   const items = Object.fromEntries((await get('/export/JP/nice_item_lang_en.json')).filter((i) => used.has(i.id)).map((i) => [i.id, { name: i.name, icon: i.icon, bg: i.background, pri: i.priority }]));
   await writeFile('public/data/mats.json', JSON.stringify({ items, servants }));

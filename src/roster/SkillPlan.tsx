@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from '../app/Link';
 import { servantPath } from '../app/router';
+import { GoalButton } from '../goals/GoalButton';
 import { FaceIcon } from '../app/ServantIcon';
 import type { CompactServant } from '../data/types';
 import { useT } from '../i18n';
@@ -42,7 +43,10 @@ export function SkillOrder({ svt }: { svt: CompactServant }) {
 }
 
 /** The whole roster. */
-export function SkillPlan({ roster, servants }: { roster: readonly OwnedServant[]; servants: ReadonlyMap<number, CompactServant> }) {
+export function SkillPlan({ roster, servants, onGoal, wanted }: {
+  roster: readonly OwnedServant[]; servants: ReadonlyMap<number, CompactServant>; onGoal: (no: number, steps: readonly SkillStep[]) => void; /** already among the goals */ wanted: ReadonlySet<number>;
+}) {
+  const g = useT().goals;
   const t = useT().skillPlan, [shown, setShown] = useState(SHOWN);
   const plan = useMemo(() => rosterPlan(roster, servants), [roster, servants]);
   return (
@@ -56,6 +60,7 @@ export function SkillPlan({ roster, servants }: { roster: readonly OwnedServant[
             <div className="min-w-0 flex-1 space-y-1">
               <Link to={servantPath(svt.collectionNo)} className="block truncate font-medium text-night-50 hover:text-gold-200">{svt.name}</Link>
               <Steps steps={steps} />
+              <GoalButton on={wanted.has(svt.collectionNo)} onClick={() => onGoal(svt.collectionNo, steps)} label={g.addNamed(svt.name)} />
             </div>
           </li>
         ))}

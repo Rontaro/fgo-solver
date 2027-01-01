@@ -174,7 +174,7 @@ function Shell() {
       {page === 'servant' && no !== null && <main className="flex-1"><ServantPage key={no} no={no} /></main>}
       {page === 'events' && <main className="flex-1"><EventsPage key={region} region={region} onSolver={openInSolver} /></main>}
       {page === 'drops' && <main className="flex-1"><DropsPage key={region} region={region} item={dropsItem(path)} onSolver={openInSolver} /></main>}
-      {page === 'goals' && <main className="flex-1"><GoalsPage key={region} region={region} /></main>}
+      {page === 'goals' && <main className="flex-1"><GoalsPage key={region} region={region} onAdvice={() => go('invest')} onSolver={openInSolver} /></main>}
       {page === 'settings' && <main className="flex-1"><SettingsPage /></main>}
       {page === 'about' && <main className="flex-1"><AboutPage /></main>}
       {page === 'privacy' && <main className="flex-1"><PrivacyPage /></main>}

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { MatsData } from '../events/mats';
 import { emptyRoster, importJson } from '../roster/store';
-import type { Goal, OwnedServant } from '../roster/types';
-import { goalNeed, levelsOf, moved, newGoal, planGoals } from './goals';
+import type { Goal, OwnedServant, Snapshot } from '../roster/types';
+import { goalNeed, goalOf, levelsOf, moved, newGoal, planGoals, progress, withGoal } from './goals';
 
 const nine = (id: number): [number, number][][] => Array.from({ length: 9 }, (_, i) => [[id, i + 1]]);
 const m = { a: [[[1, 5]], [[1, 10]], [[2, 5]], [[2, 10]]], s: nine(3), p: nine(4) } as MatsData['servants'][string];
@@ -61,5 +61,32 @@ describe('goals', () => {
     expect(importJson(JSON.stringify(doc), 'NA').goals).toEqual(doc.goals.slice(0, 2));
     expect('goals' in importJson(JSON.stringify(emptyRoster('NA')), 'NA')).toBe(false);
     expect(() => importJson(JSON.stringify({ ...doc, goals: [goal(7, { lv: 200 })] }), 'NA')).toThrow('goals[0].lv');
+  });
+
+  it('turns an upgrade of the solver into a goal', () => {
+    const now = levelsOf(7, [own({ skillLv: [9, 4, 6] })]);
+    expect(goalOf({ kind: 'skills', no: 7, skill: 2 }, now, 120)!.skillLv).toEqual([9, 10, 6]);
+    expect(goalOf({ kind: 'all', no: 7 }, now, 120)).toMatchObject({ lv: 120, skillLv: [10, 10, 10], append2Lv: 10 });
+    expect(goalOf({ kind: 'np', no: 7, npLv: 2 }, now, 120)).toBeNull();
+    expect(goalOf({ kind: 'newCe', ceNo: 1, lv: 1, mlb: false }, now, 120)).toBeNull();
+  });
+
+  it('adds a goal once, and never lowers it', () => {
+    const doc = { ...emptyRoster('NA'), goals: [goal(7, { lv: 100, skillLv: [10, 1, 1] }), goal(8)] };
+    expect(withGoal(doc, goal(7, { lv: 90, skillLv: [9, 9, 1], append2Lv: 10 })).goals).toEqual([goal(7, { lv: 100, skillLv: [10, 9, 1], append2Lv: 10 }), goal(8)]);
+    expect(withGoal(emptyRoster('NA'), goal(8)).goals).toEqual([goal(8)]);
+  });
+
+  it('tells what changed from one reading to the next', () => {
+    const history: Snapshot[] = [
+      { at: 'a', servants: { 7: [80, 1, 4, 4, 4, 0, 0, 0] }, items: { 1: 5, 2: 3 } },
+      { at: 'b', servants: { 7: [80, 1, 4, 4, 4, 0, 0, 0] }, items: { 1: 5, 2: 3 } },
+      { at: 'c', servants: { 7: [90, 1, 9, 9, 9, 0, 0, 0], 8: [1, 1, 1, 1, 1, 0, 0, 0] }, items: { 1: 9 } },
+    ];
+    const p = progress(history, [goal(7, { lv: 90, skillLv: [9, 9, 9] }), goal(8, { lv: 90 })]);
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatchObject({ from: 'b', to: 'c', arrived: [8], items: [[1, 4], [2, -3]], reached: [7] });
+    expect(p[0]!.raised.map((r) => r.no)).toEqual([7]);
+    expect(importJson(JSON.stringify({ ...emptyRoster('NA'), history }), 'NA').history).toEqual(history);
   });
 });

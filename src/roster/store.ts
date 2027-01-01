@@ -1,7 +1,7 @@
 import { get, set } from 'idb-keyval';
 import { SCORE_KINDS, type ClassScore, type ClassScores } from '../data/boards';
 import { localChanged } from '../sync/changes';
-import type { Friend, Goal, OwnedCE, OwnedServant, Region, RosterDoc, RosterStore } from './types';
+import type { Friend, Goal, Snapshot, OwnedCE, OwnedServant, Region, RosterDoc, RosterStore } from './types';
 
 export function emptyRoster(region: Region): RosterDoc {
   return { version: 1, region, servants: [], ces: [], mcs: [], friends: [], updatedAt: new Date(0).toISOString() };
@@ -120,6 +120,19 @@ function parseGoals(v: unknown): Goal[] {
   }).filter((g) => !seen.has(g.collectionNo) && seen.add(g.collectionNo));
 }
 
+const SNAPSHOTS = 60;
+function parseHistory(v: unknown): Snapshot[] {
+  return arr(v, 'history').slice(-SNAPSHOTS).map((x, i): Snapshot => {
+    const p = `history[${i}]`, o = obj(x, p);
+    return {
+      at: str(o.at, `${p}.at`), items: parseItems(o.items),
+      servants: Object.fromEntries(Object.entries(obj(o.servants, `${p}.servants`)).map(([no, l]) => [
+        int(Number(no), `${p}.servants`, 1, ID_MAX), arr(l, `${p}.servants.${no}`).map((n, k) => int(n, `${p}.servants.${no}[${k}]`, 0, 120)),
+      ])),
+    };
+  });
+}
+
 function parseScores(v: unknown): ClassScores {
   return Object.fromEntries(Object.entries(obj(v, 'classScore')).map(([id, x]) => {
     const p = `classScore.${id}`, s = obj(x, p);
@@ -159,6 +172,7 @@ export function importJson(text: string, region: Region): RosterDoc {
     friends: arr(o.friends, 'friends').map((f, i) => parseFriend(f, `friends[${i}]`)),
     ...(o.items !== undefined && { items: parseItems(o.items) }),
     ...(o.goals !== undefined && { goals: parseGoals(o.goals) }),
+    ...(o.history !== undefined && { history: parseHistory(o.history) }),
     ...(o.classScore !== undefined && { classScore: parseScores(o.classScore) }),
     ...(o.boardSquares !== undefined && { boardSquares: parseSquares(o.boardSquares) }),
     ...(o.maxCost !== undefined && { maxCost: int(o.maxCost, 'maxCost', 20, 200) }),

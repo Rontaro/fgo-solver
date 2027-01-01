@@ -13,17 +13,20 @@ import { loadMats, type MatsData } from '../events/mats';
 import { useT } from '../i18n';
 import { IdbRosterStore } from '../roster/store';
 import type { Goal, Region, RosterDoc } from '../roster/types';
+import type { SolverLoad } from '../solverui/SolverPage';
+import { Farm } from './Farm';
+import { History } from './History';
 import { APPENDS, levelsOf, moved, newGoal, planGoals, type Plan, type Step } from './goals';
 
 const rosters = new IdbRosterStore();
 /** The banners of NA, known or expected. */
-interface Summons { data: Forecast; live: Live | null; now: number }
+export interface Summons { data: Forecast; live: Live | null; now: number }
 type Svt = Pick<Servant, 'id' | 'collectionNo' | 'name' | 'face' | 'className' | 'rarity'>;
 const INPUT = 'w-14 rounded border border-night-700 bg-night-950 px-1.5 py-1 text-right text-base tabular-nums text-night-50';
 const SMALL = 'min-h-9 min-w-9 rounded-md border border-night-700 px-2 text-sm text-night-200 hover:border-gold-400 disabled:opacity-30';
 
 /** /goals: the servants to raise, in order, what they still take and where to get it. */
-export function GoalsPage({ region }: { region: Region }) {
+export function GoalsPage({ region, onSolver, onAdvice }: { region: Region; onAdvice: () => void; onSolver: (l: Omit<SolverLoad, 'n'>) => void }) {
   const t = useT(), g = t.goals;
   const { data, error: dataError } = useRegionData();
   const [mats, setMats] = useState<MatsData | null>(null);
@@ -86,6 +89,7 @@ export function GoalsPage({ region }: { region: Region }) {
         {noBanners && <p className="text-sm text-amber-300">{g.noBanners}</p>}
         {summons && !summons.live && <p className="text-sm text-amber-300">{t.servant.noLive}</p>}
         {!goals.length && <p className="text-sm text-night-400">{g.empty}</p>}
+        {doc.servants.length > 0 && <button type="button" onClick={onAdvice} className="text-sm text-gold-300 hover:underline">{g.advice} →</button>}
         <ol className="space-y-3">{plan.steps.map((s, i) => {
           const no = s.goal.collectionNo;
           return (
@@ -95,6 +99,8 @@ export function GoalsPage({ region }: { region: Region }) {
           );
         })}</ol>
         {goals.length > 0 && <Shopping plan={plan} mats={mats} have={doc.items ?? {}} onHave={(id, n) => update({ ...doc, items: { ...doc.items, [id]: n } })} />}
+        {goals.length > 0 && <Farm region={region} lacks={plan.lacks} mats={mats} summons={summons} onSolver={onSolver} />}
+        {doc.servants.length > 0 && <History history={doc.history ?? []} goals={goals} mats={mats} nameOf={(no) => servants.get(no)?.name ?? `#${no}`} />}
         {goals.length > 0 && <p className="text-xs text-night-400">{g.note}</p>}
       </>}
     </div>
