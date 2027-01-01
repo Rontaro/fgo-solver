@@ -7,6 +7,7 @@ import type { Region } from '../data/types';
 import { isJapanese, loadForecast, loadLive, type Forecast, type Live } from '../events/atlas';
 import { ServantStar } from '../events/FollowSection';
 import { className, date, rateUpsOf } from '../events/format';
+import { RateUpList } from '../events/RateUpList';
 import { CARD_BG, Picture, Stars } from '../events/ServantCard';
 import { useT, type Messages } from '../i18n';
 import { SkillOrder } from '../roster/SkillPlan';
@@ -234,12 +235,7 @@ function Banners({ id }: { id: number }) {
       <p className="text-night-300 first-letter:uppercase">{last ? t.events.lastOnNa(date(t, last, true)) : t.events.neverOnNa}</p>
       {!got.live && <p className="text-amber-300">{s.noLive}</p>}
       {!rows.length && <p className="text-night-300">{t.events.notFound}</p>}
-      <ul className="space-y-2">{rows.map((r) => (
-        <li key={r.key} className="flex items-center gap-3 rounded-lg border border-night-700 bg-night-900 px-3 py-2">
-          <span className="w-24 shrink-0 font-semibold text-gold-300">{r.at}</span>
-          <span className="min-w-0"><span className="block break-words text-night-50">{r.what}</span><span className="text-xs text-night-400">{r.note}</span></span>
-        </li>
-      ))}</ul>
+      <RateUpList rows={rows} />
       <p className="text-xs text-night-400">{s.bannersNote}</p>
     </div>
   );

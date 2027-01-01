@@ -6,7 +6,7 @@ import { useT } from '../i18n';
 import { fetchWatch, putWatch, SyncAuthError, telegramLink, testWatch, unlinkTelegram, useSession, type SyncSession } from '../sync/api';
 import type { Forecast, Live } from './atlas';
 import { getFollow, joinServer, ownerOf, refreshPin, setFollow, setTelegram, toggleServant, togglePin, useFollow, watchDoc, type Pin } from './follow';
-import { date, itemName, rateUpsOf, type Found, type Sheet } from './format';
+import { date, itemName, mainRateUps, rateUpsOf, type Sheet } from './format';
 
 /** Follow / unfollow, as a star. */
 export function StarButton({ on, label, onToggle }: { on: boolean; label: string; onToggle: () => void }) {
@@ -95,9 +95,7 @@ export function FollowSection({ live, data, now, onOpen }: { live: Live | null; 
   const follow = useFollow();
   const servants = follow.servants.map((s) => {
     const rows = rateUpsOf(t, s.id, live, data, now);
-    // a rate-up of its own first, then the GSSR; a rotation only when there is nothing else
-    const main = [rows.find((r) => r.type === 'banner'), rows.find((r) => r.type === 'gssr')].filter((r): r is Found => !!r);
-    return { s, face: data.all.find((x) => x.id === s.id)?.face ?? '', next: main.length ? main : rows.slice(0, 1) };
+    return { s, face: data.all.find((x) => x.id === s.id)?.face ?? '', next: mainRateUps(rows) };
   });
   const sheetOf = (p: Pin): Sheet | null => {
     const banner = live?.banners.find((b) => p.ids.includes(b.id));

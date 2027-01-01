@@ -564,6 +564,7 @@ export const it: Messages = {
     lacks: (n) => (n === 1 ? 'Manca 1 materiale' : `Mancano ${n} materiali`),
     grails: (n) => (n === 1 ? 'serve anche 1 graal' : `servono anche ${n} graal`), coins: (n) => `servono anche ${n} monete del servant per aprire le append`,
     edit: 'Modifica', close: 'Chiudi', up: (name) => `${name}: più in alto`, down: (name) => `${name}: più in basso`, remove: (name) => `Togli ${name} dagli obiettivi`, removeShort: 'Togli',
+    nextBanners: 'Prossimi banner', bannersCount: (n) => `Prossimi banner (${n})`, moreBanners: (n) => `Altri banner (${n})`, noBanners: 'I prossimi banner non si leggono adesso: riprova più tardi.',
     listTitle: 'Cosa ti manca in tutto', showAll: 'Anche quelli che bastano', enough: 'Hai tutti i materiali per i tuoi obiettivi.',
     have: (name) => `Quanti ne hai: ${name}`, missing: (n) => `ne mancano ${n}`, ok: 'ci sei', farm: 'Dove farmarlo',
     note: 'Non contati: QP, carte esperienza e le monete per superare il livello 100. Un servant fermo proprio al livello massimo della sua ascensione conta come ancora da ascendere.',

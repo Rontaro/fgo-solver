@@ -566,6 +566,7 @@ export const en = {
     lacks: (n: number) => (n === 1 ? '1 material missing' : `${n} materials missing`),
     grails: (n: number) => (n === 1 ? 'it also takes 1 grail' : `it also takes ${n} grails`), coins: (n: number) => `it also takes ${n} servant coins to open the append skills`,
     edit: 'Edit', close: 'Close', up: (name: string) => `${name}: move up`, down: (name: string) => `${name}: move down`, remove: (name: string) => `Remove ${name} from the goals`, removeShort: 'Remove',
+    nextBanners: 'Next banners', bannersCount: (n: number) => `Next banners (${n})`, moreBanners: (n: number) => `More banners (${n})`, noBanners: 'The next banners cannot be read right now: try again later.',
     listTitle: 'Everything you are missing', showAll: 'Also those you have enough of', enough: 'You have all the materials for your goals.',
     have: (name: string) => `How many you have: ${name}`, missing: (n: string) => `${n} missing`, ok: 'enough', farm: 'Where to farm',
     note: 'Not counted: QP, experience cards and the coins to go past level 100. A servant exactly at the top level of its ascension counts as still to be ascended.',

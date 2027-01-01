@@ -5,7 +5,10 @@ import { useRegionData } from '../app/RegionData';
 import { dropsPath, PATHS, servantPath } from '../app/router';
 import { FaceIcon } from '../app/ServantIcon';
 import { ServantSearch } from '../app/ServantSearch';
-import { loadForecast, type Servant } from '../events/atlas';
+import { loadForecast, loadLive, type Forecast, type Live, type Servant } from '../events/atlas';
+import { ServantStar } from '../events/FollowSection';
+import { date, mainRateUps, rateUpsOf } from '../events/format';
+import { RateUpList } from '../events/RateUpList';
 import { loadMats, type MatsData } from '../events/mats';
 import { useT } from '../i18n';
 import { IdbRosterStore } from '../roster/store';
@@ -13,7 +16,9 @@ import type { Goal, Region, RosterDoc } from '../roster/types';
 import { APPENDS, levelsOf, moved, newGoal, planGoals, type Plan, type Step } from './goals';
 
 const rosters = new IdbRosterStore();
-type Svt = Pick<Servant, 'collectionNo' | 'name' | 'face' | 'className' | 'rarity'>;
+/** The banners of NA, known or expected. */
+interface Summons { data: Forecast; live: Live | null; now: number }
+type Svt = Pick<Servant, 'id' | 'collectionNo' | 'name' | 'face' | 'className' | 'rarity'>;
 const INPUT = 'w-14 rounded border border-night-700 bg-night-950 px-1.5 py-1 text-right text-base tabular-nums text-night-50';
 const SMALL = 'min-h-9 min-w-9 rounded-md border border-night-700 px-2 text-sm text-night-200 hover:border-gold-400 disabled:opacity-30';
 
@@ -23,7 +28,9 @@ export function GoalsPage({ region }: { region: Region }) {
   const { data, error: dataError } = useRegionData();
   const [mats, setMats] = useState<MatsData | null>(null);
   const [doc, setDoc] = useState<RosterDoc | null>(null);
-  const [coming, setComing] = useState<Servant[]>([]);
+  const [summons, setSummons] = useState<Summons | null>(null);
+  const coming = useMemo(() => summons?.data.all ?? [], [summons]);
+  const [noBanners, setNoBanners] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [asked, setAsked] = useState(() => Number(new URLSearchParams(window.location.search).get('add')) || null);
@@ -33,8 +40,10 @@ export function GoalsPage({ region }: { region: Region }) {
     const fail = (e: unknown) => { if (alive) setError(e instanceof Error ? e.message : String(e)); };
     loadMats().then((m) => { if (alive) setMats(m); }, fail);
     rosters.load(region).then((d) => { if (alive) setDoc(d); }, fail);
-    // Servants that are out on JP only can be prepared for
-    if (region === 'NA') loadForecast().then((f) => { if (alive) setComing(f.all); }, () => { /* only the ones already out */ });
+    // Servants that are out on JP only can be prepared for, and the next banners are known in advance on NA alone.
+    // Without them the page still works; without the live ones the estimates are still worth showing.
+    if (region === 'NA') Promise.all([loadForecast(), loadLive('NA').catch(() => null)]).then(
+      ([forecast, live]) => { if (alive) setSummons({ data: forecast, live, now: Date.now() / 1000 }); }, () => { if (alive) setNoBanners(true); });
     return () => { alive = false; };
   }, [region]);
 
@@ -74,11 +83,13 @@ export function GoalsPage({ region }: { region: Region }) {
       {plan && data && mats && doc && <>
         <ServantSearch items={[...servants.values()].filter((s) => mats.servants[s.collectionNo] && !goals.some((x) => x.collectionNo === s.collectionNo))} onPick={(s) => addGoal(s.collectionNo)} placeholder={g.add}
           sub={(s) => `${s.rarity}★ · ${!data.servants.has(s.collectionNo) ? g.coming(region) : doc.servants.some((o) => o.collectionNo === s.collectionNo) ? g.owned : g.notOwned}`} />
+        {noBanners && <p className="text-sm text-amber-300">{g.noBanners}</p>}
+        {summons && !summons.live && <p className="text-sm text-amber-300">{t.servant.noLive}</p>}
         {!goals.length && <p className="text-sm text-night-400">{g.empty}</p>}
         <ol className="space-y-3">{plan.steps.map((s, i) => {
           const no = s.goal.collectionNo;
           return (
-            <Card key={no} step={s} svt={servants.get(no)} mats={mats} first={i === 0} last={i === goals.length - 1} open={editing === no} out={data.servants.has(no)}
+            <Card key={no} step={s} svt={servants.get(no)} summons={summons} mats={mats} first={i === 0} last={i === goals.length - 1} open={editing === no} out={data.servants.has(no)}
               onOpen={() => setEditing(editing === no ? null : no)} onMove={(by) => setGoals(moved(goals, no, by))} onRemove={() => setGoals(goals.filter((x) => x.collectionNo !== no))}
               onChange={(x) => setGoals(goals.map((y) => (y.collectionNo === no ? { ...y, ...x } : y)))} />
           );
@@ -90,8 +101,8 @@ export function GoalsPage({ region }: { region: Region }) {
   );
 }
 
-function Card({ step: s, svt, mats, first, last, open, out, onOpen, onMove, onRemove, onChange }: {
-  step: Step; svt: Svt | undefined; mats: MatsData; first: boolean; last: boolean; open: boolean; out: boolean;
+function Card({ step: s, svt, summons, mats, first, last, open, out, onOpen, onMove, onRemove, onChange }: {
+  step: Step; svt: Svt | undefined; summons: Summons | null; mats: MatsData; first: boolean; last: boolean; open: boolean; out: boolean;
   onOpen: () => void; onMove: (by: 1 | -1) => void; onRemove: () => void; onChange: (x: Partial<Goal>) => void;
 }) {
   const t = useT(), g = t.goals, { goal, now } = s, name = svt?.name ?? `#${goal.collectionNo}`;
@@ -114,6 +125,7 @@ function Card({ step: s, svt, mats, first, last, open, out, onOpen, onMove, onRe
       </div>
       {s.lacks.size > 0 && <ul className="flex flex-wrap gap-1.5">{sorted(s.lacks, mats).map(([id, n]) => <li key={id}><Chip id={id} n={n} mats={mats} /></li>)}</ul>}
       {(s.grails > 0 || s.coins > 0) && !s.done && <p className="text-xs text-night-400">{[...(s.grails ? [g.grails(s.grails)] : []), ...(s.coins ? [g.coins(s.coins)] : [])].join(' · ')}</p>}
+      {svt && summons && <Banners svt={svt} summons={summons} owned={s.owned} />}
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={onOpen} aria-expanded={open} className={SMALL}>{open ? g.close : g.edit}</button>
         <button type="button" onClick={() => onMove(-1)} disabled={first} aria-label={g.up(name)} title={g.up(name)} className={SMALL}>↑</button>
@@ -126,6 +138,26 @@ function Card({ step: s, svt, mats, first, last, open, out, onOpen, onMove, onRe
         {APPENDS.map((k) => <label key={k} className="space-y-1"><span className="block">{g.append(k[6]!)}</span><NumberInput value={goal[k]} min={0} max={10} empty={0} onChange={(v) => onChange({ [k]: v })} className={INPUT} /></label>)}
       </div>}
     </li>
+  );
+}
+
+/** When to summon a servant: in sight for one that is not owned, one tap away for the copies of the others. */
+function Banners({ svt, summons, owned }: { svt: Svt; summons: Summons; owned: boolean }) {
+  const t = useT(), g = t.goals;
+  const rows = rateUpsOf(t, svt.id, summons.live, summons.data, summons.now), last = summons.data.last.get(svt.id);
+  const first = owned ? [] : mainRateUps(rows), rest = rows.filter((r) => !first.includes(r));
+  const lastNote = <p className="text-xs text-night-400 first-letter:uppercase">{last ? t.events.lastOnNa(date(t, last, true)) : t.events.neverOnNa}</p>;
+  if (owned && !rows.length) return null;
+  return (
+    <div className="space-y-2 text-sm">
+      {!owned && <>
+        <div className="flex items-center justify-between gap-2"><p className="font-semibold text-night-200">{g.nextBanners}</p><ServantStar servant={svt} /></div>
+        {rows.length ? <RateUpList rows={first} /> : <p className="text-night-300">{t.events.notFound}</p>}
+        {lastNote}
+      </>}
+      {rest.length > 0 && <details className="space-y-2"><summary className="cursor-pointer py-1 text-night-300">{owned ? g.bannersCount(rest.length) : g.moreBanners(rest.length)}</summary>
+        {owned && lastNote}<RateUpList rows={rest} /></details>}
+    </div>
   );
 }
 
