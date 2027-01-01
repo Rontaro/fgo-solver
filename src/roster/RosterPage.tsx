@@ -328,7 +328,8 @@ export function RosterPage({ start = 'servants' }: { start?: 'servants' | 'ces' 
 
       {edited && <StatsEditor name={servants?.get(edited.collectionNo)?.name ?? t.roster.unknown(edited.collectionNo)} stats={statsOf(edited)} maxLv={120} custom roster={{ remove: t.roster.remove }}
         grand={!!data && canBeGrand(servants?.get(edited.collectionNo)?.className ?? '', data.constants)}
-        onChange={({ grand, ...s }) => update({ ...doc, servants: withGrand(doc.servants.map((x) => (x.collectionNo === edited.collectionNo ? { ...x, ...s } : x)), edited.collectionNo, !!grand) })} onReset={() => { remove(edited.collectionNo); setEditing(null); }} onClose={() => setEditing(null)} />}
+        bond={!!servants?.get(edited.collectionNo)?.points?.bond}
+        onChange={({ grand, ...s }) => update({ ...doc, servants: withGrand(doc.servants.map((x) => (x.collectionNo === edited.collectionNo ? { ...x, ...s, bond5: s.bond5 } : x)), edited.collectionNo, !!grand) })} onReset={() => { remove(edited.collectionNo); setEditing(null); }} onClose={() => setEditing(null)} />}
 
       {chaldeaPick && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true">

@@ -16,6 +16,8 @@ export interface RawEnemy {
   svt: { className: string; attribute: string; rarity?: number };
   traits: readonly { id: number }[];
   serverMod: { tdRate: number };
+  /** How easily instant death takes it (permille). */
+  deathRate?: number;
   /** Set by bossTurns: hp is what to take off this turn, of all this; and what its own skills may have added to its defence by then. */
   full?: number; grown?: { defUp: number; dmgCut: number };
   /** Active skills: never used in a 3T (enemies never act), read by enemy-turn.ts only. */
@@ -125,8 +127,8 @@ const NPS_A_TURN = 3;
 const TRIGGER_TYPES = new Set(['deadFunction', 'entryFunction', 'damageFunction']);
 /** Buffs that enter our damage formula (see Enemy.defUp / dmgCut). */
 const MODELLED: Record<string, 'defUp' | 'dmgCut'> = { upDefence: 'defUp', subSelfdamage: 'dmgCut' };
-interface Defence { defUp: number; dmgCut: number; noDebuff: boolean; resist: number; immune: number[]; heal: number; rel: Record<string, number>; }
-const noDefence = (): Defence => ({ defUp: 0, dmgCut: 0, noDebuff: false, resist: 0, immune: [], heal: 0, rel: {} });
+interface Defence { defUp: number; dmgCut: number; noDebuff: boolean; /** Resistance to instant death (permille). */ death: number; resist: number; immune: number[]; heal: number; rel: Record<string, number>; }
+const noDefence = (): Defence => ({ defUp: 0, dmgCut: 0, noDebuff: false, death: 0, resist: 0, immune: [], heal: 0, rel: {} });
 /**
  * Buffs that can make our debuffs fail on it: the enemy gets Enemy.noDebuff,
  * except for immunity to a few statuses only (Enemy.immune: "Pigify Immune"
@@ -165,6 +167,8 @@ function checkPassive(where: string, funcs: readonly RawFunc[], out: string[], s
     if (f.funcType === 'addState' || f.funcType === 'addStateShort') {
       const t = f.buffs?.[0]?.type ?? 'none';
       const k = MODELLED[t];
+      if (t === 'avoidInstantdeath') (f.funcTargetType === 'self' ? self : side).death = Infinity;
+      if (t === 'upResistInstantdeath') (f.funcTargetType === 'self' ? self : side).death += Math.max(0, ...(f.svals ?? []).map((x) => x.Value ?? 1000));
       if (DEBUFF_GUARD.has(t)) guard(f.funcTargetType === 'self' ? self : side, f);
       if (k) {
         const vs = (f.svals ?? []).map((x) => x.Value ?? 0);
@@ -322,6 +326,8 @@ export function questFromAtlas(atlas: RawQuest): Quest {
       return {
         hp: e.hp + own[i].heal * NPS_A_TURN, ...(e.full && { full: e.full }), className: e.svt.className, attribute: e.svt.attribute,
         traits: e.traits.map((t) => t.id), tdRate: e.serverMod.tdRate,
+        // Its resistance taken off the whole chance: never more than it is, whatever adds to our side.
+        ...((e.deathRate ?? 0) > 0 && own[i].death + side.death < 1000 && { death: Math.floor(e.deathRate! * (1000 - own[i].death - side.death) / 1000) }),
         ...(typeof e.svt.rarity === 'number' && { rarity: e.svt.rarity }),
         ...(defUp > 0 && { defUp }), ...(dmgCut > 0 && { dmgCut }), ...(Object.keys(own[i].rel).length && { rel: own[i].rel }),
         ...((own[i].noDebuff || side.noDebuff) && { noDebuff: true as const }),

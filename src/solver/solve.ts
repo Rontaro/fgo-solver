@@ -81,6 +81,9 @@ import type { UpgradeHints } from './upgrades';
  * exactLastTurn falls back to the greedy result past EXACT_CAP evaluations.
  */
 
+/** What an uncertain line hangs on. cards: the ones Space Ereshkigal is dealt; death: an instant death; both: debuff and damage; mixed: several of these. */
+export type Luck = 'debuff' | 'damage' | 'both' | 'cards' | 'death' | 'mixed';
+
 export interface Step {
   kind: 'skill' | 'mc' | 'np';
   unit?: string;
@@ -103,7 +106,7 @@ export interface Solution { turns: Step[][]; margins: number[]; actions: number;
   /** How often it works (0-1), when it needs debuffs an enemy may resist (solver/likely.ts); absent = always. */
   chance?: number;
   /** What the chance hangs on: a debuff that must land, a damage roll above the lowest, or both. */
-  luck?: 'debuff' | 'damage' | 'both'; }
+  luck?: Luck; }
 /** wave and turn are 1-based. */
 export interface Partial { wave: number; turn: number; reason: string; missingDamagePct?: number; gaugeShort?: number; }
 /** Who fires on which waves (0 = the first), by member key; a member that is not there never fires. */
@@ -558,6 +561,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         ...moves.filter((m) => seals(s, m)),
         ...moves.filter(afterSeal),
       ];
+      // A servant whose gauge fills more when its skill is the first of the turn (Points.first): its skills go ahead. They ask for nothing the others give.
+      const firsts = (m: Move) => m.kind === 'skill' && !!s.front[m.slot]?.svt.points?.first && !late(m) && !effectsOf(s, m).some((e) => e.holderTraits);
+      if (o.some(firsts)) o = [...o.filter(firsts), ...o.filter((m) => !firsts(m))];
       orders.set(key, o);
       orderIds.set(o, orderIds.size);
     }
@@ -574,7 +580,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const objIds = new Map<object, number>();
   const objId = (o: object | null) => { if (!o) return -1; let i = objIds.get(o); if (i === undefined) objIds.set(o, i = objIds.size); return i; };
   const buildOf = new Map(team.map((m) => [m.key, intern(JSON.stringify([
-    objId(m.svt), m.lv, m.npLv, m.skillLv, m.append2Lv, m.append3Lv ?? 0, m.append5Lv ?? 0, !!m.grand, !!m.support, scoreKey(m.score), m.fou, objId(m.ce), m.ceLv, m.ceMlb,
+    objId(m.svt), m.lv, m.npLv, m.skillLv, m.append2Lv, m.append3Lv ?? 0, m.append5Lv ?? 0, !!m.grand, !!m.support, !!m.bond5, scoreKey(m.score), m.fou, objId(m.ce), m.ceLv, m.ceMlb,
   ]))]));
   // Waves left including the current one: a buff lasting longer, or a cooldown
   // that ends later, is the same as one that never ends.
@@ -731,8 +737,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
    * depend on slot order (turn start, NP phase, delay checks). Nodes inside a
    * turn (a list position, a swap slot) use the slot-ordered hash.
    */
+  const asksFirst = team.some((m) => m.svt.points?.first && !m.support);
   const partyHash = (s: BattleState, canon = true) =>
-    `${s.wave}|${line(s.front.map((u) => unitHash(u, s.wave, cutLeft(s))), canon)}|${backHash(s, canon)}|${s.mcCd.map((c) => capCd(c, s.wave)).join(',')}${s.swapped ? 'S' : ''}${hasShorten ? `c${cutLeft(s)}` : ''}${starsMatter ? starHash(s) : ''}`;
+    `${s.wave}|${line(s.front.map((u) => unitHash(u, s.wave, cutLeft(s))), canon)}|${backHash(s, canon)}|${s.mcCd.map((c) => capCd(c, s.wave)).join(',')}${s.swapped ? 'S' : ''}${asksFirst && s.acted ? 'a' : ''}${hasShorten ? `c${cutLeft(s)}` : ''}${starsMatter ? starHash(s) : ''}`;
   /**
    * Stars on hand and for next turn (capped at starNeed), and the star
    * regeneration of every unit (front and back: a back unit may come in), as
@@ -1461,7 +1468,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         if (r.killedAll) waveCleared(r.state);
         // Survivors made invincible (Oberon's NP): no later NP can clear this turn, but one that ignores it.
         else if (depth + 1 < MAX_NP_PER_TURN && (!r.state.field.some((ei) => ei >= 0 && r.state.enemies[ei].invincible)
-          || r.state.front.some((o, i) => o && i !== slot && !(used & (1 << i)) && o.gauge >= 10000 && ignoresInvincible(o)))) fireSeq(r.state, used | (1 << slot), depth + 1, start, first);
+          || r.state.front.some((o, i) => o && i !== slot && !(used & (1 << i)) && o.gauge >= 10000 && (ignoresInvincible(o) || o.svt.np?.levels?.pierce)))) fireSeq(r.state, used | (1 << slot), depth + 1, start, first);
         else recordShort(r.state);
         cur().pop();
         if (firstStep) cur()[first] = firstStep;

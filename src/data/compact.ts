@@ -1601,7 +1601,7 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
     mult: ocs.map((oc, o) => oc.map((v, l) => v.Value + plus(o, l))),
     seMult: se ? ocs.map((oc) => oc.map((v) => v.Correction)) : undefined,
     seTraits: se ? [dmg.svals[0].Target] : undefined,
-    ...(phase && { phase }), ...(sum && { sum }),
+    ...(phase && { phase, levels: levelsOf(np, svt.battlePoints[0].id) }), ...(sum && { sum }),
     ...(rare && { rare }),
     ...(state && { state }),
     hits: np.npDistribution,
@@ -1811,20 +1811,44 @@ function fillsPoints(f: any, triggers?: TriggerLookup): boolean {
   const ids = f.funcTargetType === 'self' ? triggerSkillIds(f) : [];
   return ids.length > 0 && ids.every((id) => { const fs: any[] = triggers?.get(id)?.functions ?? []; return fs.length > 0 && fs.every(addsPoints); });
 }
+/** What its NP does from a level of the gauge on (NoblePhantasm.levels). */
+function levelsOf(np: any, gauge: number): NoblePhantasm['levels'] {
+  const out: NonNullable<NoblePhantasm['levels']> = {};
+  const from = (v: any): number => { const r = v.CheckBattlePointPhaseRange; const n = r?.length === 1 && r[0].battlePointId === gauge && r[0].range?.length === 1 ? /^(\d+)<=$/.exec(r[0].range[0])?.[1] : undefined; return n ? Number(n) : 0; };
+  const hit = np.functions.findIndex((f: any) => f.funcType === 'damageNpBattlePointPhase');
+  np.functions.forEach((f: any, i: number) => {
+    // the same at every NP level and overcharge
+    const all = [f.svals, ...OC_SVALS.map((k) => f[k] ?? [])].flat(), v = f.svals?.[0] ?? {}, same = (k: string) => all.every((x) => x[k] === v[k]), n = from(v), b = f.buffs?.[0]?.type;
+    if (f.funcType === 'instantDeath' && f.funcTargetType === 'enemyAll' && i > hit && !f.functvals?.length && same('Rate') && !v.CheckBattlePointPhaseRange) out.death = { up: 0, from: 1, ...out.death, rate: v.Rate };
+    if (!n || !same('Rate') || v.Rate < 1000 || f.funcTargetType !== 'self' || !same('Value') || !all.every((x) => from(x) === n)) return;
+    if (i < hit && b === 'pierceDefence') out.pierce = n;
+    if (b === 'upGrantInstantdeath') out.death = { rate: 0, ...out.death, up: v.Value, from: n };
+    if (f.funcType === 'gainStar' && f.funcTargetTeam !== 'enemy') out.stars = { from: n, value: v.Value };
+  });
+  if (out.death && !out.death.rate) delete out.death;
+  return Object.keys(out).length ? out : undefined;
+}
 /** The gauge of a servant with one (Atlas battlePoints). */
 function pointsOf(svt: any, triggers?: TriggerLookup): Points | undefined {
   const gauge = svt.battlePoints?.length === 1 ? svt.battlePoints[0] : undefined;
   const phases: number[] = (gauge?.phases ?? []).filter((p: any) => p.phase > 0).sort((a: any, b: any) => a.phase - b.phase).map((p: any) => p.value);
   if (!phases.length) return undefined;
-  const out: Points = { front: 0, skill: 0, mc: 0, oc: [0, 0, 0, 0, 0], phases };
+  const out: Points = { bond: 0, first: 0, card: 0, brave: 0, front: 0, skill: 0, mc: 0, oc: [0, 0, 0, 0, 0], phases };
   const add = (f: any): number => f.svals?.[0]?.BattlePointValue ?? 0;
   for (const f of (svt.classPassive ?? []).flatMap((p: any) => p.functions ?? [])) {
     if (!fillsPoints(f, triggers)) continue;
-    if (addsPoints(f)) { if (JSON.stringify(f.svals?.[0]?.StartingPosition) === '[1,2,3]' && !f.svals[0].FriendShipAbove) out.front += add(f); continue; }
+    if (addsPoints(f)) { if (JSON.stringify(f.svals?.[0]?.StartingPosition) === '[1,2,3]' && !f.svals[0].FriendShipAbove) out.front += add(f); else if (f.svals?.[0]?.FriendShipAbove === 5 && !f.svals[0].StartingPosition) out.bond += add(f); continue; }
     const b = f.buffs[0], script = b.script ?? {}, keys = Object.keys(script).join(), inner: any[] = triggers!.get(triggerSkillIds(f)[0]!).functions;
-    if (b.ckSelfIndv?.length || b.ckOpIndv?.length) continue;
     const sum = inner.reduce((a, g) => a + add(g), 0);
+    if (b.type === 'confirmCommandFunction' && !b.ckOpIndv?.length) {
+      // one buff for each colour of face card, and one for the Extra attack
+      const on = (b.ckSelfIndv ?? []).map((t: any) => t.id);
+      if (on.includes(4008)) out.card = Math.max(out.card, sum); else if (on.join() === '4004') out.brave += sum;
+      continue;
+    }
+    if (b.ckSelfIndv?.length || b.ckOpIndv?.length) continue;
     if (b.type === 'skillBeforeFunction' && !keys) out.skill += sum;
+    else if (b.type === 'skillBeforeFunction' && keys === 'useFirstTimeInTurn') out.first += sum;
     else if (b.type === 'skillTargetedBeforeFunction' && keys === 'fromMasterEquip') out.mc += sum;
     else if (b.type === 'fieldIndividualityChangedFunction' && keys === 'INDIVIDUALITIE' && !script.INDIVIDUALITIE.negative) out.field = { trait: script.INDIVIDUALITIE.id, add: sum };
     else if (b.type === 'treasureDeviceBeforeFunction' && !keys) for (const g of inner) {

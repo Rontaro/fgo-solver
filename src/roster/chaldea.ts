@@ -111,6 +111,8 @@ export interface ChaldeaOptions {
   msg?: Messages['chaldea'];
 }
 
+/** Space Ereshkigal: the only servant that is stronger at bond 5. */
+const BOND_MATTERS = 417;
 const LV_MAX = [65, 60, 65, 70, 80, 90];
 // addLvMax per grail count (index 0 = 1 grail), by rarity.
 const step = (first: number[], from: number, n: number) => [...first, ...Array.from({ length: n }, (_, i) => from + 2 * (i + 1))];
@@ -234,6 +236,8 @@ export function parseChaldeaBackup(input: unknown, region: Region, opts: Chaldea
       ...(num(appends[2], 0) > 0 && { append3Lv: clamp(num(appends[2], 0), 0, 10, `${label} append 3`) }),
       ...(num(appends[4], 0) > 0 && { append5Lv: clamp(num(appends[4], 0), 0, 10, `${label} append 5`) }),
       ...(isRecord(status) && status.grandSvt === true && { grand: true as const }),
+      // SvtStatus.bond: only who needs it (see OwnedServant.bond5)
+      ...(no === BOND_MATTERS && isRecord(status) && num(status.bond, 0) >= 5 && { bond5: true as const }),
     });
   }
   if (dups) warnings.push(msg.dups(dups));

@@ -6,7 +6,7 @@ import { findCePairs, findCes, findUsual, type CeHint, type CePool } from './ces
 import { waveHolds } from '../engine/enemy-turn';
 import { solveHold, type HoldResult, type HoldSolution } from './hold';
 import { dressTeam, suggestTeams, type Loadout } from './suggest';
-import { likelyQuest, solveLikely } from './likely';
+import { hopeful, likelyQuest, solveLikely } from './likely';
 import { findUpgrades } from './upgrades';
 import { checkInvests, investNode, type Invest, type InvestNode, type InvestResult } from './invest';
 import { autocomplete, teamKey, withCe, type AutocompleteDeps, type AutocompleteResult, type CeFill, type CeFillChoice, type Part, type Slot } from './autocomplete';
@@ -198,7 +198,8 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
     // The teams without a 3T that came closest.
     let near: Near[] = p.look ?? [];
     const came = (team: readonly TeamMember[], best: Partial | null) => { near = nearest([...near, { team, best }]); };
-    const teams = suggestTeams({ slots: p.slots, roster: p.roster, supportPool: p.supportPool, usual: p.ceFill?.usual, friendCe: p.ceFill?.support, friendCes: p.ceFill?.friend, mc: p.mc, mcLv: p.mcLv, quest: likelyQuest(quest) ?? quest, constants: p.constants, ownKeys: p.ownKeys });
+    const teams = suggestTeams({ slots: p.slots, roster: p.roster, supportPool: p.supportPool, usual: p.ceFill?.usual, friendCe: p.ceFill?.support, friendCes: p.ceFill?.friend, mc: p.mc,
+      quest: hopeful(quest, [...p.roster, ...p.slots.flatMap((s) => ('locked' in s ? [s.locked] : 'pool' in s ? [...s.pool] : []))]), mcLv: p.mcLv, constants: p.constants, ownKeys: p.ownKeys });
     const result: AutocompleteResult = p.look ? { results: [], triedTeams: 0, exhausted: false } : await autocomplete({
       slots: p.slots, roster: p.roster, supportPool: p.supportPool, supportKeys: p.supportKeys,
       mc: p.mc, mcLv: p.mcLv, quest, constants: p.constants, maxCandidates: p.maxCandidates, ceFill: p.ceFill, cache, part: p.part,

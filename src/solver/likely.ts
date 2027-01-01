@@ -2,10 +2,12 @@
  * 3Ts that work most of the time. The search only counts what is certain: the lowest damage roll (x0.9 of 0.9-1.1),
  * and no debuff on an enemy that may resist it ("Magic Resistance C", 15% each time: Enemy.noDebuff). Players farm with
  * less than that, so when a team has no certain 3T a second search lets the debuffs land on the enemies that resist at
- * most MAX_RESIST and the damage roll a little better, and each line it finds says how often it works.
+ * most MAX_RESIST and the damage roll a little better, and each line it finds says how often it works. With Space
+ * Ereshkigal the cards she is dealt (solver/affection.ts) and the instant deaths of her NP count the same way.
  */
 import type { CompactMC, Constants } from '../data/types';
 import type { Enemy, Quest, TeamMember } from '../engine/state';
+import { cardDeals, gaugeOf, hopedPoints } from './affection';
 import { simulate, solve, type Partial, type Solution, type SolveOptions, type SolveResult, type Step } from './solve';
 
 /** Permille: Magic Resistance A (20%) is the most that counts as "almost sure". */
@@ -46,25 +48,62 @@ const rolled = (q: Quest, roll: (wave: number) => number): Quest =>
 
 /** How often the damage rolls let this line clear the quest (every debuff as the quest says): 1 = always. Rounded down. */
 function rollChance(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants, turns: readonly (readonly Step[])[]): number {
-  if (simulate(team, mc, mcLv, quest, constants, turns).ok) return 1;
+  // The instant deaths a line counts on, on the way to clearing it.
+  let deaths = 1;
+  const note = (s: { enemies: readonly Enemy[] }) => { for (const e of s.enemies) if (e.slain) deaths *= e.deathOdds ?? 1; };
+  if (simulate(team, mc, mcLv, quest, constants, turns, note).ok) return deaths;
+  deaths = 1;
   const top = rolled(quest, () => TOP);
   /** The roll each enemy needs. Several hits by different NPs average out: one roll for all of them is the harder case. */
   const needs: number[][] = [];
   if (!simulate(team, mc, mcLv, top, constants, turns, (s, t) => {
-    needs[t] = s.enemies.map((e, i) => LOW * (quest.waves[t]?.[i]?.hp ?? 0) / Math.max(1, (top.waves[t]?.[i]?.hp ?? 0) - e.hp));
+    note(s);
+    needs[t] = s.enemies.map((e, i) => e.slain ? LOW : LOW * (quest.waves[t]?.[i]?.hp ?? 0) / Math.max(1, (top.waves[t]?.[i]?.hp ?? 0) - e.hp));
   }).ok) return 0;
   const worst = needs.map((w) => Math.max(LOW, ...w));
   // Fewer hits overkill at a lower roll: when the gauge then falls short, count the roll it was found with.
   const exact = simulate(team, mc, mcLv, rolled(quest, (w) => Math.min(TOP, worst[w]! + 1e-6)), constants, turns).ok;
-  return needs.flat().reduce((p, r) => p * Math.min(1, (HIGH - (exact ? r : TOP)) / (HIGH - LOW)), 1);
+  return needs.flat().reduce((p, r) => p * Math.min(1, (HIGH - (exact ? r : TOP)) / (HIGH - LOW)), deaths);
+}
+
+/** The quest with the instant deaths of our NPs that are almost sure, for a team that has one. */
+const withDeaths = (q: Quest, team: readonly TeamMember[]): Quest =>
+  (team.some((m) => m.svt.np?.levels?.death) ? { ...q, waves: q.waves.map((w) => w.map((e) => (e.death ? { ...e, deathOdds: 1 } : e))) } : q);
+
+/** What the second search of solveLikely sees of a quest for these members, or one team out of them (damage rolls aside). */
+export function hopeful(quest: Quest, members: readonly TeamMember[]): Quest {
+  const soft = likelyQuest(quest) ?? quest, owner = gaugeOf(members);
+  const cardPoints = owner && hopedPoints([owner], quest.waves.length);
+  return owner ? { ...withDeaths(soft, [owner]), ...(cardPoints && { cardPoints }) } : soft;
 }
 
 export interface Odds { chance: number; /** What it hangs on, when it is not certain. */ luck?: Solution['luck'] }
 
-/** How often a line clears the quest (0-1), over every way its debuffs can fail on the enemies that may resist them, and its damage rolls. */
-export function oddsOf(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
+/** How often a line clears the quest (0-1): oddsAt, over every way the cards can come when they fill a gauge. */
+export function oddsOf(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest0: Quest, constants: Constants,
   turns: readonly (readonly Step[])[]): Odds {
-  if (simulate(team, mc, mcLv, quest, constants, turns).ok) return { chance: 1 };
+  if (!gaugeOf(team)) return oddsAt(team, mc, mcLv, quest0, constants, turns);
+  if (simulate(team, mc, mcLv, quest0, constants, turns).ok) return { chance: 1 };
+  const quest = withDeaths(quest0, team), deals = cardDeals(team, mc, turns).sort((a, b) => b.odds - a.odds);
+  let total = 0, left = 1, top = 0, luck: Solution['luck'];
+  const ups: number[] = [];
+  for (const d of deals) {
+    const o = oddsAt(team, mc, mcLv, { ...quest, cardPoints: d.points }, constants, turns);
+    total += d.odds * o.chance; left -= d.odds; ups.push(o.chance);
+    if (o.chance > top || (o.chance === top && !o.luck)) { top = o.chance; luck = o.luck; }
+    // not worth showing whatever the rest does
+    if (total + left < MIN_CHANCE - 1e-9) return { chance: total, luck: 'cards' };
+  }
+  if (total >= 1 - 1e-9) return { chance: 1 };
+  const cards = ups.some((x) => x < top - 1e-9);
+  return { chance: total, luck: !cards ? luck : luck && top < 1 ? 'mixed' : 'cards' };
+}
+
+/** How often a line clears the quest (0-1), over every way its debuffs can fail on the enemies that may resist them, and its damage rolls. */
+function oddsAt(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
+  turns: readonly (readonly Step[])[]): Odds {
+  let sure = true;
+  if (simulate(team, mc, mcLv, quest, constants, turns, (s) => { sure &&= !s.enemies.some((e) => e.slain && (e.deathOdds ?? 1) < 1); }).ok && sure) return { chance: 1 };
   const odds: number[] = [];
   mapEnemies(quest, (e) => { odds.push(e.resist! / 1000); return e; });
   const failing = (fails: readonly number[]) => mapEnemies(quest, (e, n) => ({ ...lands(e), tries: 0, fails: fails[n]! }));
@@ -92,6 +131,10 @@ export function oddsOf(team: readonly TeamMember[], mc: CompactMC, mcLv: number,
   walk(0, 1, none, 0);
   // Without any debuff at all the line would do just as well: only the damage rolls matter.
   const debuff = total < best - 1e-9;
+  // An instant death that may fail: with anything else, several things at once.
+  let slain = false;
+  if (best < 1) simulate(team, mc, mcLv, rolled(failing(none), () => TOP), constants, turns, (s) => { slain ||= s.enemies.some((e) => e.slain && (e.deathOdds ?? 1) < 1); });
+  if (slain) return { chance: total, luck: simulate(team, mc, mcLv, quest, constants, turns).ok ? 'death' : 'mixed' };
   return { chance: total, luck: best < 1 ? (debuff ? 'both' : 'damage') : 'debuff' };
 }
 
@@ -118,7 +161,7 @@ export function solveLikely(team: readonly TeamMember[], mc: CompactMC, mcLv: nu
   };
   // The lines that work too rarely do not count for maxSolutions.
   const good: Solution[] = [], full = () => good.length >= (opts.maxSolutions ?? Infinity);
-  const r = run(team, mc, mcLv, rolled(likelyQuest(quest) ?? quest, () => TOP), constants, {
+  const r = run(team, mc, mcLv, { ...withDeaths(rolled(likelyQuest(quest) ?? quest, () => TOP), gaugeOf(team) ? team : []), ...(hopedPoints(team, quest.waves.length) && { cardPoints: hopedPoints(team, quest.waves.length) }) }, constants, {
     ...opts, maxSolutions: undefined, maxMs: Math.max(1, opts.maxMs - sure.stats.ms),
     cancel: { get cancelled() { return !!opts.cancel?.cancelled || full(); } },
     onSolution: (s) => {

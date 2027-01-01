@@ -252,12 +252,15 @@ export interface CritUp { target: 'self' | 'ptOne' | 'ptAll' | 'ptOther'; lv: Le
  * Space Ereshkigal's Master affection), from empty at battle start. Gains:
  * front: starting on the front line; field: starting there on a field with this
  * trait; skill: each skill it uses; mc: a Mystic Code skill cast on it; oc: its
- * NP by overcharge level (index 0 = OC1), before the damage.
+ * NP by overcharge level (index 0 = OC1), before the damage; bond: from the
+ * start at bond 5 or more (TeamMember.bond5); first: its skill used before any
+ * other of the turn; card, brave: each face card of it played and a Brave Chain,
+ * when the cards are confirmed (solver/affection.ts).
  * phases: the points each level asks for, from level 1. A friend's support has
- * no gauge at all: level 0. Not counted, all on the safe side: bond 5 (+5),
- * the first skill of a turn (+2), Command Spells, the face cards played.
+ * no gauge at all: level 0. Not counted: Command Spells, and a Mystic Code skill
+ * for the whole party.
  */
-export interface Points { front: number; field?: { trait: number; add: number }; skill: number; mc: number; oc: number[]; phases: number[] }
+export interface Points { bond: number; first: number; card: number; brave: number; front: number; field?: { trait: number; add: number }; skill: number; mc: number; oc: number[]; phases: number[] }
 
 /** Event bonus passive (Atlas extraPassive): active only in quests of these events. */
 export interface EventPassive { eventIds: number[]; effects: Effect[]; }
@@ -323,6 +326,11 @@ export interface NoblePhantasm {
   state?: { trait: number; mult: number[][] };
   /** damageNpBattlePointPhase: specific rate base + step x the level of the servant's gauge (CompactServant.points). [ocLv-1][npLv-1]. */
   phase?: { base: number[][]; step: number[][] };
+  /**
+   * What the NP also does from a level of that gauge on. pierce: ignores defence up and invincible; stars: for the next
+   * turn; death: chance (permille) to kill what is left standing, times the enemy's own death rate, `up` more from a level on.
+   */
+  levels?: { pierce?: number; stars?: { from: number; value: number }; death?: { rate: number; up: number; from: number } };
   /**
    * damageNpRare: specific rate `mult` when the rarity of the target enemy
    * (onEnemy) or of the servant is in `rarities`, else 1000. [ocLv-1][npLv-1].

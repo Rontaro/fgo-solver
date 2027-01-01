@@ -4,7 +4,7 @@ import { npsOf, typesOf, withNp } from '../data/np-types';
 import { STATUS_TRAITS } from '../data/status';
 import { affKey, affinity, phaseAt, effectActive, isEnemyDebuff, debuffLands, layoutOf, skillEffects, usableServant, type BattleState, type Buff, type Enemy, type Quest, type Unit } from '../engine/state';
 import { npDamage } from '../engine/damage';
-import { phaseRate, specificRate } from '../engine/np';
+import { deathChance, deathCounts, phaseRate, specificRate } from '../engine/np';
 
 /*
  * Optimistic damage bound, used to prune the search. For each wave from the
@@ -317,8 +317,10 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
         const gain = u.svt.points!, slot = rest ? s.front.findIndex((x) => x?.key === u.key) : -1;
         for (const sk of u.svt.skills) points += gain.skill * uses(!rest || (slot >= 0 && rest.skill(slot, sk.num)), W, u.cd[sk.num - 1]!, sk.cooldown[u.skillLv[sk.num - 1]! - 1]!, cut);
         for (const [i, sk] of c.mc.skills.entries()) points += gain.mc * uses(!rest || rest.mc(i), W, s.mcCd[i]!, sk.cooldown[c.mcLv - 1]!, 0);
-        points += Math.max(...gain.oc) * (W - T + 1);
+        points += (Math.max(...gain.oc) + gain.first) * (W - T + 1);
+        for (let t = T; t <= W; t++) points += s.cardPoints?.[t] ?? 0;
       }
+      const level = phaseAt(u.svt, points), noDef = np.levels?.pierce !== undefined && level >= np.levels.pierce;
       const mult = maxRow(np.mult, u.npLv), k = Math.min(5000, 1000 + rate) / 1000;
       const up = (v: number) => (rate > 0 && v > 0 ? v * k : v);
       for (let i = 0; i < ne; i++) {
@@ -327,11 +329,11 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
         const a = W === T && s.aff[affKey(u)] ? s.aff[affKey(u)][i]! : affinity(c.constants, u.svt, en);
         const d = npDamage({
           atk: u.atk, mult, card: np.card, cardMod: up(sum[o + 1]!) + sum[o + RES]!, classAtk: a.classAtk, triangle: bestTriangle(u, en, a.triangle, pool),
-          attribute: a.attribute, atkMod: up(sum[o]!), defMod: (en.defUp ?? 0) - sum[o + DEF]!, npDmgMod: up(sum[o + 2]!), powerMod: up(sum[o + 3]!),
-          seMult: np.phase ? phaseRate(np, phaseAt(u.svt, points), (tab) => maxRow(tab, u.npLv)) : specificRate(np, u.svt.traits, en, (tab) => maxRow(tab, u.npLv), u.svt.rarity, 'max', c.statusMost), dmgPlus: up(sum[o + 4]!) - (en.dmgCut ?? 0),
+          attribute: a.attribute, atkMod: up(sum[o]!), defMod: (noDef ? 0 : en.defUp ?? 0) - sum[o + DEF]!, npDmgMod: up(sum[o + 2]!), powerMod: up(sum[o + 3]!),
+          seMult: np.phase ? phaseRate(np, level, (tab) => maxRow(tab, u.npLv)) : specificRate(np, u.svt.traits, en, (tab) => maxRow(tab, u.npLv), u.svt.rarity, 'max', c.statusMost), dmgPlus: up(sum[o + 4]!) - (en.dmgCut ?? 0),
         });
-        // Keep the strongest MAX_NPS, in order.
-        for (let q = i * MAX_NPS, x = d; q < (i + 1) * MAX_NPS; q++) if (x > tops[q]!) { const y = tops[q]!; tops[q] = x; x = y; }
+        // Keep the strongest MAX_NPS, in order. An instant death that counts takes all it has.
+        for (let q = i * MAX_NPS, x = np.levels?.death && deathCounts(deathChance(np, level, en), en) ? Math.max(d, en.hp) : d; q < (i + 1) * MAX_NPS; q++) if (x > tops[q]!) { const y = tops[q]!; tops[q] = x; x = y; }
       }
     }
 
