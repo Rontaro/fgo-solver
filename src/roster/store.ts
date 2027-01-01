@@ -89,6 +89,7 @@ function parseServant(v: unknown, path: string): OwnedServant {
   if (o.grand === true) s.grand = true;
   if (o.grandPlan === true) s.grandPlan = true;
   if (o.bond5 === true) s.bond5 = true;
+  if (o.coins !== undefined) s.coins = int(o.coins, `${path}.coins`, 0, 99_999);
   if (o.defaultCe !== undefined) s.defaultCe = int(o.defaultCe, `${path}.defaultCe`, 1, ID_MAX);
   return s;
 }

@@ -1,7 +1,7 @@
 /** Levels typed by hand for one servant of the team, in place of the roster's or the support ones. */
 import type { OwnedServant } from '../roster/types';
 
-export type SlotStats = Required<Omit<OwnedServant, 'collectionNo' | 'defaultCe' | 'grand' | 'grandPlan' | 'score' | 'bond5'>> & Pick<OwnedServant, 'grand' | 'bond5'>;
+export type SlotStats = Required<Omit<OwnedServant, 'collectionNo' | 'defaultCe' | 'grand' | 'grandPlan' | 'score' | 'coins' | 'bond5'>> & Pick<OwnedServant, 'grand' | 'bond5'>;
 
 /** The order they have in links, with their ranges. */
 const RANGES: [min: number, max: number][] = [[1, 120], [1, 5], [1, 10], [1, 10], [1, 10], [0, 10], [0, 10], [0, 10], [0, 2000]];

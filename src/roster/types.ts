@@ -21,6 +21,8 @@ export interface OwnedServant {
   defaultCe?: number;
   /** Bond 5 or more: asked only for a servant whose strength depends on it (CompactServant.points). */
   bond5?: true;
+  /** Servant coins, read in the game by the bot; absent = not known. */
+  coins?: number;
 }
 
 export interface OwnedCE {

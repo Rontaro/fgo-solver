@@ -16,7 +16,7 @@ import type { Goal, Region, RosterDoc } from '../roster/types';
 import type { SolverLoad } from '../solverui/SolverPage';
 import { Farm } from './Farm';
 import { History } from './History';
-import { APPENDS, levelsOf, moved, newGoal, planGoals, type Plan, type Step } from './goals';
+import { APPENDS, levelsOf, moved, newGoal, isReady, planGoals, type Plan, type Step } from './goals';
 
 const rosters = new IdbRosterStore();
 /** The banners of NA, known or expected. */
@@ -117,7 +117,7 @@ function Card({ step: s, svt, summons, mats, first, last, open, out, onOpen, onM
     ...(goal.skillLv.some((l, i) => l > now.skillLv[i]!) ? [`${g.skills} ${now.skillLv.join('/')} → ${goal.skillLv.map((l, i) => Math.max(l, now.skillLv[i]!)).join('/')}`] : []),
     ...APPENDS.flatMap((k) => (goal[k] > now[k] ? [`${g.append(k[6]!)} ${now[k]} → ${goal[k]}`] : [])),
   ];
-  const ready = !s.done && s.need !== null && !s.lacks.size;
+  const ready = isReady(s), short = s.hasCoins !== undefined && s.hasCoins < s.coins;
   const setSkill = (i: number, v: number) => onChange({ skillLv: goal.skillLv.map((l, j) => (j === i ? v : l)) as Goal['skillLv'] });
   return (
     <li className={`space-y-3 rounded-xl border bg-night-900 p-3 ${ready || s.done ? 'border-emerald-700' : 'border-gold-500/25'}`}>
@@ -126,11 +126,11 @@ function Card({ step: s, svt, summons, mats, first, last, open, out, onOpen, onM
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold text-night-50">{out ? <Link to={servantPath(goal.collectionNo)} className="hover:text-gold-300">{name}</Link> : name}{!s.owned && <span className="ml-2 text-xs font-normal text-night-400">{g.notOwned}</span>}</p>
           <p className="text-sm text-night-300">{changes.join(' · ')}</p>
-          <p className={`text-sm ${s.done || ready ? 'text-emerald-300' : 'text-amber-300'}`}>{s.done ? g.done : s.need === null ? g.unknown : ready ? g.ready : g.lacks(s.lacks.size)}</p>
+          <p className={`text-sm ${s.done || ready ? 'text-emerald-300' : 'text-amber-300'}`}>{s.done ? g.done : s.need === null ? g.unknown : ready ? g.ready : s.lacks.size ? g.lacks(s.lacks.size) : g.onlyCoins}</p>
         </div>
       </div>
       {s.lacks.size > 0 && <ul className="flex flex-wrap gap-1.5">{sorted(s.lacks, mats).map(([id, n]) => <li key={id}><Chip id={id} n={n} mats={mats} /></li>)}</ul>}
-      {(s.grails > 0 || s.coins > 0) && !s.done && <p className="text-xs text-night-400">{[...(s.grails ? [g.grails(s.grails)] : []), ...(s.coins ? [g.coins(s.coins)] : [])].join(' · ')}</p>}
+      {(s.grails > 0 || s.coins > 0) && !s.done && <p className="text-xs text-night-400">{[...(s.grails ? [g.grails(s.grails)] : []), ...(s.coins ? [s.hasCoins === undefined ? g.coins(s.coins) : short ? g.coinsShort(s.coins - s.hasCoins, s.hasCoins) : g.coinsEnough(s.coins, s.hasCoins)] : [])].join(' · ')}</p>}
       {svt && summons && <Banners svt={svt} summons={summons} owned={s.owned} />}
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={onOpen} aria-expanded={open} className={SMALL}>{open ? g.close : g.edit}</button>

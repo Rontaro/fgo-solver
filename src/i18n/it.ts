@@ -566,6 +566,7 @@ export const it: Messages = {
     done: 'Obiettivo raggiunto', ready: 'Hai tutti i materiali: puoi farlo adesso', unknown: 'Non conosco ancora i materiali di questo servant.',
     lacks: (n) => (n === 1 ? 'Manca 1 materiale' : `Mancano ${n} materiali`),
     grails: (n) => (n === 1 ? 'serve anche 1 graal' : `servono anche ${n} graal`), coins: (n) => `servono anche ${n} monete del servant per aprire le append`,
+    coinsShort: (n, has) => `mancano ${n} monete del servant per aprire le append (ne hai ${has})`, coinsEnough: (n, has) => `per aprire le append usi ${n} delle sue ${has} monete`, onlyCoins: 'Ti mancano solo le monete del servant',
     edit: 'Modifica', close: 'Chiudi', up: (name) => `${name}: più in alto`, down: (name) => `${name}: più in basso`, remove: (name) => `Togli ${name} dagli obiettivi`, removeShort: 'Togli',
     nextBanners: 'Prossimi banner', bannersCount: (n) => `Prossimi banner (${n})`, moreBanners: (n) => `Altri banner (${n})`, noBanners: 'I prossimi banner non si leggono adesso: riprova più tardi.',
     listTitle: 'Cosa ti manca in tutto', showAll: 'Anche quelli che bastano', enough: 'Hai tutti i materiali per i tuoi obiettivi.',

@@ -568,6 +568,7 @@ export const en = {
     done: 'Goal reached', ready: 'You have all the materials: do it now', unknown: 'The materials of this servant are not known yet.',
     lacks: (n: number) => (n === 1 ? '1 material missing' : `${n} materials missing`),
     grails: (n: number) => (n === 1 ? 'it also takes 1 grail' : `it also takes ${n} grails`), coins: (n: number) => `it also takes ${n} servant coins to open the append skills`,
+    coinsShort: (n: number, has: number) => `${n} servant coins short of opening the append skills (you have ${has})`, coinsEnough: (n: number, has: number) => `opening the append skills takes ${n} of its ${has} coins`, onlyCoins: 'Only the servant coins are missing',
     edit: 'Edit', close: 'Close', up: (name: string) => `${name}: move up`, down: (name: string) => `${name}: move down`, remove: (name: string) => `Remove ${name} from the goals`, removeShort: 'Remove',
     nextBanners: 'Next banners', bannersCount: (n: number) => `Next banners (${n})`, moreBanners: (n: number) => `More banners (${n})`, noBanners: 'The next banners cannot be read right now: try again later.',
     listTitle: 'Everything you are missing', showAll: 'Also those you have enough of', enough: 'You have all the materials for your goals.',
