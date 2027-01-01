@@ -5,10 +5,10 @@ import { npsOf, typesOf } from '../data/np-types';
 import { ANY_DEBUFF, PIERCE, STATUS_TRAITS, SURE } from '../data/status';
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
-import { CARD_BUFF, countsDebuffs, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
+import { CARD_BUFF, countsDebuffs, grantUp, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
 import { canSlay, fireNp, ignoresInvincible } from '../engine/np';
 import { npGainPerHit } from '../engine/npgain';
-import { cutUntil, damageBound, mcUpMost, statusMost, usesUntil, forDamage, type BoundCtx } from './bound';
+import { cutUntil, damageBound, grantMost, mcUpMost, statusMost, usesUntil, forDamage, type BoundCtx } from './bound';
 import type { UpgradeHints } from './upgrades';
 
 /*
@@ -559,11 +559,11 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const refills = (m: Move) => m.kind === 'skill' && !empties(m) && effectsOf(s, m).some((e) => e.kind === 'gainNp' && e.target === 'self')
         && moves.some((o) => o.kind === 'skill' && o.slot === m.slot && empties(o));
       const late = (m: Move) => cooling(m) || seals(s, m) || afterSeal(m) || refills(m);
-      const mcUp = (m: Move) => m.kind === 'skill' && has(s, m, 'mcValueUp');
+      const mcUp = (m: Move) => m.kind === 'skill' && (has(s, m, 'mcValueUp') || has(s, m, 'debuffUp'));
       const back = [false, true].flatMap((cuts) => moves.filter((m) => (cooling(m) || twice(m)) && !seals(s, m) && !afterSeal(m) && has(s, m, 'shortenSkill') === cuts));
       const plain = moves.filter((m) => !late(m) && !has(s, m, 'shortenSkill') && !mcUp(m));
       o = [
-        // What makes the Mystic Code stronger comes before its skills (Abigail (Santa) S2).
+        // What makes the Mystic Code stronger comes before its skills (Abigail (Santa) S2), debuffs likelier to land before them (Mozart S3).
         ...moves.filter((m) => !late(m) && mcUp(m)),
         // The skills that may spend stars come after the ones that give them (Koyanskaya of Light S2, then Kukulcan S1).
         ...[false, true].flatMap((spend) => { const l = plain.filter((m) => spends(s, m) === spend); return [
@@ -639,6 +639,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const boundCtx: BoundCtx = {
     ...(fire && { fires }), quest, constants, mc, mcLv, swapMcs, hasShorten,
     statusMost: (traits) => mostOf(traits.join()),
+    grantMost: grantMost(kits, team.map((m) => (m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : []))),
     ...(fields.length && { fields }),
     // Every MC skill is a buff source, the order-change ones included: their
     // orderChange effect is not a damage kind and is ignored, and any buff
@@ -729,6 +730,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       if (ctl.length) h += `:c${ctl.map((b) => `${b.kind}${b.turns}`).sort().join('.')}`;
       const mcUp = u.buffs.filter((b) => b.kind === 'mcValueUp');
       if (mcUp.length) h += `:m${mcUp.map((b) => `${b.value}.${b.turns < 0 ? -1 : Math.min(b.turns, left(wave))}`).sort().join('_')}`;
+      const sure = resisting ? u.buffs.filter((b) => b.kind === 'debuffUp' && b.turns > 0) : [];
+      if (sure.length) h += `:g${sure.map((b) => `${b.value}.${Math.min(b.turns, left(wave))}`).sort().join('_')}`;
       if (u.hp !== undefined) h += `:h${u.hp}`;
       if (u.points !== undefined && firesFrom(u.key, wave)) h += `:p${u.points}`;
       if (u.reload) h += `:r${u.reload}.${u.reloaded}`;
@@ -852,18 +855,21 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
    * never counts for a buster NP (buster cards give no NP, a game rule).
    */
   /** Felt by the whole party though put on one: its holder need not be one of those firing. */
-  const forAll = (k: Effect['kind']) => k === 'mcValueUp' || k === 'subField';
+  const forAll = (k: Effect['kind']) => k === 'mcValueUp' || k === 'subField' || k === 'debuffUp';
+  /** Some enemy resists debuffs, but not all of them. */
+  const resisting = quest.waves.some((w) => w.some((en) => en.noDebuff && en.resist));
   /** Some enemy can die by instant death. */
   const mortal = quest.waves.some((w) => w.some((en) => en.death));
   const helps = (e: { kind: Effect['kind']; cards?: readonly Card[]; buffTraits?: readonly number[] }, u: Unit): boolean =>
     // A stronger Mystic Code (Abigail (Santa), who has no NP of her own to buff) is felt by whoever it is cast on.
     e.kind === 'mcValueUp' ||
+    (e.kind === 'debuffUp' ? resisting : false) ||
     // A support NP: its charge and its overcharge (OC-scaled effects).
     (!!u.svt.supportNp && (e.kind === 'gainNp' || e.kind === 'gainNpPerEnemy' || e.kind === 'gainNpPerBuff' || e.kind === 'multiplyNp' || e.kind === 'regainNp' || e.kind === 'ocUp')) ||
     // A unit with forms: either kit's NP (it may transform before firing).
     (u.svt.forms ? [u.svt.np, inForm(u.svt, u.svt.form === 'low' ? 'high' : 'low').np] : npsOf(u.svt)).some((np) => {
       if (!np || np.noDamage) return false;
-      if (e.kind === 'cleanse' || (e.kind === 'traitBuff' && e.buffTraits?.includes(ANY_DEBUFF) && !countsDebuffs(u.svt))) return false;
+      if (e.kind === 'debuffUp' || e.kind === 'cleanse' || (e.kind === 'traitBuff' && e.buffTraits?.includes(ANY_DEBUFF) && !countsDebuffs(u.svt))) return false;
       if (e.kind === 'deathUp') return mortal && canSlay(np);
       if (e.cards && !e.cards.includes(np.card) && !cardAsked(e)) return false;
       if (e.kind === 'npGainUp' && np.card === 'buster') return false;
@@ -913,7 +919,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         if (e.kind === 'deathResDown' && !(s.front.some((u) => !!u && npsOf(u.svt).some(canSlay)) && quest.waves.slice(s.wave).some((w) => w.some((en) => en.death)))) continue;
         const hit = e.target === 'enemyAll' ? s.field.filter((ei) => ei >= 0 && s.enemies[ei].hp > 0) : [soleTarget(s)].filter((ei) => ei >= 0);
         if (e.deferred && s.wave + 1 <= lastWave && team.some((m) => npsOf(m.svt).some((np) => !e.cards || e.cards.includes(np.card)))) relevant = true;
-        if (!e.deferred && hit.some((ei) => debuffLands(s.enemies[ei], e)) && s.front.some((u) => !!u && npsOf(u.svt).some((np) => statusChecked.has(ANY_DEBUFF) || !e.cards || e.cards.includes(np.card)))) relevant = true;
+        if (!e.deferred && hit.some((ei) => debuffLands(s.enemies[ei], e, grantUp(caster === null ? null : s.front.find((u) => u?.key === caster), s.enemies[ei]))) && s.front.some((u) => !!u && npsOf(u.svt).some((np) => statusChecked.has(ANY_DEBUFF) || !e.cards || e.cards.includes(np.card)))) relevant = true;
         continue;
       }
       // A deferred effect runs at the end of turn wave + wait - 1: too late if that is the last turn or later.

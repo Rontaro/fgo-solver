@@ -1255,6 +1255,16 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
       opts.restrict.push(c.cls === 'unsupported' ? c.reason : 'trigger:' + bt + ':' + d);
       continue;
     }
+    if (isState && bt === 'upGrantstate' && TARGET[f.funcTargetType] && SIDE[f.funcTargetType] === 'ally' && f.funcTargetTeam !== 'enemy') {
+      // On debuffs (any of them) only; the ones for some kinds of debuff stay out.
+      const b = f.buffs[0], own = b.ckSelfIndv ?? [], not = b.ckOpIndv ?? [];
+      if (own.length === 1 && own[0].id === ANY_DEBUFF && !own[0].negative && not.every((t: any) => t.negative) && !f.functvals?.length && !f.funcquestTvals?.length && Object.keys(b.script ?? {}).every((k) => k === 'checkIndvType')
+        && svals.length && sets.flat().every((v: any) => (v.Rate ?? 1000) >= 1000 && v.Value > 0 && !isChancy(v) && Object.keys(v).every((k) => ['Rate', 'Turn', 'Count', 'Value', 'ShowState', 'HideMiss', 'HideNoEffect'].includes(k)))) {
+        out.push({ kind: 'debuffUp', target: TARGET[f.funcTargetType]!, lv: svals.map((v: any) => ({ value: v.Value, turns: v.Turn ?? -1, count: v.Count ?? -1 })), ...(not.length && { notTraits: not.map((t: any) => t.id) }),
+          ...(opts.start && f.funcTargetType === 'ptFull' && { full: true as const }), ...(onField && { onField: true as const }), ...(opts.npDamage && !afterDamage && { pre: true as const }) });
+        continue;
+      }
+    }
     if (isState && bt === 'treasureDevicePostAfterFunction') {
       const d = npShareOf(f, opts);
       if (d) { if (opts.npDamage && !afterDamage) d.pre = true; out.push(d); continue; }

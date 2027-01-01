@@ -97,6 +97,9 @@ export type EffectKind =
   // Instant death (NoblePhantasm.deaths): the holder's chance up (Atlas upGrantInstantdeath), an enemy's
   // resistance down (upNonresistInstantdeath, one of Enemy.debuffs).
   | 'deathUp' | 'deathResDown'
+  // The holder's debuffs land more easily (Atlas upGrantstate on debuffs, permille: Item Construction, Oberon's aura for the
+  // whole party): taken off what the enemy resists (Enemy.resist).
+  | 'debuffUp'
   // Critical stars (BattleState.stars), only read by star-cost skill options
   // (Skill.starOption): gainStar adds `value` stars now (skills) or for the
   // next turn (NPs); regainStar is a buff giving `value` stars at the end of
@@ -157,6 +160,8 @@ export interface Effect {
    * can target (only the ones in compact.ts RATE_TRAITS, to keep the data small).
    */
   buffTraits?: number[];
+  /** debuffUp: not against enemies with one of these traits (Oberon: Foreigners). */
+  notTraits?: number[];
   /** A debuff on enemies whose Rate (permille) is above 100%: it lands on an enemy that resists up to the excess (Enemy.resist). */
   rate?: number;
   /**

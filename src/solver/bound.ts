@@ -38,6 +38,8 @@ export interface BoundCtx {
   /** MC skills counted as buff sources (all of them, see solve.ts). */
   mcSources: readonly number[];
   hasShorten: boolean;
+  /** The most a debuff of the team can have on top of its Rate (debuffUp: grantMost). */
+  grantMost?: number;
   /** The most statuses with one of these traits the team can put on an enemy in a turn (statusMost). */
   statusMost?: (traits: readonly number[]) => number;
   /** Field traits the team can add during the battle (Effect.addTraits): what asks for them counts. */
@@ -49,6 +51,11 @@ export interface BoundCtx {
 }
 export interface BoundFail { wave: number; missing: number; }
 
+/** The most the team's debuffs can gain on their Rate (debuffUp): every one there is, held by the caster at once. */
+export function grantMost(svts: readonly Unit['svt'][], ces: readonly (readonly Effect[])[]): number {
+  const most = (es: readonly Effect[], times: number) => es.reduce((a, e) => a + (e.kind === 'debuffUp' ? times * Math.max(...e.lv.map((v) => v.value), ...(e.oc ?? []).flat().map((v) => v.value)) : 0), 0);
+  return svts.reduce((a, v) => a + most(v.passives, 1) + most([...v.skills.flatMap(skillEffects), ...npsOf(v).flatMap((np) => np.extra), ...(v.supportNp?.extra ?? [])], 3), 0) + ces.reduce((a, es) => a + most(es, 1), 0);
+}
 /**
  * The most statuses (EffectKind enemyStatus) carrying one of `traits` that these kits can put on one enemy in a turn:
  * every skill twice (a cooldown cut in between), every NP once, what follows an NP once per enemy it hits.
@@ -265,7 +272,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
       const putDebuff = (x: { kind: string; cards?: readonly string[]; rate?: number }, v: number, only = -1) => {
         if (!isEnemyDebuff(x.kind as Effect['kind']) || (x.cards && !x.cards.includes(np.card))) return;
         const f = x.kind === 'defDown' ? DEF : x.kind === 'deathResDown' ? DEATH : RES;
-        for (let i = 0; i < ne; i++) if ((only === i || (only < 0 && debuffLands(enemies[i]!, x)))) sum[i * FIELDS + f]! += v;
+        for (let i = 0; i < ne; i++) if ((only === i || (only < 0 && debuffLands(enemies[i]!, x, c.grantMost)))) sum[i * FIELDS + f]! += v;
       };
       if (W === T) enemies.forEach((en, i) => { for (const d of en.debuffs ?? []) if (d.count !== 0) putDebuff(d, d.value, i); });
       // Live buffs still active on wave W (a buff on a back unit is frozen there: counted).
