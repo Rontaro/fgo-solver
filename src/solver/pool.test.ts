@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CompactServant } from '../data/types';
 import type { Enemy, Quest } from '../engine/state';
-import { altria, constants, kaleidoscope, mcCombat, member } from '../engine/test-helpers';
+import { storyFromAtlas } from '../engine/story';
+import { altria, castoria, constants, kaleidoscope, mcCombat, member } from '../engine/test-helpers';
 import { poolSize, SolverPool, type PoolWorker } from './pool';
 import { handleMessage, type AutocompletePayload, type InMsg, type OutMsg } from './worker-handler';
 
@@ -71,4 +72,17 @@ describe('SolverPool', () => {
     expect(poolSize({ hardwareConcurrency: 8, userAgent: 'Windows', deviceMemory: 4 })).toBe(2);
     expect(poolSize({})).toBe(1);
   });
+  it('a long battle: every team once over the workers, and one end, of who went furthest', async () => {
+    const foeOf = (hp: number) => storyFromAtlas({ stages: [{ wave: 1, enemies: [{ deck: 'enemy', deckId: 1, name: 'Foe', hp, atk: 9000, svt: { className: 'saber', attribute: 'earth' }, traits: [], serverMod: { tdRate: 1000 } }] }] });
+    const teams = [[attacker(1)], [member(castoria, 'c')], [attacker(2), member(castoria, 'd'), member(castoria, 'e')]], out: OutMsg[] = [], parts: unknown[] = [];
+    await new Promise<void>((end) => {
+      const pool = new SolverPool(() => { const w: PoolWorker = { onmessage: null, onerror: null, terminate: () => {}, postMessage: (m) => { if (m.type === 'solve') parts.push((m.payload as { part: unknown }).part); void handleMessage(m, (data) => w.onmessage?.({ data } as MessageEvent<OutMsg>)); } }; return w; }, 2);
+      pool.onmessage = ({ data }) => { out.push(data); if (data.type === 'storyDone' || data.type === 'error') end(); };
+      pool.postMessage({ type: 'solve', id: 1, payload: { kind: 'story', story: foeOf(50_000_000), teams, mc: mcCombat, mcLv: 10, constants, maxMs: 4000 } });
+    });
+    expect(parts).toEqual([{ i: 0, n: 2 }, { i: 1, n: 2 }]);
+    expect(out.filter((m) => m.type === 'storyDone')).toHaveLength(1);
+    expect(out.at(-1)).toMatchObject({ type: 'storyDone', team: ['r2', 'd', 'e'] });
+    expect(out.flatMap((m) => (m.type === 'progress' && 'triedTeams' in m.stats ? [m.stats.triedTeams] : [])).at(-1)).toBe(3);
+  }, 20_000);
 });

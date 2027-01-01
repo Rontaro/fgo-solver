@@ -25,7 +25,7 @@ export interface StoryTurn {
   /** Members who fall on average; who would if everything went at them. */ deaths: string[]; atRisk: string[];
 }
 export interface StorySolution { turns: StoryTurn[]; deaths: number; /** lowest share of HP anybody is left with (0..1) */ lowest: number; /** turns with somebody at risk */ risky: number }
-export interface StoryResult { solutions: StorySolution[]; /** without a win: how far the best line went */ far?: { wave: number; foes: FoeView[]; turns: StoryTurn[]; wiped: boolean }; risks: Risk[]; ms: number }
+export interface StoryResult { solutions: StorySolution[]; /** how far the best line went, whoever plays: 0 = won, below = what is left to do */ reach: number; /** without a win: how far the best line went */ far?: { wave: number; foes: FoeView[]; turns: StoryTurn[]; wiped: boolean }; risks: Risk[]; ms: number }
 
 export const barOf = (q: StoryQuest, st: Pick<State, 'wave' | 'foes'>, i: number): StoryBar => q.waves[st.wave]!.foes[i]!.bars[st.foes[i]!.bar]!;
 export const moreBars = (q: StoryQuest, wave: number, f: Foe, i: number) => f.bar < q.waves[wave]!.foes[i]!.bars.length - 1;

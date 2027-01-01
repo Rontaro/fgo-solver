@@ -136,15 +136,16 @@ function npOrders(s: BattleState): string[][] {
 
 const stateKey = (st: State): string => JSON.stringify([st.wave, st.foes.map((f) => [f.bar, Math.round(f.hp / 500), f.charge]), st.s.front.map((u) => u && [u.key, Math.round(u.gauge / 100), u.cd, u.buffs.length]), st.s.back.map((u) => u.key), st.s.mcCd, Object.values(st.bodies).map((b) => Math.round(b.hp / 200))]);
 
-export interface StoryOptions { maxMs: number; cancel?: { cancelled: boolean }; onSolution?: (s: StorySolution) => void; now?: () => number }
+export interface StoryOptions { maxMs: number; cancel?: { cancelled: boolean }; onSolution?: (s: StorySolution) => void; now?: () => number; /** only these passes of the beam (WIDTHS, twice each): a first look */ passes?: readonly [number, number] }
 
 export function solveStory(q: StoryQuest, team: readonly TeamMember[], mc: CompactMC, mcLv: number, constants: Constants, opts: StoryOptions): StoryResult {
   const now = opts.now ?? (() => performance.now()), t0 = now(), over = () => !!opts.cancel?.cancelled || now() - t0 > opts.maxMs;
   const found = new Map<string, StorySolution>();
-  let far: StoryResult['far'], farAt = -Infinity, per = 120_000;
+  let far: StoryResult['far'], farAt = -Infinity, reached = -Infinity, per = 120_000;
+  const even = Math.max(1, q.waves.reduce((n, w) => n + w.foes.reduce((a, f) => a + f.bars.reduce((b, x) => b + x.enemy.hp, 0), 0), 0) / 10);
   const root = startStory(q, team, mc, mcLv, constants);
   const bestScore = () => Math.min(MAX_TURNS + 1, ...[...found.values()].map(score));
-  for (const [inner, outer, care] of WIDTHS.flatMap(([i, o]) => CARES.map((c) => [i, o, c] as const))) {
+  for (const [inner, outer, care] of WIDTHS.flatMap(([i, o]) => CARES.map((c) => [i, o, c] as const)).slice(...(opts.passes ?? []))) {
     if (over()) break;
     let beam: State[] = [root];
     for (let turn = 1; beam.length && turn <= MAX_TURNS && turn <= bestScore() && !over(); turn++) {
@@ -186,6 +187,7 @@ export function solveStory(q: StoryQuest, team: readonly TeamMember[], mc: Compa
         const st = advance(q, p, constants);
         // how far it went: the waves first, then what is left
         const reach = -leftToDo(q, p, per);
+        reached = Math.max(reached, -leftToDo(q, p, even));
         if (reach > farAt) { farAt = reach; far = { wave: p.st.wave, foes: p.turn.left, turns: [...p.st.turns, p.turn], wiped: !st }; }
         if (!st) continue;
         const k = stateKey(st);
@@ -197,5 +199,5 @@ export function solveStory(q: StoryQuest, team: readonly TeamMember[], mc: Compa
   }
   const risks = [...new Set(q.waves.flatMap((w) => w.foes.flatMap((f) => f.bars.flatMap((b) => b.risks))))];
   const solutions = [...found.values()].sort(compareStories).slice(0, KEEP);
-  return { solutions, ...(!solutions.length && far && { far }), risks, ms: now() - t0 };
+  return { solutions, reach: solutions.length ? 0 : reached, ...(!solutions.length && far && { far }), risks, ms: now() - t0 };
 }

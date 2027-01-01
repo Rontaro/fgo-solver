@@ -1,4 +1,4 @@
-import { ANY_DEBUFF, STATUS_TRAITS } from '../data/status';
+import { ANY_DEBUFF, STATUS_TRAITS } from '../data/status.ts';
 import type { Enemy, Quest, WaveLayout } from './state';
 
 // Typed subset of an Atlas Academy quest phase (nice/{region}/quest/{id}/{phase}).

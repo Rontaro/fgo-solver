@@ -2,7 +2,7 @@ import SolverWorker from '../solver/worker?worker&inline';
 import { FARM_KINDS, getSettings, saveSettings } from '../app/settings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRegionData } from '../app/RegionData';
-import type { CompactMC, Constants, FarmKind } from '../data/types';
+import type { CompactServant, CompactMC, Constants, FarmKind } from '../data/types';
 import type { TeamMember } from '../engine/state';
 import { IdbRosterStore } from '../roster/store';
 import { canBeGrand, withBoards } from '../roster/boards';
@@ -60,7 +60,7 @@ const MAX_SHOWN = 50, MAX_HOLDS = 10, LIST_STEP = 8;
 /** The 4-turn search has more to try than a 3T one: at least this long. */
 const HOLD_MIN_S = 60;
 /** A long battle has far more to try than a 3T; and how many teams (a list, or the quest's servants) share that time. */
-const STORY_MIN_S = 30, STORY_TEAMS = 12, STORY_SHOWN = 3;
+const STORY_MIN_S = 30, STORY_SHOWN = 3;
 /** Keys of the quest's servants in an automatic search: above any collection number. */
 const NPC_KEY = 1_000_000;
 /** The most "Search longer" goes up to. */
@@ -237,7 +237,6 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
   const problem = !quest ? t.noQuest
     : quest.unsupported && !long ? t.unsupportedNode
     : !mc ? t.noMc
-    : long && (blank || slots.some((s) => s.kind === 'free' || (s.kind === 'supportAuto' && !npcs.length))) ? tt.story.pick
     : blank ? null
     : slots.filter(takesSupport).length > 1 ? t.oneSupport
     : new Set(keys).size !== keys.length ? t.dupServant
@@ -294,8 +293,8 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
   const start = (seconds = maxS, swapTo?: CompactMC) => {
     const mc = swapTo ?? chosenMc;
     if (problem || !quest || !mc) return;
-    if (long) { void startStory(seconds, mc); return; }
     if (blank) { setSlots(autoFilled(slots)); setAsked(true); return; }
+    if (long) { void startStory(seconds, mc); return; }
     setTriedMcs((l) => [...(swapTo ? l : []), mc.id]);
     worker.current?.terminate();
     const w = new SolverPool(() => new SolverWorker(), isAuto ? poolSize(navigator) : 1);
@@ -396,27 +395,27 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
     w.postMessage(msg);
   };
 
-  /** A long battle: the team as it is, with every choice of its lists and of the quest's servants. */
+  /** A long battle: the team as it is, or the likeliest ones for the places left to the solver; the quest's servants are lent too. */
   const startStory = async (seconds: number, mc: CompactMC) => {
     if (!quest || !battle) return;
     worker.current?.terminate();
-    const w = new SolverWorker(), id = ++jobId.current, map = new Map<string, TeamMember>();
+    const w = new SolverPool(() => new SolverWorker(), poolSize(navigator)), id = ++jobId.current, map = new Map<string, TeamMember>();
     worker.current = w;
-    let teams: TeamMember[][] = [[]];
-    slots.forEach((s, i) => {
-      if (s.kind === 'empty') return;
-      const who: TeamMember[] = locked[i] ? [locked[i]!]
-        : s.kind === 'supportAuto' ? npcs.map((n) => npcMember(n, `p${NPC_KEY + n.id}`, data.servants.values()))
-        : (s.list ?? []).flatMap(({ tab, no }) => {
-          const svt = data.servants.get(no), o = owned.find((x) => x.collectionNo === no);
-          if (!svt) return [];
-          return [tab === 'roster' && o ? ownedToMember(o, svt, `r${no}`, ceOf(s), s.form) : supportMember(svt, tab === 'roster' ? `g${no}` : `l${i}-${no}`, ceOf(s), s.form)];
-        });
-      for (const m of who) map.set(m.key, m);
-      teams = teams.flatMap((l) => who.filter((m) => !l.some((x) => x.key === m.key)).map((m) => [...l, m])).slice(0, STORY_TEAMS);
-    });
-    members.current = map; ceFillRef.current = undefined;
-    setRun({ kind: 'team', front: teams[0]!.slice(0, 3).map((m) => m.key), back: teams[0]!.slice(3).map((m) => m.key), mc, quest: quest.label,
+    const add = (m: TeamMember) => { map.set(m.key, m); return m; }, all = [...data.servants.values()], ok = (x: CompactServant | undefined): x is CompactServant => x?.unsupported.length === 0;
+    const has = (k: SlotState['kind']) => slots.some((s) => s.kind === k);
+    const roster = has('free') ? owned.flatMap((o) => { const x = data.servants.get(o.collectionNo); return ok(x) ? [add(ownedToMember(o, x, `r${o.collectionNo}`))] : []; }) : [];
+    const lent = has('supportAuto') ? npcs.map((n) => add(npcMember(n, `p${NPC_KEY + n.id}`, all))) : [];
+    const supportPool = [...lent, ...(has('supportAuto') && !npcOnly ? all.filter(ok).map((x) => add(supportMember(x, `p${x.collectionNo}`))) : [])];
+    const team = locked.flatMap((m) => (m ? [add(m)] : []));
+    const auto: Slot[] = slots.flatMap((s, i): Slot[] => (locked[i] ? [{ locked: locked[i]! }] : s.kind === 'free' ? [{ free: true }] : s.kind === 'supportAuto' ? [{ support: true }]
+      : s.kind !== 'list' ? [] : [{ pool: (s.list ?? []).flatMap(({ tab, no }) => {
+        const svt = data.servants.get(no), o = owned.find((x) => x.collectionNo === no);
+        return svt ? [add(tab === 'roster' && o ? ownedToMember(o, svt, `r${no}`, ceOf(s), s.form, s.look) : supportMember(svt, tab === 'roster' ? `g${no}` : `l${i}-${no}`, ceOf(s), s.form, s.look))] : [];
+      }) }]));
+    const rosterCes = slots.flatMap((s) => ((s.kind === 'roster' || s.kind === 'list') && s.ceNo !== null ? [s.ceNo] : []));
+    const fill = withFriendCes({ roster: [], support: null, usual: usualCes(data.ces, ownedCes, rosterCes) }, data.ces);
+    members.current = map; ceFillRef.current = fill;
+    setRun({ kind: 'team', front: team.slice(0, 3).map((m) => m.key), back: team.slice(3).map((m) => m.key), mc, quest: quest.label,
       q: { id: quest.id, phase: quest.phase, label: quest.label, eventId: quest.eventId }, slotNames: [] });
     setFound([]); setHolds(null); setStats(null); setBest(undefined); setClosest(null); setNearTeam(null); setCeHints([]); setHinting(false); setUpgrades(null); setExhausted(null); setStoppedByUser(false); setError(null); setRunning(true);
     setStory({ q: battle, found: [], team: [] });
@@ -425,14 +424,17 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
     try { q = storyFromAtlas(await withAi(region, quest.raw)); } catch { /* as it was */ }
     if (jobId.current !== id) return;
     setStory({ q, found: [], team: [] });
-    w.onmessage = ({ data: m }: MessageEvent<OutMsg>) => {
+    w.onmessage = ({ data: m }) => {
       if (m.id !== jobId.current) return;
-      if (m.type === 'story') setStory((x) => x && { ...x, found: [...x.found, { s: m.solution, team: m.team }] });
+      if (m.type === 'progress') setStats(m.stats);
+      else if (m.type === 'story') setStory((x) => x && { ...x, found: [...x.found, { s: m.solution, team: m.team }] });
       else if (m.type === 'storyDone') { setStory((x) => x && { ...x, done: m.result, team: m.team }); setRunning(false); w.terminate(); }
       else if (m.type === 'error') { setError({ message: m.message, reasons: m.reasons }); setRunning(false); w.terminate(); }
     };
     w.onerror = (e) => { setError({ message: e.message || t.workerError }); setRunning(false); };
-    w.postMessage({ type: 'solve', id, payload: { kind: 'story', story: q, teams, mc, mcLv: MC_LV, constants: data.constants, maxMs: Math.max(STORY_MIN_S, seconds) * 1000 } } satisfies InMsg);
+    w.postMessage({ type: 'solve', id, payload: { kind: 'story', story: q, mc, mcLv: MC_LV, constants: data.constants, maxMs: Math.max(STORY_MIN_S, seconds) * 1000,
+      // the page knows every member by its key: CEs put on by the search get the same keys as in a 3T
+      ...(isAuto || (fill.usual?.length && team.some((m) => m.key.startsWith('r') && !m.ce)) ? { auto: { slots: auto, roster, supportPool, usual: fill.usual, friendCes: fill.friend, ownKeys: [...map.keys()].filter((k) => k.startsWith('r')) } } : { teams: [team] }) } } satisfies InMsg);
   };
 
   /** The search ran out of time: the same one, three times longer. */
@@ -470,6 +472,8 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
       if (s.kind === 'empty') return s;
       const key = keys.shift(), m = key !== undefined ? at(key) : undefined;
       if (key === undefined || !m) return emptySlot();
+      const npc = npcs.find((n) => key === `p${NPC_KEY + n.id}`);
+      if (npc) return { ...emptySlot(), kind: 'support', npc: npc.id };
       if (locked[i]?.key === key) return putCe(m.ce && !locked[i]!.ce ? { ...s, ceNo: m.ce.collectionNo, ceLv: m.ceLv, ceMlb: m.ceMlb } : s, h, key);
       return putCe({ kind: isSupportKey(key) ? 'support' : 'roster', collectionNo: m.svt.collectionNo, ceNo: m.ce?.collectionNo ?? null, ceLv: m.ceLv, ceMlb: m.ceMlb, ...(s.form && { form: s.form }), ...(s.look !== undefined && { look: s.look }) }, h, key);
     }));
@@ -741,7 +745,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
             {(stats.ms / 1000).toFixed(1)} s
             {'nodes' in stats ? t.statsNodes(stats.nodes.toLocaleString(tt.locale), stats.memoHits.toLocaleString(tt.locale))
               : t.statsTeams(stats.triedTeams)}
-            {t.statsSolutions(found.length)}
+            {t.statsSolutions(story ? story.found.length : found.length)}
             {exhausted !== null && (exhausted ? t.exhausted : t.interrupted)}
           </p>
         )}
@@ -758,8 +762,10 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
           <div className="space-y-3">
             {[...story.found].sort((a, b) => compareStories(a.s, b.s)).slice(0, STORY_SHOWN).map((f, i) => (
               <details key={JSON.stringify(f.s.turns.map((x) => x.steps))} open={i === 0} className="rounded-lg border border-gold-500/40 bg-night-950/50 p-3">
-                <summary className="cursor-pointer"><span className="inline-block align-middle"><StorySummary s={f.s} /></span></summary>
-                <div className="mt-3 space-y-3">{memberTiles(f.team)}<StoryTurns turns={f.s.turns} team={f.team} mc={run.mc} unit={unit} name={name} /></div>
+                <summary className="flex cursor-pointer items-center"><StorySummary s={f.s} /></summary>
+                <div className="mt-3 space-y-3">{memberTiles(f.team)}
+                  {f.team.some((k) => !keys.includes(k)) && <button type="button" disabled={running} onClick={() => putTeam(f.team)} className="min-h-11 rounded-md border border-gold-500/40 px-3 text-xs text-gold-300 hover:border-gold-400 disabled:opacity-40">{t.ceUseTeam}</button>}
+                  <StoryTurns turns={f.s.turns} team={f.team} mc={run.mc} unit={unit} name={name} /></div>
               </details>
             ))}
             {!running && !story.found.length && !error && (
