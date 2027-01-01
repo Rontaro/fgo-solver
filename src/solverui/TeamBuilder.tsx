@@ -15,7 +15,7 @@ import { statsOf, type SlotStats } from './slotStats';
 import { ServantPicker, type PickerTab, type Tab } from './ServantPicker';
 import type { Advice } from '../solver/recommend';
 import { mcPartial } from './members';
-import type { Npc } from './npc';
+import { npcFace, type Npc } from './npc';
 
 export type SlotKind = 'empty' | 'roster' | 'support' | 'free' | 'supportAuto' | 'list';
 export interface SlotState {
@@ -120,7 +120,7 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
     setSlots(slots.map((s, j) => (j === i ? { ...emptySlot(), kind: 'support', npc: n.id } : s)));
   };
   const tile = (s: SlotState, i: number) => {
-    const lent = npcOf(s), v = lent ? lent.svt : s.collectionNo !== null ? servants.get(s.collectionNo) : undefined;
+    const lent = npcOf(s), v = lent ? { ...lent.svt, face: npcFace(lent, servants.values()) } : s.collectionNo !== null ? servants.get(s.collectionNo) : undefined;
     const o = s.kind === 'roster' && v ? ownedBy.get(v.collectionNo) : undefined;
     const locked = (s.kind === 'roster' || s.kind === 'support') && v;
     const auto = s.kind === 'free' || s.kind === 'supportAuto', list = s.kind === 'list' ? s.list ?? [] : null;
@@ -264,7 +264,7 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
               return (
                 <button key={n.id} type="button" aria-pressed={on} onClick={() => putNpc(n)}
                   className={`flex min-h-11 max-w-full items-center gap-2 rounded-lg border px-2 py-1 text-left text-xs ${on ? 'border-emerald-400 bg-emerald-900/40' : 'border-night-700 bg-night-800/70 hover:border-emerald-500'}`}>
-                  <FaceIcon face={n.svt.face} name={n.svt.name} size={32} />
+                  <FaceIcon face={npcFace(n, servants.values())} name={n.svt.name} size={32} />
                   <span className="min-w-0"><span className="block truncate text-night-50">{n.svt.name}</span><span className="block text-night-400">{t.supportStats(n.lv, n.npLv, n.skillLv.join('/'))}</span></span>
                 </button>
               );

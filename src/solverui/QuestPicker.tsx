@@ -3,7 +3,8 @@ import { DropList } from '../events/DropList';
 import { readDrops } from '../events/drops';
 import type { QuestWar, Region } from '../data/types';
 import { bossTurns, mostTurns } from '../engine/boss';
-import { questFromAtlas, splitRounds, UnsupportedQuestError, type RawQuest } from '../engine/quest';
+import { questFromAtlas, splitRounds, UnsupportedQuestError, type RawEnemy, type RawQuest } from '../engine/quest';
+import { storyFromAtlas } from '../engine/story';
 import { loadFavs, loadRecent, pushRecent, saveFavs, saveRecent, type RecentNode } from './questPrefs';
 import { lastPhase, questIndex, searchQuests, type QuestItem } from './questSearch';
 import { ClassIcon } from '../app/ClassIcon';
@@ -15,6 +16,12 @@ import type { CompactMC } from '../data/types';
 
 export interface PickedQuest { raw: RawQuest; label: string; unsupported: readonly string[] | null; id: number; phase: number; eventId: number;
   /** Servants the quest lends, and the Mystic Code it gives in place of yours. */ npcs: readonly Npc[]; mc: CompactMC | null }
+
+/** HP of an enemy, one for each bar (engine/story.ts). */
+const barsOf = (raw: RawQuest, wave: number, e: RawEnemy): number[] => {
+  const all = raw.whole?.find((s) => s.wave === wave)?.enemies ?? [];
+  return [e.hp, ...(e.enemyScript?.shift ?? []).flatMap((id) => all.find((x) => x.deck === 'shift' && x.npcId === id)?.hp ?? [])];
+};
 
 const cache = new Map<string, Promise<RawQuest>>();
 /** A quest phase of Atlas Academy, null when the region does not have it. */
@@ -100,6 +107,8 @@ export function QuestPicker({ region, wars, onChange, preset }: {
   const [only, setOnly] = useState<string | null>(null);
   const index = useMemo(() => questIndex(wars, true), [wars]);
   const byId = useMemo(() => new Map(index.map((it) => [it.quest.id, it])), [index]);
+  /** Not a 3T, but its enemies are known: a long battle. */
+  const playable = useMemo(() => { try { return !!picked && !!storyFromAtlas(picked.raw); } catch { return false; } }, [picked]);
   const results = useMemo(() => searchQuests(only ? index.filter((it) => it.quest.type === only) : index, query, MAX_RESULTS), [index, query, only]);
   const item = sel ? byId.get(sel.id) ?? null : null;
   const quest = item?.quest ?? null;
@@ -253,10 +262,16 @@ export function QuestPicker({ region, wars, onChange, preset }: {
           {picked?.raw.jp && <p>{t.likelyAbout}</p>}
         </div>
       )}
-      {picked?.unsupported && (
+      {picked?.unsupported && playable && (
+        <div className="rounded border border-night-700 bg-night-800/70 px-3 py-2 text-sm text-night-200">
+          <p>{t.unsupportedLong}</p>
+          <details className="mt-1 text-xs text-night-400"><summary className="cursor-pointer">{t.whyNot3}</summary>
+            <ul className="list-disc pl-5">{picked.unsupported.map((r, i) => <li key={i}>{r}</li>)}</ul></details>
+        </div>
+      )}
+      {picked?.unsupported && !playable && (
         <div className="rounded border border-amber-900 bg-amber-950/50 px-3 py-2 text-sm text-amber-300">
           <p className="font-semibold">{t.unsupported}</p>
-          <p className="text-xs">{t.unsupportedLong}</p>
           <ul className="list-disc pl-5">{picked.unsupported.map((r, i) => <li key={i}>{r}</li>)}</ul>
         </div>
       )}
@@ -279,7 +294,7 @@ export function QuestPicker({ region, wars, onChange, preset }: {
               <p title={picked.raw.boss ? t.turn(st.wave) : t.wave(st.wave)} className="w-7 shrink-0 font-semibold text-gold-400">{picked.raw.boss ? 'T' : 'W'}{st.wave}</p>
               <div className="min-w-0 flex-1">
               {st.enemies.filter((e) => e.deck === 'enemy').sort((a, b) => a.deckId - b.deckId).map((e) => (
-                <p key={e.deckId} className="flex min-h-6 items-center gap-2"><ClassIcon name={e.svt.className} /><span title={e.name} className="min-w-0 flex-1 truncate">{e.name}</span> <span className="shrink-0 tabular-nums text-night-300">{e.hp.toLocaleString(tt.locale)}{e.full && picked.raw.boss && picked.raw.stages.length > 1 ? ` / ${picked.raw.boss.enemies[0]!.hp.toLocaleString(tt.locale)}` : ''} HP</span></p>
+                <p key={e.deckId} className="flex min-h-6 items-center gap-2"><ClassIcon name={e.svt.className} /><span title={e.name} className="min-w-[35%] flex-1 truncate">{e.name}</span> <span title={barsOf(picked.raw, st.wave, e).length > 1 ? t.bars(barsOf(picked.raw, st.wave, e).length) : undefined} className="min-w-0 text-right tabular-nums text-night-300">{barsOf(picked.raw, st.wave, e).map((hp) => hp.toLocaleString(tt.locale)).join(' → ')}{e.full && picked.raw.boss && picked.raw.stages.length > 1 ? ` / ${picked.raw.boss.enemies[0]!.hp.toLocaleString(tt.locale)}` : ''} HP</span></p>
               ))}
               {st.round && !picked.raw.boss && <p className="text-xs text-night-400">{t.round}</p>}
               </div>

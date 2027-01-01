@@ -190,6 +190,7 @@ export const en = {
     restriction: (x: string) => `Quest rule: ${x}`,
     pick: 'For a long battle choose the servants yourself: the solver does not build the team here.',
     npcOnly: 'This quest only takes its own supports: choose one of them.',
+    start: 'Find a win', here: 'Choose the team, then press Find a win: the line that wins shows up here.',
     running: 'Playing the battle…', none: 'No win found with this team.', won: 'Win found',
     wiped: (n: number) => `In the line that went furthest the team falls on turn ${n}.`, notYet: (n: number) => `In the line that went furthest the enemies still stand after ${n} turns.`,
     seeFar: 'See that line',
@@ -204,7 +205,7 @@ export const en = {
     limit: (n: number) => `The battle has a limit of ${n} turns.`, passives: (n: number) => `${n} enemy passive effects`,
   },
   quest: {
-    story: 'Story', all: 'All', event: 'Event', kindLabel: 'Kind of quest', unsupportedLong: 'Not as a 3T: if its enemies are known, you can play it as a long battle below.',
+    story: 'Story', all: 'All', event: 'Event', kindLabel: 'Kind of quest', unsupportedLong: 'Not as a 3T: play it as a long battle below.', whyNot3: 'Why not as a 3T', bars: (n: number) => `${n} HP bars`,
     heading: 'Quest',
     favAdd: (name: string) => `Add ${name} to favorites`,
     favRemove: (name: string) => `Remove ${name} from favorites`,

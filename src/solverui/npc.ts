@@ -39,7 +39,8 @@ export async function npcsOf(raw: { supportServants?: readonly unknown[] }, skil
       }
       const svt = { ...compactServant(as, triggers), ...(s.svt.face && { face: s.svt.face }) }, e = s.equips?.[0];
       let ce: CompactCE | null = null;
-      if (e?.equip) try { ce = compactCE(e.equip, triggers); } catch { /* without it */ }
+      // story servants often wear a nameless one with no picture (9200010): what it does is real (NP charged by half at the start)
+      if (e?.equip) try { ce = compactCE(e.equip, triggers); if (!ce.name) ce = { ...ce, name: 'CE', face: '' }; } catch { /* without it */ }
       const lvOf = (n: number) => Math.max(1, Math.min(10, (s.detail?.skills ?? s.skills)?.[`skillLv${n}`] || 1));
       out.push({ id: s.id, svtId: s.svt.id, svt, lv: s.lv, npLv: Math.max(1, Math.min(5, s.noblePhantasm?.noblePhantasmLv || 1)), skillLv: [lvOf(1), lvOf(2), lvOf(3)], hp: s.hp,
         ce, ceLv: ce ? Math.max(1, Math.min(e.lv, ce.atkGrowth.length)) : 1, ceMlb: e?.limitCount === 4 });
@@ -54,11 +55,14 @@ export const npcBase = (n: Npc, servants: Iterable<CompactServant>): CompactServ
   return all.find((s) => s.id === n.svtId) ?? all.find((s) => s.name === n.svt.name && s.className === n.svt.className);
 };
 
+/** Its picture; a few story versions only have an enemy's one, which is not there: the servant's own. */
+export const npcFace = (n: Npc, servants: Iterable<CompactServant>): string => (n.svt.face.includes('/Enemys/') ? undefined : n.svt.face) || npcBase(n, servants)?.face || n.svt.face;
+
 /** As a member of the team. Passives and cards, which the quest does not give, are those of the servant everybody can have. */
 export function npcMember(n: Npc, key: string, servants: Iterable<CompactServant>): TeamMember {
   const b = npcBase(n, servants);
   return {
-    svt: { ...n.svt, collectionNo: b?.collectionNo ?? n.svt.collectionNo, face: n.svt.face || b?.face || '', passives: b?.passives ?? [], ...(b?.cards && { cards: b.cards }), ...(b?.cardHits && { cardHits: b.cardHits }), ...(b?.castBlockTraits && { castBlockTraits: b.castBlockTraits }) },
+    svt: { ...n.svt, collectionNo: b?.collectionNo ?? n.svt.collectionNo, face: npcFace(n, b ? [b] : []), passives: b?.passives ?? [], ...(b?.cards && { cards: b.cards }), ...(b?.cardHits && { cardHits: b.cardHits }), ...(b?.castBlockTraits && { castBlockTraits: b.castBlockTraits }) },
     lv: n.lv, npLv: n.npLv, skillLv: [...n.skillLv], append2Lv: 0, fou: 0, hp: n.hp, ce: n.ce, ceLv: n.ceLv, ceMlb: n.ceMlb, key,
   };
 }

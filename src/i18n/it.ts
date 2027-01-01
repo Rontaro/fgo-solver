@@ -189,6 +189,7 @@ export const it: Messages = {
     restriction: (x) => `Regola della quest: ${x}`,
     pick: 'Per una battaglia lunga scegli tu i servant: qui la squadra non la fa il solver.',
     npcOnly: 'Questa quest accetta solo i suoi support: scegline uno.',
+    start: 'Trova una vittoria', here: 'Scegli la squadra, poi premi Trova una vittoria: qui compare la linea che vince.',
     running: 'Gioco la battaglia…', none: 'Nessuna vittoria trovata con questa squadra.', won: 'Vittoria trovata',
     wiped: (n) => `Nella linea arrivata più lontano la squadra cade al turno ${n}.`, notYet: (n) => `Nella linea arrivata più lontano i nemici sono ancora in piedi dopo ${n} turni.`,
     seeFar: 'Guarda quella linea',
@@ -203,7 +204,7 @@ export const it: Messages = {
     limit: (n) => `La battaglia ha un limite di ${n} turni.`, passives: (n) => `${n} effetti passivi dei nemici`,
   },
   quest: {
-    story: 'Storia', all: 'Tutte', event: 'Evento', kindLabel: 'Tipo di quest', unsupportedLong: 'Non come 3T: se i nemici sono noti, puoi giocarlo qui sotto come battaglia lunga.',
+    story: 'Storia', all: 'Tutte', event: 'Evento', kindLabel: 'Tipo di quest', unsupportedLong: 'Non come 3T: giocala qui sotto come battaglia lunga.', whyNot3: 'Perché non come 3T', bars: (n) => `${n} barre HP`,
     heading: 'Quest',
     favAdd: (name) => `Aggiungi ${name} ai preferiti`,
     favRemove: (name) => `Rimuovi ${name} dai preferiti`,

@@ -4,7 +4,7 @@ import kscopeRaw from '../../test/fixtures/kaleidoscope.json';
 import { altria, constants, mcCombat } from '../engine/test-helpers';
 import { memberHp } from '../engine/story';
 import { initBattle } from '../engine/state';
-import { npcMember, npcsOf } from './npc';
+import { npcFace, npcMember, npcsOf } from './npc';
 import { aiSkillsOf, questMc, withAi } from './storyQuest';
 import { questIndex } from './questSearch';
 
@@ -24,6 +24,12 @@ describe('the supports a quest lends', () => {
     expect(memberHp(m)).toBe(12_000);
     const u = initBattle([m], mcCombat, 10, { waves: [[{ hp: 1, className: 'saber', attribute: 'earth', traits: [], tdRate: 1000 }]] }, constants).front[0]!;
     expect(u.atk).toBe(9000 + m.ce!.atkGrowth[19]!);
+  });
+  it('the nameless CE of story servants (9200010) keeps its effects, and an enemy picture gives way to the servant\'s own', async () => {
+    const [n] = await npcsOf({ supportServants: [lent({ equips: [{ equip: { ...kscopeRaw, id: 9200010, name: '', collectionNo: 0 }, lv: 1, limitCount: 0 }], svt: { ...lent().svt, face: 'https://static.atlasacademy.io/NA/Enemys/1017002.png' } })] }, async () => null);
+    expect(n!.ce).toMatchObject({ name: 'CE', face: '' });
+    expect(n!.ce!.effects.length).toBeGreaterThan(0);
+    expect(npcFace(n!, [{ ...altria, face: 'own.png' }])).toBe('own.png');
   });
   it('hidden ones and the ones that cannot be read are left out', async () => {
     expect(await npcsOf({ supportServants: [lent({ flags: ['hideSupport'] }), { id: 1 }] }, async () => null)).toEqual([]);

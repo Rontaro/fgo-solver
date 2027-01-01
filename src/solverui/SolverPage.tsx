@@ -729,12 +729,12 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
       <section ref={results} className={`panel scroll-mt-4 space-y-4 ${run || error ? '' : 'hidden lg:block'} ${sorted.length > 0 ? 'border-gold-500 shadow-[0_0_40px_rgba(217,184,108,0.12)]' : ''}`}>
         <h2 className="flex items-baseline gap-3"><span className="panel-num" aria-hidden="true">III</span><span className="panel-title">{t.heading}</span></h2>
         <div className="hidden flex-wrap items-center gap-3 lg:sticky lg:top-0 lg:z-20 lg:-mx-5 lg:flex lg:bg-night-900/95 lg:px-5 lg:py-3">
-          <button onClick={() => start()} disabled={running || !!problem} className="btn-primary min-h-11 px-8 font-display text-base font-bold tracking-widest">{t.start}</button>
+          <button onClick={() => start()} disabled={running || !!problem} className="btn-primary min-h-11 px-8 font-display text-base font-bold tracking-widest">{long ? tt.story.start : t.start}</button>
           <button onClick={stop} disabled={!running} className="btn-ghost min-h-11 disabled:opacity-40">{t.stop}</button>
           {problem && <span className="text-sm text-night-400">{problem}</span>}
           {running && <span className="text-sm text-gold-400">{doing}</span>}
         </div>
-        {!run && !error && <p className="text-sm text-night-300">{t.resultsHere}</p>}
+        {!run && !error && <p className="text-sm text-night-300">{long ? tt.story.here : t.resultsHere}</p>}
         {stats && (
           <p className="text-xs text-night-400">
             {(stats.ms / 1000).toFixed(1)} s
@@ -935,7 +935,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
           </p>
           {run && (!running || found.length > 0) && <button type="button" onClick={() => results.current?.scrollIntoView({ behavior: 'smooth' })} className="btn-ghost min-h-11 px-3 py-1 text-sm">{running ? t.see(found.length) : t.seeAll}</button>}
           {running ? <button type="button" onClick={stop} className="btn-ghost min-h-11 px-4 py-1">{t.stop}</button>
-            : <button type="button" onClick={() => start()} disabled={!!problem} className="btn-primary min-h-11 px-5 py-1 font-display font-bold tracking-wider">{t.start}</button>}
+            : <button type="button" onClick={() => start()} disabled={!!problem} className="btn-primary min-h-11 px-5 py-1 font-display font-bold tracking-wider">{long ? tt.story.start : t.start}</button>}
         </div>
       </div>
       {asked && !blank && <Once run={() => { setAsked(false); start(); }} />}
