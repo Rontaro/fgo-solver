@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 
 /** The top-level pages. Anything unknown falls back to the landing page. */
-export type Page = 'landing' | 'app' | 'servant' | 'events' | 'drops' | 'goals' | 'settings' | 'login' | 'about' | 'privacy';
+export type Page = 'landing' | 'app' | 'servant' | 'events' | 'drops' | 'story' | 'goals' | 'settings' | 'login' | 'about' | 'privacy';
 
-export const PATHS: Record<Page, string> = { landing: '/', app: '/app', servant: '/servants', events: '/events', drops: '/drops', goals: '/goals', settings: '/settings', login: '/login', about: '/about', privacy: '/privacy' };
+export const PATHS: Record<Page, string> = { landing: '/', app: '/app', servant: '/servants', events: '/events', drops: '/drops', story: '/story', goals: '/goals', settings: '/settings', login: '/login', about: '/about', privacy: '/privacy' };
 
 /** A servant's page, by its number in the game's list. */
 export const servantPath = (collectionNo: number) => `${PATHS.servant}/${collectionNo}`;
@@ -14,12 +14,17 @@ export const servantNo = (pathname: string): number | null => { const m = /^\/se
 export const dropsPath = (item: number) => `${PATHS.drops}/${item}`;
 export const dropsItem = (pathname: string): number | null => { const m = /^\/drops\/(\d+)\/*$/i.exec(pathname); return m && Number(m[1]); };
 
+/** A chapter of the story. */
+export const storyPath = (war: number) => `${PATHS.story}/${war}`;
+export const storyWar = (pathname: string): number | null => { const m = /^\/story\/(\d+)\/*$/i.exec(pathname); return m && Number(m[1]); };
+
 /** Maps a location pathname to its page: `/app` and `/app/...` are the app, the other known paths match exactly, the rest is Landing. */
 export function pageFor(pathname: string): Page {
   const p = pathname.replace(/\/+$/, '').toLowerCase() || '/';
   if (p === '/app' || p.startsWith('/app/')) return 'app';
   if (p.startsWith('/servants/')) return 'servant';
   if (p.startsWith('/drops/')) return 'drops';
+  if (p.startsWith('/story/')) return 'story';
   return (Object.keys(PATHS) as Page[]).find((page) => PATHS[page] === p) ?? 'landing';
 }
 

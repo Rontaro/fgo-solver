@@ -77,6 +77,7 @@ interface Run { kind: 'team' | 'autocomplete'; front: string[]; back: string[]; 
 
 /** A team and / or node to load into the solver (from the Teams / Results tabs); n changes on every request. */
 export interface SolverLoad { n: number; slots?: SlotState[]; mcId?: number | null; quest?: { id: number; phase: number };
+  /** As a long battle, also where a 3T would do. */ long?: true;
   /** It comes from someone else's link. */ shared?: true }
 
 /** Runs something once the page around it has been drawn with the new values. */
@@ -164,6 +165,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
     if (load.slots) setSlots(oneSupport(load.slots, new Set(owned.map((o) => o.collectionNo))));
     if (load.mcId !== undefined && load.mcId !== null) setMcId(load.mcId);
     if (load.quest) setPreset({ ...load.quest, n: load.n });
+    if (load.long) setLong(true);
     setNote(load.shared ? () => (m: Messages) => m.saved.sharedOpened : null);
   }, [load?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -188,7 +190,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
   const questKey = quest && `${quest.id}-${quest.phase}`;
   useEffect(() => {
     if (!questKey) return;
-    setLong(null);
+    setLong(load?.long && questKey === `${load.quest?.id}-${load.quest?.phase}` ? true : null);
     setSlots((all) => (all.some((s) => s.npc !== undefined) ? all.map((s) => (s.npc !== undefined ? emptySlot() : s)) : all));
   }, [questKey]);
   /** The node as a long battle; null when its enemies are not known. */

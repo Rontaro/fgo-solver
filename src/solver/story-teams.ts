@@ -46,6 +46,37 @@ export function protection(m: TeamMember): number {
     + (np?.guard ?? []).reduce((a, g) => a + one(g, m.npLv - 1), 0);
 }
 
+type Battle = { mc: CompactMC; mcLv: number; story: StoryQuest; constants: Constants };
+/** What a servant is worth on this battle's biggest HP bars, each weighed by its HP. */
+function measure({ mc, mcLv, story, constants }: Battle) {
+  const all = story.waves.flatMap((w) => w.foes.flatMap((f) => f.bars.map((bar) => ({ bar, crowd: w.foes.length })))).sort((a, b) => b.bar.enemy.hp - a.bar.enemy.hp).slice(0, BARS);
+  const hp = all.reduce((n, x) => n + x.bar.enemy.hp, 0) || 1, weight = all.map((x) => x.bar.enemy.hp / hp);
+  const waves = all.map(({ bar }): Wave => ({ waves: [[bar.enemy]], fieldTraits: story.fieldTraits, eventId: story.eventId, last: false }));
+  const relOf = (bar: StoryBar, m: TeamMember) => (constants.classRel[bar.enemy.className]?.[m.svt.className] ?? 1000) / 1000;
+  const safe = (m: TeamMember) => -SAFE * all.reduce((n, x, i) => n + weight[i]! * Math.log(Math.max(0.3, relOf(x.bar, m))), 0);
+  /** Damage of the NP on every bar with all these helpers, and the charge that brings it. */
+  const force = (m: TeamMember, helpers: readonly TeamMember[]): number => {
+    const s = strike(m, helpers, waves, mc, mcLv, constants);
+    return s ? s.margins.reduce((n, x, i) => n + weight[i]! * (Math.log(Math.max(1e-3, x)) + (m.svt.np!.aoe && all[i]!.crowd > 1 ? 0.5 : 0)), 0) + CHARGE * Math.min(2, s.charge) : -Infinity;
+  };
+  /** Class triangle from our side: 2 = advantage on everything. */
+  const edge = (m: TeamMember) => all.reduce((n, x, i) => n + weight[i]! * (x.bar.enemy.rel?.[m.svt.className] ?? constants.classRel[m.svt.className]?.[x.bar.enemy.className] ?? 1000) / 1000, 0);
+  return { force, safe, edge };
+}
+/** Who can help somebody, most first on paper. */
+const useful = (xs: readonly TeamMember[]) => xs.filter(helps).map((m) => ({ m, v: given(m) / 1000 + protection(m) + kinds(m, 'shortenSkill').length * 0.3 })).sort((a, b) => b.v - a.v).slice(0, MEASURED).map((x) => x.m);
+
+export interface StoryAdvice { attackers: { m: TeamMember; /** class triangle on the enemies, by their HP (1 = neutral) */ edge: number }[]; supports: TeamMember[] }
+/** Who of these servants does best in the battle: attackers, and who helps the best three of them most. */
+export function storyAdvice(pool: readonly TeamMember[], battle: Battle, n: number): StoryAdvice {
+  const { force, safe, edge } = measure(battle), ok = pool.filter(usable);
+  const ranked = ok.filter(attacks).map((m) => ({ m, v: force(m, []) + safe(m) + 0.5 * protection(m) })).sort((a, b) => b.v - a.v), top = ranked.slice(0, 3).map((x) => ({ m: x.m, bare: force(x.m, []) }));
+  const shown = new Set(ranked.slice(0, n).map((x) => x.m));
+  const supports = useful(ok).filter((m) => !shown.has(m)).map((m) => ({ m, v: top.reduce((a, x) => a + (no(x.m) === no(m) ? 0 : force(x.m, [m]) - x.bare), 0) / Math.max(1, top.length) + protection(m) + 0.5 * safe(m) }))
+    .sort((a, b) => b.v - a.v).slice(0, n).map((x) => x.m);
+  return { attackers: [...shown].map((m) => ({ m, edge: edge(m) })), supports };
+}
+
 export interface StoryTeamsRequest {
   slots: readonly Slot[]; roster: readonly TeamMember[]; supportPool: readonly TeamMember[]; ownKeys?: readonly string[];
   /** The user's free CEs (@k<i>), and what a friend may wear (@f<i>). */
@@ -71,22 +102,12 @@ function fill({ slots, roster, supportPool, ownKeys = [], usual = [], friendCes 
   const nFree = slots.filter((s) => 'free' in s).length, nSup = slots.filter((s) => 'support' in s).length;
   const mine = nFree ? roster.filter((m) => usable(m) && !taken.has(m.key) && !nos.has(no(m))) : [], friends = nSup ? supportPool.filter((m) => usable(m) && !taken.has(m.key)) : [], isFriend = new Set(friends);
 
-  const all = story.waves.flatMap((w) => w.foes.flatMap((f) => f.bars.map((bar) => ({ bar, crowd: w.foes.length })))).sort((a, b) => b.bar.enemy.hp - a.bar.enemy.hp).slice(0, BARS);
-  const hp = all.reduce((n, x) => n + x.bar.enemy.hp, 0) || 1, weight = all.map((x) => x.bar.enemy.hp / hp);
-  const waves = all.map(({ bar }): Wave => ({ waves: [[bar.enemy]], fieldTraits: story.fieldTraits, eventId: story.eventId, last: false }));
-  const relOf = (bar: StoryBar, m: TeamMember) => (constants.classRel[bar.enemy.className]?.[m.svt.className] ?? 1000) / 1000;
-  const safe = (m: TeamMember) => -SAFE * all.reduce((n, x, i) => n + weight[i]! * Math.log(Math.max(0.3, relOf(x.bar, m))), 0);
-  /** Damage of the NP on every bar with all these helpers, and the charge that brings it. */
-  const force = (m: TeamMember, helpers: readonly TeamMember[]): number => {
-    const s = strike(m, helpers, waves, mc, mcLv, constants);
-    return s ? s.margins.reduce((n, x, i) => n + weight[i]! * (Math.log(Math.max(1e-3, x)) + (m.svt.np!.aoe && all[i]!.crowd > 1 ? 0.5 : 0)), 0) + CHARGE * Math.min(2, s.charge) : -Infinity;
-  };
+  const { force, safe } = measure({ mc, mcLv, story, constants });
 
   const ranks = new Map<string, number[]>();
   const lockedHit = locked.filter(attacks), pool = lockedHit.length ? lockedHit : [...mine, ...friends].filter(attacks);
   const ranked = pool.map((m) => ({ m, v: force(m, []) + safe(m) + 0.5 * protection(m) })).sort((a, b) => b.v - a.v);
   const hitters = [...ranked.filter((x) => !isFriend.has(x.m)).slice(0, ATTACKERS), ...ranked.filter((x) => isFriend.has(x.m)).slice(0, FRIEND_ATTACKERS)];
-  const useful = (xs: readonly TeamMember[]) => xs.filter(helps).map((m) => ({ m, v: given(m) / 1000 + protection(m) + kinds(m, 'shortenSkill').length * 0.3 })).sort((a, b) => b.v - a.v).slice(0, MEASURED).map((x) => x.m);
   const myHelp = useful(mine), theirs = useful(friends), lockedHelp = locked.filter(helps);
 
   const plans: { hit: TeamMember | null; help: TeamMember[]; v: number }[] = [];

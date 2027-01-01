@@ -575,6 +575,8 @@ export interface QuestEntry {
   id: number; name: string; type: string; phases: number[];
   spot?: string;           // map spot name, when the war has one
   lv?: string;             // recommended level as the game writes it: "84", "90+", "90++"
+  /** Main story: the section the game shows on the map ("3", "Prologue"). */
+  sec?: string;
   openedAt: number; closedAt: number;
   /** Not played yet in this region: its enemies come from JP, or the whole node, when this region does not list it yet (openedAt is then a guess). */
   jp?: 'enemies' | 'node';

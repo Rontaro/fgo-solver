@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dropsItem, dropsPath, PATHS, pageFor, servantNo, servantPath } from './router';
+import { dropsItem, dropsPath, storyPath, storyWar, PATHS, pageFor, servantNo, servantPath } from './router';
 
 describe('pageFor', () => {
   it('maps the known paths', () => {
@@ -35,6 +35,8 @@ describe('pageFor', () => {
 
   it('reads the item of an address', () => {
     expect(pageFor(dropsPath(6501))).toBe('drops');
+    expect(pageFor(storyPath(301))).toBe('story');
+    expect([storyWar(storyPath(301)), storyWar('/story')]).toEqual([301, null]);
     expect(dropsItem(dropsPath(6501))).toBe(6501);
     expect(dropsItem('/drops')).toBeNull();
   });

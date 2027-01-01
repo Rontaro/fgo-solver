@@ -2,7 +2,7 @@
 
 Finds 3-turn farming setups for Fate/Grand Order nodes, with your own servants and a friend support: **https://fgo.rontaro.com**
 
-Pick a quest and a team, or leave slots on "Any" and let the solver choose. It gives the order of skills, targets, Mystic Code and Noble Phantasms, turn by turn, with the damage margin on each wave. The Upgrade tab shows which upgrades would open the most nodes for your roster. Everything runs in the browser; no account is needed.
+Pick a quest and a team, or leave slots on "Any" and let the solver choose. It gives the order of skills, targets, Mystic Code and Noble Phantasms, turn by turn, with the damage margin on each wave. The Upgrade tab shows which upgrades would open the most nodes for your roster. The Story tab walks through the main story battle by battle, with no spoilers: what to expect, who to bring from your roster, and a button to look for a win. Everything runs in the browser; no account is needed.
 
 ## Example
 
@@ -20,7 +20,7 @@ To try it, open the Solver tab and choose "Load an example".
 
 - A 3T uses NPs only: no face cards, no critical hits. When there is no 3T, "Try in 4 turns" also counts face cards, with chains and critical hits; those results are likely, not certain, because the damage your team takes is not calculated.
 - Some servants, skills and CEs are only partly modelled, or not at all. The app marks them.
-- Some nodes cannot be a 3T: break bars, for example. Those, and the story quests, can be played as a "long battle": several turns, HP bars that break, the enemies' attacks, face cards, and the supports the quest lends. That one is an estimate (cards and attacks count on average), and it does not build the team for you.
+- Some nodes cannot be a 3T: break bars, for example. Those, and the story quests, can be played as a "long battle": several turns, HP bars that break, the enemies' attacks, face cards, and the supports the quest lends, with your team or one built from your roster. That one is an estimate: cards and attacks count on average.
 - Grand servants (JP) count for their +1000 ATK only. Their own board and the two extra CEs, which work in Grand battles and some challenge quests, are not calculated.
 - It can miss a 3T that exists. "Any" searches also stop at a time limit.
 
@@ -29,12 +29,12 @@ The [About page](https://fgo.rontaro.com/about) explains the rules of the calcul
 ## How it's tested
 
 - **Automated tests** (`npm test`) cover the battle rules, the solver and the app. Some replay whole fights and compare the numbers with Chaldea's Laplace simulator.
-- **Teams shared by players.** We replayed 2,000 teams from [Chaldea](https://chaldea.center) that clear their node in three turns in Laplace. Results on 4 December 2026:
+- **Teams shared by players.** We replayed 2,000 teams from [Chaldea](https://chaldea.center) that clear their node in three turns in Laplace. Results on 1 January 2027:
 
 | Check | Result |
 |---|---|
-| Our engine also clears the node | 1,082 of 1,983 teams it could load (55%) |
-| Same, leaving out teams that fail and use something we know is not modelled | 1,082 of 1,378 (79%) |
+| Our engine also clears the node | 1,799 of 1,987 teams it could load (91%) |
+| Same, leaving out teams that fail and use something we know is not modelled | 1,799 of 1,869 (96%) |
 | Starting from those 1,082 teams, the solver finds a 3T by itself in 10 seconds | 851 (79%) |
 
 So the solver misses some clears that exist. This comparison does not measure the opposite mistake, a 3T shown here that fails in game: if you find one, please report it. The [full report](test/laplace/report.md) lists the causes.
@@ -60,7 +60,7 @@ npm run dev
 | `src/engine` | Battle rules: damage, NP gain, buffs, waves |
 | `src/solver` | Search for the 3T, "Any" slots, upgrade and CE hints |
 | `src/data`, `scripts` | Atlas Academy data, turned into the compact format the engine reads |
-| `src/solverui`, `src/roster`, `src/events` | Pages of the app |
+| `src/solverui`, `src/roster`, `src/events`, `src/story` | Pages of the app |
 
 ## Contributing
 
