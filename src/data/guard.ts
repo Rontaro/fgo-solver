@@ -22,7 +22,7 @@ export function guardsOf(functions: readonly any[] | undefined): Guard[] {
     const target = TARGET[f.funcTargetType], b = f.buffs?.[0], state = f.funcType === 'addState' || f.funcType === 'addStateShort';
     if (!target) continue;
     const foe = target === 'enemy' || target === 'enemyAll';
-    const kind = foe ? (state && b?.type === 'downAtk' ? 'atkDown' as const : undefined) : state ? BUFF[b?.type] : FUNC[f.funcType];
+    const kind = foe ? (state ? (b?.type === 'downAtk' ? 'atkDown' as const : undefined) : f.funcType === 'delayNpturn' ? 'delay' as const : undefined) : state ? BUFF[b?.type] : FUNC[f.funcType];
     if (!kind || (state && (b.ckSelfIndv?.length || b.ckOpIndv?.length || b.script?.INDIVIDUALITIE))) continue;
     // a chance (Rate below 100%, or a pick among sets), an event's own effect, one that needs the function before it: not counted
     const svals: any[] = f.svals ?? [], sure = (v: any) => (v.Rate ?? 1000) >= 1000 && !v.ActSet && v.ActSelectIndex === undefined && !v.EventId && !v.DependFuncId;

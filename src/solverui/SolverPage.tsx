@@ -618,7 +618,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
             <span className="text-xs text-night-300">{t.actions(f.solution.actions)}{f.solution.usesSwap ? t.orderChange : ''}</span>
             {cost !== null && <span className={`text-xs ${over(cost) ? 'font-semibold text-red-300' : 'text-night-300'}`}>{over(cost) ? t.costOver(cost, maxCost!) : t.cost(cost)}</span>}
           </span>
-          <span aria-hidden className={`shrink-0 text-gold-300 transition-transform ${open ? 'rotate-180' : ''}`}>▾</span>
+          <span aria-hidden className="chevron" />
         </button>
         {open && <div className="space-y-3 border-t border-night-800 p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-night-400">
@@ -653,7 +653,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
           <p className="rounded border border-amber-400/50 bg-amber-950/30 px-2 py-1 text-xs text-amber-200">{t.friendNeeds(name(tk.find(isSupportKey)), ceList(f.need))}</p>)}
         <LookNotes team={tk.filter((k) => !f.spare?.includes(k)).map(unit)} mc={run.mc} name={name} />
         <TurnSteps turns={steps()} unit={unit} enemyAt={enemyAt} hold={hold} />
-        <button type="button" onClick={() => setPlaying({ turns: steps(), unit, name, enemyAt, hold, mcName: run.mc.name, title: run.quest })} className="btn-primary min-h-11 w-full py-1.5 text-sm">▶ {tt.play.open}</button>
+        <button type="button" onClick={() => setPlaying({ turns: steps(), unit, name, enemyAt, hold, mcName: run.mc.name, title: run.quest })} className="btn-primary min-h-11 w-full py-1.5 text-sm"><span aria-hidden className="play-icon" /> {tt.play.open}</button>
         {showText && (
           <div className="border-t border-night-700 pt-1 text-xs text-night-300">
             {formatTurns(f.solution.turns, front, back, name, run.mc, tt.turns, (k) => unit(k)?.svt.collectionNo).map((l, j) => <p key={j}>{l}</p>)}

@@ -43,6 +43,20 @@ body {
     content: '';
     @apply h-px flex-1 bg-gradient-to-r from-gold-500/50 to-transparent;
   }
+  /* What opens and closes: one arrow for all. Drawn, as iPhone shows the arrow characters as emoji and every browser has its own for <summary>. */
+  .chevron, summary::before, .play-icon {
+    content: '';
+    @apply inline-block size-4 shrink-0 bg-gold-400 align-[-0.15em] transition-transform;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 5 7 7-7 7'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { @apply mr-1.5; }
+  details[open] > summary::before, [aria-expanded='true'] > .chevron { transform: rotate(90deg); }
+  .play-icon {
+    @apply bg-current;
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='%23000' stroke-width='3' stroke-linejoin='round'%3E%3Cpath d='M8 5.5v13L18.5 12z'/%3E%3C/svg%3E");
+  }
 }
 
 /* iPhone zooms the whole page into a field with text under 16px, and stays zoomed. */

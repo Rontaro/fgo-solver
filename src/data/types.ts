@@ -315,10 +315,10 @@ export interface EventPassive { eventIds: number[]; effects: Effect[]; }
 /**
  * What keeps our side alive (data/guard.ts), for long battles only (solver/story.ts).
  * values: by skill / NP level, one when they are all the same: HP (heal, regen, maxHp, guts, dmgCut), permille
- * (healPer, defUp, atkDown, gutsRatio) or 1 (invincible, evade, taunt). turns / count: -1 = no limit.
+ * (healPer, defUp, atkDown, gutsRatio) or 1 (invincible, evade, taunt); delay: turns taken from the charge of an enemy's NP. turns / count: -1 = no limit.
  */
 export interface Guard {
-  kind: 'heal' | 'healPer' | 'regen' | 'maxHp' | 'defUp' | 'dmgCut' | 'invincible' | 'evade' | 'guts' | 'gutsRatio' | 'taunt' | 'atkDown';
+  kind: 'heal' | 'healPer' | 'regen' | 'maxHp' | 'defUp' | 'dmgCut' | 'invincible' | 'evade' | 'guts' | 'gutsRatio' | 'taunt' | 'atkDown' | 'delay';
   target: TargetKind; values: number[]; turns: number; count: number;
 }
 

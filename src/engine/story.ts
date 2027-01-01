@@ -20,6 +20,8 @@ export interface StoryBar {
   crit: number; charge: number; acts: number;
   /** NP: on everybody or on one, damage in permille with the card's own factor in. */
   np: { aoe: boolean; mult: number } | null;
+  /** What its skills add to the charge of the NP, and every how many turns; the NP cannot be delayed. */
+  haste?: { by: number; every: number }[]; noDelay?: true;
   /** ATK its skills may add (permille). */
   atkUp: number;
   /** What its skills may do for itself once it has had a turn, and to us. */
@@ -43,7 +45,11 @@ function barOf(e: RawEnemy, enemy: Enemy): StoryBar {
   const skills = [e.skills?.skill1, e.skills?.skill2, e.skills?.skill3, ...(e.aiSkills ?? [])];
   const atkUp = skills.flatMap((s) => s?.functions ?? []).filter((f) => f.funcTargetTeam !== 'player' && OWN.has(f.funcTargetType) && f.funcType.startsWith('addState') && (f.buffs?.[0]?.type === 'upAtk' || f.buffs?.[0]?.type === 'upDamage'))
     .reduce((n, f) => n + Math.max(0, ...(f.svals ?? []).map((v) => v.Value ?? 0)), 0);
+  const haste = skills.flatMap((s) => (s?.functions ?? []).filter((f) => f.funcType === 'hastenNpturn' && f.funcTargetTeam !== 'player' && OWN.has(f.funcTargetType))
+    .map((f) => ({ by: Math.max(0, ...(f.svals ?? []).map((v) => v.Value ?? 0)), every: Math.max(1, Math.min(...(s!.coolDown ?? []), 99)) }))).filter((h) => h.by > 0);
+  const noDelay = [...(e.classPassive?.classPassive ?? []), ...(e.classPassive?.addPassive ?? [])].some((s) => s.functions.some((f) => f.buffs?.some((b) => /DelayNpturn/.test(b.type))));
   return {
+    ...(haste.length && { haste }), ...(noDelay && { noDelay: true as const }),
     name: e.name, enemy, atk: e.atk ?? 0, crit: e.criticalRate ?? 0, charge: e.chargeTurn ?? 0, acts: Math.max(1, e.ai?.maxActNum || 3),
     np: hit ? { aoe: hit.funcTargetType === 'enemyAll', mult: (hit.svals?.[Math.min(lv, (hit.svals?.length ?? 1) - 1)]?.Value ?? 0) * (CARD[String(td!.card)] ?? 1) } : null,
     atkUp: Math.min(atkUp, 1000), after: hold.after[0]!, risks: hold.risks, ...(hold.why && { why: hold.why }),
