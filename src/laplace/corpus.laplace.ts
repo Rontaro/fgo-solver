@@ -11,6 +11,7 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import type { CompactCE, CompactMC, CompactServant, Constants, QuestWar } from '../data/types';
+import { canSlay } from '../engine/np';
 import { solve } from '../solver/solve';
 import { build, replayTeam, type CorpusTeam, type Lookup, type ReplayResult } from './replay';
 
@@ -123,7 +124,7 @@ describe.skipIf(!existsSync(`${DIR}/corpus.json`))('Laplace corpus', () => {
         const key = `${i < 3 ? 'f' : 'b'}${i < 3 ? i : i - 3}`;
         if (!sv || !steps.some((st) => st.kind === 'np' && st.unit === key)) return;
         const np = (l.rawServant(sv.svtId)?.noblePhantasms ?? []).find((n: any) => n.id === sv.tdId);
-        if (np?.functions.some((f: any) => f.funcType === 'instantDeath') && !built.team.find((m) => m.key === key)?.svt.np?.levels?.death) row.drops!.push(`${row.keyName!.get(key)} np: instantDeath`);
+        if (np?.functions.some((f: any) => f.funcType === 'instantDeath') && !canSlay(built.team.find((m) => m.key === key)?.svt.np)) row.drops!.push(`${row.keyName!.get(key)} np: instantDeath`);
       });
       if (SOLVE_MS > 0 && row.replay.ok) {
         const r = solve(b.team, b.mc, b.mcLv, b.quest, l.constants, { maxMs: SOLVE_MS, maxSolutions: 1 });

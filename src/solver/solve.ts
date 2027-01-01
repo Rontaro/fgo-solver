@@ -5,10 +5,10 @@ import { npsOf, typesOf } from '../data/np-types';
 import { ANY_DEBUFF, PIERCE, STATUS_TRAITS, SURE } from '../data/status';
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
-import { CARD_BUFF, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
-import { fireNp, ignoresInvincible } from '../engine/np';
+import { CARD_BUFF, countsDebuffs, grantUp, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, lacks, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
+import { canSlay, fireNp, ignoresInvincible } from '../engine/np';
 import { npGainPerHit } from '../engine/npgain';
-import { cutUntil, damageBound, mcUpMost, statusMost, usesUntil, forDamage, type BoundCtx } from './bound';
+import { cutUntil, damageBound, grantMost, mcUpMost, statusMost, usesUntil, forDamage, type BoundCtx } from './bound';
 import type { UpgradeHints } from './upgrades';
 
 /*
@@ -99,6 +99,8 @@ export interface Step {
    * single-target NPs hit it while it lives, then the auto target.
    */
   targetIndex?: number;
+  /** Skill and MC steps: the enemy it is aimed at, a field slot, when there are several (a DEF down on one enemy). */
+  aim?: number;
   /** Skill steps: the skill's star-cost option is picked (Skill.starOption). */
   opt?: true;
   /** Skill steps: the NP type or the choice picked, for a skill that asks for it (Skill.npPick, options). */
@@ -184,8 +186,8 @@ function missingShare(s: BattleState, wave: readonly Enemy[]): number {
 const allDead = (s: BattleState) => s.enemies.every((e) => e.hp <= 0);
 
 function applyStep(s: BattleState, st: Step, mc: CompactMC, mcLv: number): BattleState {
-  if (st.kind === 'skill') return castSkill(s, st.unit!, st.num as 1 | 2 | 3, st.target, st.opt, st.pick);
-  if (st.kind === 'mc') return castMc(s, st.num! - 1, mc, mcLv, st.target, st.swap);
+  if (st.kind === 'skill') return castSkill(s, st.unit!, st.num as 1 | 2 | 3, st.target, st.opt, st.pick, st.aim);
+  if (st.kind === 'mc') return castMc(s, st.num! - 1, mc, mcLv, st.target, st.swap, st.aim);
   if (allDead(s)) throw new Error('NP fired at a dead wave');
   return fireNp(s, st.unit!, st.targetIndex).state;
 }
@@ -196,6 +198,7 @@ function applyStep(s: BattleState, st: Step, mc: CompactMC, mcLv: number): Battl
  */
 function blocker(s: BattleState, st: Step): string | null {
   const onFront = (k: string | undefined) => k === undefined || s.front.some((u) => u?.key === k);
+  if (st.aim !== undefined && !livingSlots(s).includes(st.aim)) return 'the enemy it is aimed at is not there';
   if (st.kind === 'mc') {
     if ((s.mcCd[st.num! - 1] ?? 1) > 0) return `MC skill ${st.num} not ready`;
     if (st.swap && (s.swapped || !s.front[st.swap[0]] || !s.back[st.swap[1]])) return 'order change not possible';
@@ -206,6 +209,8 @@ function blocker(s: BattleState, st: Step): string | null {
   if (st.kind === 'skill') {
     if (u.cd[st.num! - 1] > 0) return `${st.unit} skill ${st.num} on cooldown`;
     if (!canSkill(u)) return `${st.unit} skills sealed`;
+    const k = u.svt.skills.find((x) => x.num === st.num), missing = k && lacks(s, u, k);
+    if (missing) return `${st.unit} skill ${st.num}: ${missing}`;
     if (st.opt) {
       const cost = u.svt.skills.find((k) => k.num === st.num)?.starOption?.cost;
       if (cost === undefined) return `${st.unit} skill ${st.num} has no star option`;
@@ -492,7 +497,10 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const effectsOf = (s: BattleState, m: Move): readonly Effect[] =>
     m.kind === 'mc' ? mc.skills[m.index].effects : skillOf(s.front[m.slot]?.svt.skills, m.num);
   const has = (s: BattleState, m: Move, kind: Effect['kind']) => effectsOf(s, m).some((e) => e.kind === kind);
-  const spends = (s: BattleState, m: Move) => m.kind === 'skill' && !!s.front[m.slot]?.svt.skills.find((k) => k.num === m.num)?.starOption?.effects.length;
+  const moved = (s: BattleState, m: Move) => (m.kind === 'skill' ? s.front[m.slot]?.svt.skills.find((k) => k.num === m.num) : undefined);
+  const spends = (s: BattleState, m: Move) => { const k = moved(s, m); return !!k?.starOption?.effects.length || !!k?.needs?.stars; };
+  /** Used only with some NP charge (Skill.needs). */
+  const needy = (s: BattleState, m: Move) => !!moved(s, m)?.needs?.gauge;
   const onCooldown = (s: BattleState, m: Move) => (m.kind === 'mc' ? s.mcCd[m.index] > 0 : (s.front[m.slot]?.cd[m.num - 1] ?? 0) > 0);
   const levelOf = (s: BattleState, m: Move) => (m.kind === 'mc' ? mcIdx : (s.front[m.slot]?.skillLv[m.num - 1] ?? 1) - 1);
   /** Cooldown cut the ready moves can still give this turn (an upper bound for any one skill). */
@@ -535,7 +543,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   // Field traits some effect of the team asks for, and that the team itself can bring (Tenochtitlan S1, then Nemo S1).
   const teamFx = [...mc.skills.flatMap((k) => k.effects), ...team.flatMap((m) => kitsOf(m).flatMap((v) => [...v.skills.flatMap(skillEffects), ...(v.np?.extra ?? []), ...(v.supportNp?.extra ?? [])]))];
   const fields = [...new Set(teamFx.flatMap((e) => (e.kind === 'addField' ? e.addTraits ?? [] : [])))];
-  const fieldAsked = new Set(teamFx.flatMap((e) => [...(e.fieldTraits ?? []), ...(e.whenField ?? [])]));
+  const fieldAsked = new Set([...teamFx, ...kits.flatMap((v) => v.passives), ...team.flatMap((m) => m.ce?.effectsMlb ?? [])].flatMap((e) => [...(e.fieldTraits ?? []), ...(e.whenField ?? [])]));
   const bringsField = (e: Effect) => e.kind === 'addField' && !!e.addTraits?.some((t) => fieldAsked.has(t));
   const givesTrait = (s: BattleState, m: Move) => (fields.length > 0 && effectsOf(s, m).some(bringsField)) || markChecked.size > 0
     && effectsOf(s, m).some((e) => e.target !== 'enemy' && e.target !== 'enemyAll' && !!e.buffTraits?.some((t) => markChecked.has(t)));
@@ -561,11 +569,14 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const refills = (m: Move) => m.kind === 'skill' && !empties(m) && effectsOf(s, m).some((e) => e.kind === 'gainNp' && e.target === 'self')
         && moves.some((o) => o.kind === 'skill' && o.slot === m.slot && empties(o));
       const late = (m: Move) => cooling(m) || seals(s, m) || afterSeal(m) || refills(m);
-      const mcUp = (m: Move) => m.kind === 'skill' && has(s, m, 'mcValueUp');
+      const mcUp = (m: Move) => m.kind === 'skill' && (has(s, m, 'mcValueUp') || has(s, m, 'debuffUp'));
       const back = [false, true].flatMap((cuts) => moves.filter((m) => (cooling(m) || twice(m)) && !seals(s, m) && !afterSeal(m) && has(s, m, 'shortenSkill') === cuts));
       const plain = moves.filter((m) => !late(m) && !has(s, m, 'shortenSkill') && !mcUp(m));
+      // It needs some charge: tried before the others' charge (which it would spend), after it, and after her own.
+      const asks = moves.filter((m) => !late(m) && needy(s, m));
       o = [
-        // What makes the Mystic Code stronger comes before its skills (Abigail (Santa) S2).
+        ...asks,
+        // What makes the Mystic Code stronger comes before its skills (Abigail (Santa) S2), debuffs likelier to land before them (Mozart S3).
         ...moves.filter((m) => !late(m) && mcUp(m)),
         // The skills that may spend stars come after the ones that give them (Koyanskaya of Light S2, then Kukulcan S1).
         ...[false, true].flatMap((spend) => { const l = plain.filter((m) => spends(s, m) === spend); return [
@@ -573,8 +584,12 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
           ...l.filter((m) => givesTrait(s, m)),
           ...l.filter((m) => !givesTrait(s, m) && has(s, m, 'gainNp')), ...l.filter((m) => !givesTrait(s, m) && !has(s, m, 'gainNp')),
         ]; }),
+        // What asks for a trait one of those gives, after it (Moriarty S2, which needs stars, then S3): tried again.
+        ...plain.filter((m) => !spends(s, m) && effectsOf(s, m).some((e) => e.holderTraits && plain.some((x) => spends(s, x) && effectsOf(s, x).some((g) => g.target !== 'enemy' && g.target !== 'enemyAll' && g.buffTraits?.some((t) => e.holderTraits!.includes(t)))))),
         ...moves.filter((m) => !late(m) && has(s, m, 'shortenSkill') && !mcUp(m)),
+        ...asks,
         ...moves.filter((m) => refills(m) && !cooling(m) && !seals(s, m) && !afterSeal(m)),
+        ...asks.filter((m) => moves.some((x) => x.kind === 'skill' && m.kind === 'skill' && x.slot === m.slot && refills(x))),
         // On cooldown now: usable only once a shorten above cut it to 0.
         ...back,
         // One that cuts cooldowns itself, back only now: what it brings back in turn.
@@ -623,7 +638,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   // model, each used once in a turn (per servant, its costlier form): a hand
   // (or a next hand) of at least this many is as good as any larger one.
   const starNeed = team.reduce((sum, m) => sum + [m.svt, ...Object.values(m.svt.forms ?? {})].reduce((a, k) =>
-    Math.max(a, k.skills.reduce((b, x) => b + (x.starOption?.effects.length ? x.starOption.cost : 0), 0)), 0), 0);
+    Math.max(a, k.skills.reduce((b, x) => b + (x.starOption?.effects.length ? x.starOption.cost : 0) + (x.needs?.stars ?? 0), 0)), 0), 0);
+  // Some skill needs NP charge to be used (Skill.needs): no charge is known to be wasted (wastedCharge).
+  const gaugeAsked = team.some((m) => m.svt.skills.some((k) => k.needs?.gauge));
   // Stars only matter when such an option exists.
   const starsMatter = starNeed > 0;
   /** The plan, where there is one: may this unit fire on this wave, and on this one or a later one. */
@@ -641,6 +658,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const boundCtx: BoundCtx = {
     ...(fire && { fires }), quest, constants, mc, mcLv, swapMcs, hasShorten,
     statusMost: (traits) => mostOf(traits.join()),
+    grantMost: grantMost(kits, team.map((m) => (m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : []))),
     ...(fields.length && { fields }),
     // Every MC skill is a buff source, the order-change ones included: their
     // orderChange effect is not a damage kind and is ignored, and any buff
@@ -652,10 +670,12 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   // Field traits change during the battle (Tezcatlipoca S3, Archetype: EARTH's NP): part of the state.
   const fieldFx = (e: Effect) => e.kind === 'subField' || e.kind === 'addField';
   const subField = team.some((m) => m.svt.skills.some((k) => skillEffects(k).some(fieldFx)) || !!m.svt.np?.extra.some(fieldFx) || !!m.svt.supportNp?.extra.some(fieldFx));
-  const partyChargeNp = team.some((m) => [m.svt.np, m.svt.supportNp].some((np) => np?.extra.some((e) => e.kind === 'gainNp' && e.target !== 'self')));
+  const partyChargeNp = team.some((m) => [m.svt.np, m.svt.supportNp].some((np) => np?.extra.some((e) => e.kind === 'gainNp' && e.target !== 'self'))) || team.some((m) => m.svt.skills.some((k) => skillEffects(k).some((e) => e.kind === 'npShare')));
+  /** The largest share of the gauge an NP spends that somebody of the team takes (npShare). */
+  const shareMost = Math.max(0, ...team.flatMap((m) => m.svt.skills.flatMap(skillEffects)).flatMap((e) => (e.kind === 'npShare' ? e.lv.map((v) => v.value) : [])));
   /** Most NP charge a support NP can give the others (CompactServant.supportNp), 0 for none. */
   const supportCharge = (u: Unit) => {
-    let n = 0;
+    let n = u.svt.supportNp ? 30 * shareMost : 0;
     for (const e of u.svt.supportNp?.extra ?? []) {
       if (e.kind !== 'gainNp' || e.target === 'self' || e.target === 'enemy' || e.target === 'enemyAll') continue;
       n += Math.max(...e.lv.map((v) => v.value), ...(e.oc ?? []).flat().map((v) => v.value));
@@ -685,7 +705,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     let k = buffKeys[wave].get(b);
     if (k === undefined) {
       const turns = b.turns < 0 ? -1 : Math.min(b.turns, left(wave));
-      k = intern(`${b.kind},${b.value},${turns},${b.count},${b.cards?.join('') ?? ''},${b.opTraits?.join('.') ?? ''}${b.opAll ? '&' : ''},${b.rateOf ?? ''},${b.buffTraits ?? ''}${b.grow ? `~${b.grow.add}` : ''}${b.addTraits ? `^${b.addTraits.join('.')}` : ''}`);
+      k = intern(`${b.kind},${b.value},${turns},${b.count},${b.cards?.join('') ?? ''},${b.opTraits?.join('.') ?? ''}${b.opAll ? '&' : ''},${b.rateOf ?? ''},${b.buffTraits ?? ''}${b.grow ? `~${b.grow.add}` : ''}${b.addTraits ? `^${b.addTraits.join('.')}` : ''}${b.className ? `c${b.className}` : ''}${b.then ? `>${b.then.map((x) => `${x.e.kind}.${x.v.value}.${x.v.turns}`).join('/')}` : ''}`);
       buffKeys[wave].set(b, k);
     }
     return k;
@@ -729,6 +749,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       if (ctl.length) h += `:c${ctl.map((b) => `${b.kind}${b.turns}`).sort().join('.')}`;
       const mcUp = u.buffs.filter((b) => b.kind === 'mcValueUp');
       if (mcUp.length) h += `:m${mcUp.map((b) => `${b.value}.${b.turns < 0 ? -1 : Math.min(b.turns, left(wave))}`).sort().join('_')}`;
+      const sure = resisting ? u.buffs.filter((b) => b.kind === 'debuffUp' && b.turns > 0) : [];
+      if (sure.length) h += `:g${sure.map((b) => `${b.value}.${Math.min(b.turns, left(wave))}`).sort().join('_')}`;
       if (u.hp !== undefined) h += `:h${u.hp}`;
       if (u.points !== undefined && firesFrom(u.key, wave)) h += `:p${u.points}`;
       if (u.reload) h += `:r${u.reload}.${u.reloaded}`;
@@ -852,15 +874,22 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
    * never counts for a buster NP (buster cards give no NP, a game rule).
    */
   /** Felt by the whole party though put on one: its holder need not be one of those firing. */
-  const forAll = (k: Effect['kind']) => k === 'mcValueUp' || k === 'subField';
-  const helps = (e: { kind: Effect['kind']; cards?: readonly Card[] }, u: Unit): boolean =>
+  const forAll = (k: Effect['kind']) => k === 'mcValueUp' || k === 'subField' || k === 'debuffUp';
+  /** Some enemy resists debuffs, but not all of them. */
+  const resisting = quest.waves.some((w) => w.some((en) => en.noDebuff && en.resist));
+  /** Some enemy can die by instant death. */
+  const mortal = quest.waves.some((w) => w.some((en) => en.death));
+  const helps = (e: { kind: Effect['kind']; cards?: readonly Card[]; buffTraits?: readonly number[] }, u: Unit): boolean =>
     // A stronger Mystic Code (Abigail (Santa), who has no NP of her own to buff) is felt by whoever it is cast on.
     e.kind === 'mcValueUp' ||
+    (e.kind === 'debuffUp' ? resisting : false) ||
     // A support NP: its charge and its overcharge (OC-scaled effects).
     (!!u.svt.supportNp && (e.kind === 'gainNp' || e.kind === 'gainNpPerEnemy' || e.kind === 'gainNpPerBuff' || e.kind === 'multiplyNp' || e.kind === 'regainNp' || e.kind === 'ocUp')) ||
     // A unit with forms: either kit's NP (it may transform before firing).
     (u.svt.forms ? [u.svt.np, inForm(u.svt, u.svt.form === 'low' ? 'high' : 'low').np] : npsOf(u.svt)).some((np) => {
       if (!np || np.noDamage) return false;
+      if (e.kind === 'debuffUp' || e.kind === 'cleanse' || (e.kind === 'traitBuff' && e.buffTraits?.includes(ANY_DEBUFF) && !countsDebuffs(u.svt))) return false;
+      if (e.kind === 'deathUp') return mortal && canSlay(np);
       if (e.cards && !e.cards.includes(np.card) && !cardAsked(e)) return false;
       if (e.kind === 'npGainUp' && np.card === 'buster') return false;
       return true;
@@ -871,15 +900,18 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     !!u && u.points !== undefined && !!u.svt.np?.phase && u.points < u.svt.points!.phases.at(-1)! && firesFrom(u.key, s.wave);
 
   function targetsOf(s: BattleState, effects: readonly Effect[], idx: number, caster: string | null, last: boolean): (string | undefined)[] | null {
-    const targets = new Set<string>();
+    const targets = new Set<string>(), branched = effects.some((e) => e.branch);
     let relevant = caster !== null && wantsPoints(s, s.front.find((u) => u?.key === caster)), needTarget = false;
     if (caster === null && effects.some((e) => e.target === 'ptAll') && s.front.some((u) => wantsPoints(s, u))) relevant = true;
     else if (caster === null && effects.some((e) => e.target === 'ptOne')) for (const u of s.front) if (wantsPoints(s, u)) { targets.add(u.key); relevant = true; }
+    // Two outcomes by who it is used on (Effect.branch): on each of the front line.
+    if (branched) for (const u of s.front) if (u) targets.add(u.key);
     for (const e of effects) {
       const v = e.lv[idx];
-      if (e.target === 'ptOne') needTarget = true;
+      if (e.target === 'ptOne' || branched) needTarget = true;
       if (e.kind === 'transform' && v?.value) { relevant = true; continue; } // a form change: always worth trying
       if (e.kind === 'addField') { if (v?.value && bringsField(e) && e.addTraits!.some((t) => !s.cond.fieldTraits.includes(t))) relevant = true; continue; }
+      if (e.kind === 'ownClass') { if (caster !== null && firesFrom(caster, s.wave)) relevant = true; continue; }
       if (e.kind === 'npType') { if (caster !== null && typesOf(s.front.find((u) => u?.key === caster)!.svt).length && firesFrom(caster, s.wave)) relevant = true; continue; }
       // A death at this turn's end brings in the back line next wave (Habetrot S3).
       if ((e.kind === 'selfDeath' || e.kind === 'retreat') && e.deferred && caster !== null) {
@@ -905,9 +937,11 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
           continue;
         }
         if (!isEnemyDebuff(e.kind)) continue;
-        const hit = e.target === 'enemyAll' ? s.field.filter((ei) => ei >= 0 && s.enemies[ei].hp > 0) : [soleTarget(s)].filter((ei) => ei >= 0);
+        // Only for an instant death that could take one of them.
+        if (e.kind === 'deathResDown' && !(s.front.some((u) => !!u && npsOf(u.svt).some(canSlay)) && quest.waves.slice(s.wave).some((w) => w.some((en) => en.death)))) continue;
+        const hit = e.target === 'enemyAll' ? s.field.filter((ei) => ei >= 0 && s.enemies[ei].hp > 0) : s.field.filter((ei) => ei >= 0 && s.enemies[ei].hp > 0 && (soleTarget(s) < 0 || ei === soleTarget(s)));
         if (e.deferred && s.wave + 1 <= lastWave && team.some((m) => npsOf(m.svt).some((np) => !e.cards || e.cards.includes(np.card)))) relevant = true;
-        if (!e.deferred && hit.some((ei) => debuffLands(s.enemies[ei], e)) && s.front.some((u) => !!u && npsOf(u.svt).some((np) => statusChecked.has(ANY_DEBUFF) || !e.cards || e.cards.includes(np.card)))) relevant = true;
+        if (!e.deferred && hit.some((ei) => debuffLands(s.enemies[ei], e, grantUp(caster === null ? null : s.front.find((u) => u?.key === caster), s.enemies[ei]))) && s.front.some((u) => !!u && npsOf(u.svt).some((np) => statusChecked.has(ANY_DEBUFF) || !e.cards || e.cards.includes(np.card)))) relevant = true;
         continue;
       }
       // A deferred effect runs at the end of turn wave + wait - 1: too late if that is the last turn or later.
@@ -946,7 +980,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const u = s.front[m.slot];
       if (!u || u.cd[m.num - 1] > 0) return out;
       const sk = u.svt.skills.find((k) => k.num === m.num);
-      if (!sk) return out;
+      if (!sk || lacks(s, u, sk)) return out;
       const targets = targetsOf(s, sk.effects, u.skillLv[m.num - 1] - 1, u.key, last);
       // The skill asks for the NP type: every type where it can matter, else the one it starts with.
       const types = sk.npPick ? (u.svt.npBase ?? u.svt).npTypes ?? [] : [], picks = !sk.npPick ? [undefined]
@@ -954,19 +988,19 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       // A free choice: every one whose effects can matter, else the first (the game asks anyway).
       if (sk.options) {
         const lv = u.skillLv[m.num - 1] - 1, useful = sk.options.filter((o) => targetsOf(s, o.effects, lv, u.key, last));
-        for (const o of useful.length ? useful : targets ? sk.options.slice(0, 1) : []) for (const target of targetsOf(s, [...sk.effects, ...o.effects], lv, u.key, last) ?? []) {
+        for (const o of useful.length ? useful : targets ? sk.options.slice(0, 1) : []) for (const target of targetsOf(s, [...sk.effects, ...o.effects], lv, u.key, last) ?? []) for (const aim of aimsOf(s, [...sk.effects, ...o.effects])) {
           try {
-            out.push({ state: castSkill(s, u.key, m.num, target, undefined, o.pick), step: { kind: 'skill', unit: u.key, num: m.num, ...(target !== undefined && { target }), pick: o.pick },
+            out.push({ state: castSkill(s, u.key, m.num, target, undefined, o.pick, aim), step: { kind: 'skill', ...(aim !== undefined && { aim }), unit: u.key, num: m.num, ...(target !== undefined && { target }), pick: o.pick },
               ...([...sk.effects, ...o.effects].some(isHarmful) && { optional: true }) });
           } catch { /* unavailable */ }
         }
         return out;
       }
-      for (const target of targets ?? []) for (const pick of picks) {
+      for (const target of targets ?? []) for (const pick of picks) for (const aim of aimsOf(s, sk.effects)) {
         try {
           out.push({
-            state: castSkill(s, u.key, m.num, target, undefined, typesOf(u.svt).length ? pick : undefined),
-            step: { kind: 'skill', unit: u.key, num: m.num, ...(target !== undefined && { target }), ...(pick !== undefined && { pick }) },
+            state: castSkill(s, u.key, m.num, target, undefined, typesOf(u.svt).length ? pick : undefined, aim),
+            step: { kind: 'skill', ...(aim !== undefined && { aim }), unit: u.key, num: m.num, ...(target !== undefined && { target }), ...(pick !== undefined && { pick }) },
             ...(sk.effects.some(isHarmful) && { optional: true }),
           });
         } catch { /* engine refused the move: treat it as unavailable */ }
@@ -977,10 +1011,10 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const so = sk.starOption;
       if (so && s.stars >= so.cost && targetsOf(s, so.effects, u.skillLv[m.num - 1] - 1, u.key, last)) {
         const all = skillEffects(sk);
-        for (const target of targetsOf(s, all, u.skillLv[m.num - 1] - 1, u.key, last) ?? []) {
+        for (const target of targetsOf(s, all, u.skillLv[m.num - 1] - 1, u.key, last) ?? []) for (const aim of aimsOf(s, all)) {
           try {
             out.push({
-              state: castSkill(s, u.key, m.num, target, true), step: { kind: 'skill', unit: u.key, num: m.num, ...(target !== undefined && { target }), opt: true },
+              state: castSkill(s, u.key, m.num, target, true, undefined, aim), step: { kind: 'skill', ...(aim !== undefined && { aim }), unit: u.key, num: m.num, ...(target !== undefined && { target }), opt: true },
               ...(all.some(isHarmful) && { optional: true }),
             });
           } catch { /* unavailable */ }
@@ -992,14 +1026,26 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       return out;
     }
     if (s.mcCd[m.index] > 0) return out;
-    for (const target of targetsOf(s, mc.skills[m.index].effects, mcIdx, null, last) ?? []) {
-      try { out.push({ state: castMc(s, m.index, mc, mcLv, target), step: mcStep(m.index, target) }); } catch { /* unavailable */ }
+    for (const target of targetsOf(s, mc.skills[m.index].effects, mcIdx, null, last) ?? []) for (const aim of aimsOf(s, mc.skills[m.index].effects)) {
+      try { out.push({ state: castMc(s, m.index, mc, mcLv, target, undefined, aim), step: mcStep(m.index, target, undefined, aim) }); } catch { /* unavailable */ }
     }
     return out;
   }
 
-  const mcStep = (index: number, target: string | undefined, swap?: [number, number]): Step =>
-    ({ kind: 'mc', num: index + 1, ...(target !== undefined && { target }), ...(swap && { swap }) });
+  /** The enemies a skill is worth aiming at (field slots): one of each kind on the field; [undefined] when nothing in it hits a single enemy, or there is one only. */
+  function aimsOf(s: BattleState, effects: readonly Effect[]): (number | undefined)[] {
+    if (!effects.some((e) => e.target === 'enemy' ? isEnemyDebuff(e.kind) || !!e.buffTraits?.some((t) => statusChecked.has(t)) : e.kind === 'ownClass')) return [undefined];
+    const slots = livingSlots(s);
+    if (slots.length < 2) return [undefined];
+    const kinds = new Set<string>();
+    return slots.filter((sl) => {
+      const k = JSON.stringify(s.enemies[s.field[sl]!]);
+      return !kinds.has(k) && !!kinds.add(k);
+    });
+  }
+
+  const mcStep = (index: number, target: string | undefined, swap?: [number, number], aim?: number): Step =>
+    ({ kind: 'mc', num: index + 1, ...(aim !== undefined && { aim }), ...(target !== undefined && { target }), ...(swap && { swap }) });
 
   /** Every way to swap front slot fi with back slot bi now (one per order-change MC skill and target). */
   function swapOptions(s: BattleState, fi: number, bi: number, last: boolean): Option[] {
@@ -1241,7 +1287,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       if (need > 0 && partyChargeNp) {
         for (const o of s.front) {
           if (!o || o === u) continue;
-          need -= supportCharge(o);
+          need -= Math.max(supportCharge(o), 30 * shareMost);
           for (const e of o.svt.np?.extra ?? []) {
             if (e.kind !== 'gainNp' || e.target === 'self' || e.target === 'enemy' || e.target === 'enemyAll') continue;
             need -= Math.max(...e.lv.map((v) => v.value), ...(e.oc ?? []).flat().map((v) => v.value));
@@ -1281,7 +1327,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         const u = s.front.find((v) => v?.key === x.unit);
         if (!u || targetsOf(s, so.effects, u.skillLv[x.num! - 1]! - 1, u.key, s.wave === lastWave)) return true;
       }
-      if (sk && skillEffects(sk).some((e) => e.kind === 'gainStar')) gainAfter = true;
+      // One that needs stars itself: the option before it could have left too few.
+      if (sk && (skillEffects(sk).some((e) => e.kind === 'gainStar') || (x.kind === 'skill' && (sk as Skill).needs?.stars))) gainAfter = true;
     }
     return false;
   }
@@ -1298,7 +1345,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   // Its caster sealed or asleep next turn (Cnoc na Riabh S2): it cannot wait.
   const mute = (u: Unit) => !canSkill(u) || u.pending.some((p) => p.e.kind === 'stun' || p.e.kind === 'sealSkill');
   function wastedCharge(s: BattleState): boolean {
-    if (hasShorten || partyChargeNp) return false;
+    if (hasShorten || partyChargeNp || gaugeAsked) return false;
     const steps = cur();
     const from = steps.findIndex((x) => x.swap) + 1; // before a swap: the caster has left
     for (let i = from; i < steps.length; i++) {
@@ -1340,7 +1387,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const soles = [...new Set(sole.filter((k) => k !== null))];
   // Charge that depends on the moment (a multiplier, per trait buff, after an NP) is not counted: no bound then.
   const plainCharge = !team.some((m) => m.svt.forms || m.svt.supportNp || typesOf(m.svt).length > 0 || [...m.svt.passives, ...m.svt.skills.flatMap(skillEffects), ...(m.svt.np?.extra ?? []), ...(m.svt.eventPassives ?? []).flatMap((p) => p.effects), ...(m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : [])]
-    .concat(mc.skills.flatMap((k) => k.effects)).some((e) => e.kind === 'multiplyNp' || e.kind === 'gainNpPerBuff' || e.kind === 'afterNp'));
+    .concat(mc.skills.flatMap((k) => k.effects)).some((e) => e.kind === 'multiplyNp' || e.kind === 'gainNpPerBuff' || e.kind === 'afterNp' || e.kind === 'npShare'));
   const unitsOf = (s: BattleState) => [...s.front, ...s.back].filter((u): u is Unit => u !== null);
   const reach = (e: Effect, caster: string | null, u: Unit) => e.target === 'ptAll' || e.target === 'ptOne' || (caster !== null && (e.target === 'self' ? caster === u.key : e.target === 'ptOther' && caster !== u.key));
   const top = (e: Effect, i: number) => Math.max(0, e.lv[i]?.value ?? 0, ...(e.oc ?? []).map((r) => r[i]?.value ?? 0));
@@ -1394,7 +1441,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       for (const c of units) for (const e of c.svt.np?.extra ?? []) if (e.kind === 'regainNp' && reach(e, c.key, u)) base += top(e, c.npLv - 1) * (lastWave - T + 1) * (lastWave - T);
       if (after) base += gift(T);
       for (const c of units) for (const p of c.pending) if (c === u ? p.e.kind === 'gainNp' || p.e.kind === 'regainNp' : p.e.deferred?.aura && p.e.kind === 'gainNp') base += Math.max(0, p.v.value) * Math.max(1, p.times, lastWave - T + 1);
-      for (const b of u.buffs) if (b.kind === 'regainNp' && b.value > 0) base += b.value * (lastWave - T);
+      for (const b of [...u.buffs, ...(u.dormant ?? [])]) if (b.kind === 'regainNp' && b.value > 0) base += b.value * (lastWave - T);
       if (after) base += refundMost(start, u, T);
       let shots = 0;
       for (let W = from; W <= lastWave; W++) {
@@ -1585,7 +1632,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const stepKey = (x: Step) => {
     let k = stepKeys.get(x);
     if (k === undefined) {
-      k = `${x.kind[0]}${x.unit ?? ''},${x.num ?? ''},${x.target ?? ''},${x.swap ?? ''},${x.targetIndex ?? ''}${x.opt ? '*' : ''}${x.pick ?? ''};`;
+      k = `${x.kind[0]}${x.unit ?? ''},${x.num ?? ''},${x.target ?? ''},${x.swap ?? ''},${x.targetIndex ?? ''}${x.aim === undefined ? '' : `@${x.aim}`}${x.opt ? '*' : ''}${x.pick ?? ''};`;
       stepKeys.set(x, k);
     }
     return k;

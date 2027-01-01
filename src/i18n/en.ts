@@ -240,6 +240,13 @@ export const en = {
     startForm: 'Starting form',
     formLow: 'First form (ascension 1-2)',
     formHigh: 'Final form (ascension 3-4)',
+    look: 'Appearance',
+    lookAuto: 'Automatic (the best ascension art)',
+    lookFriend: 'Unknown (no bonus counted)',
+    lookArt: (n: string) => `Ascension art ${n}`,
+    lookCostume: (n: number) => `Costume ${n}`,
+    lookAbout: 'Some skills only work on a servant shown in a certain art or costume.',
+    lookUse: (name: string, look: string) => `Show ${name} in: ${look}. The bonuses counted here need it.`,
     frontLine: 'Front line',
     backLine: 'Back line',
     kinds: {

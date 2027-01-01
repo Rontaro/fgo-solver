@@ -14,7 +14,7 @@ const clampLv = (svt: CompactServant, lv: number) => Math.max(1, Math.min(lv, sv
 export interface CeChoice { ce: CompactCE | null; lv: number; mlb: boolean }
 const NO_CE: CeChoice = { ce: null, lv: 1, mlb: false };
 
-export function ownedToMember(o: OwnedServant, svt0: CompactServant, key: string, ce: CeChoice = NO_CE, form?: FormName): TeamMember {
+export function ownedToMember(o: OwnedServant, svt0: CompactServant, key: string, ce: CeChoice = NO_CE, form?: FormName, look?: number): TeamMember {
   // A servant with forms starts in the chosen form (default DEFAULT_FORM);
   // a locked one (Aoko) always in its top-level form.
   const svt = svt0.forms && !svt0.formLocked ? inForm(svt0, form ?? DEFAULT_FORM) : svt0;
@@ -25,6 +25,7 @@ export function ownedToMember(o: OwnedServant, svt0: CompactServant, key: string
     ...(svt.append5 && o.append5Lv && { append5Lv: o.append5Lv }),
     ...(o.grand && { grand: true as const }), ...(o.bond5 && svt.points?.bond && { bond5: true as const }), ...(o.score && { score: o.score }),
     ce: ce.ce, ceLv: ce.ce ? Math.min(ce.lv, ce.ce.atkGrowth.length) : 1, ceMlb: ce.mlb, key,
+    ...(look !== undefined && svt.looks?.some((l) => l.ids.includes(look)) && { look }),
     // The friend's, by its key (s, p or l and a number: SolverPage), in the saved teams too.
     ...(/^[spl]\d/.test(key) && { support: true as const }),
   };
@@ -32,10 +33,10 @@ export function ownedToMember(o: OwnedServant, svt0: CompactServant, key: string
 
 /** A support at lv 90, NP1, skills 10/10/10, fou 1000. */
 /** A friend support, with the stats of the Settings page (getSettings().support). */
-export function supportMember(svt: CompactServant, key: string, ce: CeChoice = NO_CE, form?: FormName): TeamMember {
+export function supportMember(svt: CompactServant, key: string, ce: CeChoice = NO_CE, form?: FormName, look?: number): TeamMember {
   const d = getSettings().support;
   const lv = Math.min(d.lv, svt.atkGrowth.length);
-  return ownedToMember({ collectionNo: svt.collectionNo, lv, npLv: d.npLv, skillLv: [...d.skillLv], append2Lv: 0, fou: d.fou }, svt, key, ce, form);
+  return ownedToMember({ collectionNo: svt.collectionNo, lv, npLv: d.npLv, skillLv: [...d.skillLv], append2Lv: 0, fou: d.fou }, svt, key, ce, form, look);
 }
 
 /** The Mystic Code to start with: the user's choice (settings), else Decisive Battle, else the Combat Uniform. */
@@ -79,7 +80,7 @@ export function describeTurns(turns: Step[][], front: (string | null)[], back: (
     // The engine records the turn's single enemy target on the turn's first NP step.
     if (s.kind === 'np') return s.targetIndex !== undefined
       ? [{ kind: 'target', slot: s.targetIndex }, { kind: 'np', unit: s.unit }] : [{ kind: 'np', unit: s.unit }];
-    return [one(s)];
+    return [...(s.aim !== undefined ? [{ kind: 'target' as const, slot: s.aim }] : []), one(s)];
   }
   function one(s: Step): TurnItem {
     if (s.kind === 'skill') return { kind: 'skill', unit: s.unit, num: s.num ?? 1, ...(s.target && { target: s.target }), ...(s.opt && { opt: true as const }), ...(s.pick !== undefined && { pick: s.pick }) };

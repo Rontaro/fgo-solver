@@ -6,7 +6,7 @@ import { describeTurns } from '../solverui/members';
 import type { SolverLoad } from '../solverui/SolverPage';
 import { emptySlot, type SlotState } from '../solverui/TeamBuilder';
 import { PlayMode } from '../solverui/PlayMode';
-import { MarginBars, TurnSteps } from '../solverui/TurnSteps';
+import { LookNotes, MarginBars, TurnSteps } from '../solverui/TurnSteps';
 import { BonusChips, teamBonus } from '../solverui/eventBonus';
 import { clearName } from '../catalog/catalog';
 import { useT } from '../i18n';
@@ -21,7 +21,7 @@ function slotsOf(r: SavedResult): SlotState[] {
   [...r.front, ...r.back].forEach((k, i) => {
     const m = r.members.find((x) => x.key === k);
     if (!m || i >= 6) return;
-    slots[i] = { kind: m.support ? 'support' : 'roster', collectionNo: m.collectionNo, ceNo: m.ceNo, ceLv: m.ceLv, ceMlb: m.ceMlb, ...(m.form && { form: m.form }),
+    slots[i] = { kind: m.support ? 'support' : 'roster', collectionNo: m.collectionNo, ceNo: m.ceNo, ceLv: m.ceLv, ceMlb: m.ceMlb, ...(m.form && { form: m.form }), ...(m.look !== undefined && { look: m.look }),
       // The user's own follow the roster; the others keep the levels they were solved with.
       ...(!m.key.startsWith('r') && { stats: statsOf(m) }) };
   });
@@ -88,6 +88,7 @@ function ResultCard({ r, onLoad, onRename, onDelete }: {
             : t.broken(verdict.reason)}
         </p>
       )}
+      {open && team && <LookNotes team={[...r.front, ...r.back].map(unit)} mc={mc} name={(k) => { const m = unit(k); return m ? clearName(m.svt, data.servants) : '?'; }} />}
       {open && team && <TurnSteps turns={steps()} unit={unit} hold={r.hold} />}
       {playing && <PlayMode turns={steps()} unit={unit} name={(k) => { const m = unit(k); return m ? clearName(m.svt, data.servants) : '?'; }} enemyAt={() => undefined} hold={r.hold} mcName={mc?.name ?? ''} title={r.name} onClose={() => setPlaying(false)} />}
       {open && !team && <p className="text-xs text-red-300">{t.missingData}</p>}

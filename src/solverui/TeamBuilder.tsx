@@ -2,7 +2,7 @@ import { NumberInput } from '../app/NumberInput';
 import { DEFAULT_FORM } from '../data/forms';
 import { getSettings } from '../app/settings';
 import { useMemo, useState } from 'react';
-import type { CompactCE, CompactMC, CompactServant } from '../data/types';
+import type { CompactCE, CompactMC, CompactServant, Look } from '../data/types';
 import type { OwnedCE, OwnedServant } from '../roster/types';
 import { isDefaultOwned } from '../roster/defaults';
 import { FaceIcon } from '../app/ServantIcon';
@@ -22,6 +22,8 @@ export interface SlotState {
   kind: SlotKind; collectionNo: number | null; ceNo: number | null; ceLv: number; ceMlb: boolean;
   /** Starting form of a servant with forms (data/forms.ts); absent = DEFAULT_FORM. */
   form?: 'low' | 'high';
+  /** The art it is shown in, when it gives traits (Look.ids, engine/looks.ts); absent = the best of its ascensions. */
+  look?: number;
   /** kind 'list': the servants to try in this slot, one by one (roster or support). */
   list?: { tab: 'roster' | 'support'; no: number }[];
   /** Levels typed by hand (kind roster or support); absent = the roster's, or the support ones of Settings. */
@@ -35,6 +37,12 @@ export function autoFilled(slots: SlotState[]): SlotState[] {
   return slots.map((s, i) => (s.kind !== 'empty' ? s : { ...emptySlot(), kind: i === at ? 'supportAuto' : 'free' }));
 }
 export const emptySlot = (): SlotState => ({ kind: 'empty', collectionNo: null, ceNo: null, ceLv: 100, ceMlb: false });
+
+/** "2nd or 3rd art", "Costume 1": what to look for in the game's own appearance menu. */
+export function lookName(l: Look, all: readonly Look[], t: { lookArt: (n: string) => string; lookCostume: (n: number) => string }): string {
+  if (l.costume) return t.lookCostume(all.filter((x) => x.costume).indexOf(l) + 1);
+  return t.lookArt([...new Set(l.ids.map((i) => (i === 0 ? 1 : Math.max(2, i))))].join(' / '));
+}
 
 const inp = 'rounded border border-night-700 bg-night-800 px-2 py-1 text-sm';
 const KIND_CLS: Record<SlotKind, string> = {
@@ -214,6 +222,15 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
               <option value="low">{t.formLow}</option>
               <option value="high">{t.formHigh}</option>
             </select>
+          </label>
+        )}
+        {!!v?.looks?.length && (
+          <label className="flex flex-wrap items-center gap-2 text-sm text-night-300">{t.look}
+            <select className={`${inp} min-h-10`} value={s.look ?? ''} onChange={(e) => update(i, { look: e.target.value === '' ? undefined : Number(e.target.value) })}>
+              <option value="">{s.kind === 'support' ? t.lookFriend : t.lookAuto}</option>
+              {v.looks.map((l) => <option key={l.ids[0]} value={l.ids[0]}>{lookName(l, v.looks!, t)}</option>)}
+            </select>
+            <span className="basis-full text-xs text-night-400">{t.lookAbout}</span>
           </label>
         )}
         <div className="flex flex-wrap gap-2 border-t border-night-800 pt-3">{kindButtons(i, s.kind)}</div>

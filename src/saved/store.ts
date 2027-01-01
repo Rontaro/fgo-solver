@@ -25,6 +25,8 @@ export interface SavedMember {
   support: boolean;
   /** Starting form of a servant with forms (data/forms.ts). */
   form?: 'low' | 'high';
+  /** TeamMember.look. */
+  look?: number;
 }
 
 export interface SavedQuest { id: number; phase: number; label: string; eventId: number }

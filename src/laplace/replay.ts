@@ -6,11 +6,11 @@
  */
 import { compactServant, type PartDrops, type TriggerLookup } from '../data/compact';
 import { FORM_HIDES, formOfLimit, inForm } from '../data/forms';
-import type { CompactCE, CompactMC, CompactServant, Constants } from '../data/types';
+import type { CompactCE, CompactMC, CompactServant, Constants, Effect } from '../data/types';
 import { fireNp } from '../engine/np';
 import { questFromAtlas, type RawQuest } from '../engine/quest';
 import {
-  chooseTarget, endTurn, initBattle, nextWave, skillEffects, useMc, useSkill,
+  chooseTarget, endTurn, initBattle, livingSlots, nextWave, skillEffects, useMc, useSkill,
   type BattleState, type Quest, type TeamMember,
 } from '../engine/state';
 import type { Step } from '../solver/solve';
@@ -54,6 +54,14 @@ export interface Built {
 /** No Mystic Code (Chaldea mysticCodeId null): no skills. */
 const NO_MC: CompactMC = { id: 0, name: 'none', skills: [], unsupported: [] };
 
+/** With the traits (and attribute) of the ascension or costume it is shown in. */
+function lookOf(raw: any, s: CorpusSvt): any {
+  const at = (x: any) => x?.ascension?.[s.limitCount] ?? x?.costume?.[s.limitCount];
+  const traits = at(raw.ascensionAdd?.individuality), attribute = at(raw.ascensionAdd?.attribute);
+  // Nothing left to choose (engine/looks.ts).
+  return { ...raw, ascensionAdd: undefined, ...(traits?.length && { traits }), ...(attribute && { attribute }) };
+}
+
 /** Keeps the skill and NP versions the team used (as chaldea-golden.test.ts pins them). */
 function pin(raw: any, s: CorpusSvt): any {
   // A servant with forms (data/forms.ts) keeps both kits: the ids of the other form are not in the team.
@@ -67,7 +75,7 @@ function pin(raw: any, s: CorpusSvt): any {
   const mine = s.tdId ? raw.noblePhantasms.find((n: any) => n.id === s.tdId) : undefined;
   const types: number[] = mine?.script?.tdTypeChangeIDs ?? [];
   const nps = mine ? [{ ...mine, priority: 999 }, ...raw.noblePhantasms.filter((n: any) => n !== mine && types.includes(n.id))] : raw.noblePhantasms;
-  return { ...raw, skills, noblePhantasms: nps };
+  return { ...lookOf(raw, s), skills, noblePhantasms: nps };
 }
 
 /** Our team, Mystic Code and quest for a corpus team, or the reason it cannot be built. */
@@ -151,14 +159,17 @@ export function replayTeam(t: CorpusTeam, b: Built, constants: Constants): Repla
       if (a.type === 'skill') {
         const slot = aim(a.options?.enemyTarget);
         if (slot !== undefined) s = chooseTarget(s, slot);
+        // Shown only where it matters: with one enemy there is nothing to choose.
+        const aim1 = (es: readonly Effect[]) => (slot !== undefined && livingSlots(s).length > 1 && es.some((e) => e.target === 'enemy' || e.kind === 'ownClass') ? slot : undefined);
         if (a.svt === null || a.svt === undefined) {
           const skill = mc.skills[a.skill ?? 0];
           if (!skill) return fail(`MC skill ${(a.skill ?? 0) + 1} missing`);
           const target = skill.effects.some((e) => e.target === 'ptOne') ? keyAt(a.options?.playerTarget) : undefined;
           const sw = skill.effects.some((e) => e.kind === 'orderChange') ? swaps.shift() as [number, number] | undefined : undefined;
           const swap: [number, number] | undefined = sw && [fi(sw[0]), bi(sw[1])];
-          s = useMc(s, a.skill ?? 0, mc, mcLv, target, swap);
-          cur.push({ kind: 'mc', num: (a.skill ?? 0) + 1, ...(target && { target }), ...(swap && { swap }) });
+          const foe = aim1(skill.effects);
+          s = useMc(s, a.skill ?? 0, mc, mcLv, target, swap, foe);
+          cur.push({ kind: 'mc', num: (a.skill ?? 0) + 1, ...(foe !== undefined && { aim: foe }), ...(target && { target }), ...(swap && { swap }) });
         } else {
           const u = s.front[fi(a.svt)];
           if (!u) return fail(`no servant in slot ${a.svt}`);
@@ -175,8 +186,9 @@ export function replayTeam(t: CorpusTeam, b: Built, constants: Constants): Repla
           }
           const effects = opt ? skillEffects(skill) : skill.effects;
           const target = effects.some((e) => e.target === 'ptOne') ? keyAt(a.options?.playerTarget) : undefined;
-          s = useSkill(s, u.key, num, target, opt, type);
-          cur.push({ kind: 'skill', unit: u.key, num, ...(target && { target }), ...(opt && { opt: true as const }), ...(type !== undefined && { pick: type }) });
+          const foe = aim1(effects);
+          s = useSkill(s, u.key, num, target, opt, type, foe);
+          cur.push({ kind: 'skill', unit: u.key, num, ...(foe !== undefined && { aim: foe }), ...(target && { target }), ...(opt && { opt: true as const }), ...(type !== undefined && { pick: type }) });
         }
         continue;
       }

@@ -49,7 +49,7 @@ export const canHelp = (ce: Pick<CompactCE, 'effectsMlb' | 'unsupported'>): bool
 function useful(c: CeFillChoice, m: TeamMember, eventId: number): Effect[] {
   return ceEffects(c.ce, c.mlb).filter((e) => {
     if (!worth(e) || (e.eventId && e.eventId !== eventId)) return false;
-    if (e.target === 'self' && e.holderTraits && !m.svt.traits.some((t) => e.holderTraits!.includes(t))) return false;
+    if (e.target === 'self' && e.holderTraits && ![m.svt, ...(m.svt.looks ?? [])].some((x) => x.traits.some((t) => e.holderTraits!.includes(t)))) return false;
     // A holder whose NP does no damage only helps through the party.
     return m.svt.np !== null || e.target !== 'self';
   });
