@@ -1,7 +1,7 @@
 import { useLang } from '../i18n';
 
 /** Date of the texts below. It is saved with each new account: change it whenever their meaning changes. */
-export const TERMS_VERSION = '2026-12-26';
+export const TERMS_VERSION = '2027-01-01';
 
 const MAIL = 'contact@rontaro.com';
 const SITE = 'https://www.rontaro.com';
@@ -13,7 +13,7 @@ const SITE = 'https://www.rontaro.com';
 type Part = { heading: string; text: string[] };
 const TEXTS: Record<'it' | 'en', { title: string; updated: string; privacy: string; terms: string; who: string; p: Part[]; t: Part[] }> = {
   it: {
-    title: 'Privacy e termini', updated: 'Versione del 26 dicembre 2026.', privacy: 'Informativa privacy', terms: "Termini d'uso",
+    title: 'Privacy e termini', updated: 'Versione del 1 gennaio 2027.', privacy: 'Informativa privacy', terms: "Termini d'uso",
     who: 'Il titolare del trattamento è Antonio Romano (Rontaro), che gestisce questo sito a titolo personale.',
     p: [
       { heading: 'Se usi il sito senza account', text: [
@@ -21,9 +21,10 @@ const TEXTS: Record<'it' | 'en', { title: string; updated: string; privacy: stri
         "Come per ogni sito, chi fornisce le pagine e le immagini riceve il tuo indirizzo IP e i dati tecnici del browser: Cloudflare (che ospita il sito), Atlas Academy (dati di gioco e immagini) e wsrv.nl (copie ridotte delle immagini di eventi e servant). Il motivo è mostrarti il sito e tenerlo sicuro (legittimo interesse, art. 6.1.f GDPR).",
       ] },
       { heading: 'Se crei un account', text: [
-        "Salviamo: nome utente, password e codice di recupero (solo in forma cifrata, non leggibili), data di creazione, giorno dell'ultimo accesso, versione dei termini mostrata all'iscrizione, roster (con i materiali che hai segnato), team e risultati che decidi tu di caricare, e i servant e rate-up che segui nella pagina Eventi mentre sei dentro l'account. Non chiediamo email né nome vero: per il nome utente scegline uno che non ti identifichi.",
+        "Salviamo: nome utente, password e codice di recupero (solo in forma cifrata, non leggibili), data di creazione, giorno dell'ultimo accesso, versione dei termini mostrata all'iscrizione, roster (con i materiali e gli obiettivi che hai segnato e il costo massimo della squadra), team e risultati che decidi tu di caricare (con un pulsante, oppure a ogni modifica se attivi la sincronizzazione automatica), e i servant e rate-up che segui nella pagina Eventi mentre sei dentro l'account. Non chiediamo email né nome vero: per il nome utente scegline uno che non ti identifichi.",
         "Servono solo a farti ritrovare i dati su più dispositivi, cioè a darti il servizio che chiedi (art. 6.1.b GDPR). Senza nome utente e password l'account non si può creare; il sito funziona comunque anche senza.",
         "Solo se colleghi Telegram per ricevere gli avvisi: salviamo l'identificativo della chat e ti scriviamo lì. I messaggi passano da Telegram, che li tratta secondo la propria informativa. Puoi scollegarlo quando vuoi dalla pagina Eventi: l'identificativo viene cancellato subito.",
+        "Solo se crei una chiave del roster: ne salviamo una forma cifrata, non leggibile, con la data di creazione e il giorno dell'ultimo uso. Il programma a cui la dai può leggere e cambiare il roster salvato sull'account. Puoi revocarla quando vuoi dalla pagina Account: viene cancellata subito.",
         "Per fermare chi prova a indovinare le password, l'indirizzo IP viene contato per circa 10 minuti e poi cancellato (legittimo interesse, art. 6.1.f GDPR).",
         'Nessuna pubblicità, nessuna profilazione, nessuna decisione automatizzata. I dati non vengono venduti né ceduti.',
       ] },
@@ -68,7 +69,7 @@ const TEXTS: Record<'it' | 'en', { title: string; updated: string; privacy: stri
     ],
   },
   en: {
-    title: 'Privacy and terms', updated: 'Version of 26 December 2026.', privacy: 'Privacy notice', terms: 'Terms of use',
+    title: 'Privacy and terms', updated: 'Version of 1 January 2027.', privacy: 'Privacy notice', terms: 'Terms of use',
     who: 'The data controller is Antonio Romano (Rontaro), who runs this site as a private person, from Italy.',
     p: [
       { heading: 'If you use the site without an account', text: [
@@ -76,9 +77,10 @@ const TEXTS: Record<'it' | 'en', { title: string; updated: string; privacy: stri
         "As with any site, whoever serves the pages and pictures receives your IP address and your browser's technical data: Cloudflare (which hosts the site), Atlas Academy (game data and pictures) and wsrv.nl (small copies of the event and servant pictures). The purpose is to show you the site and keep it safe (legitimate interest, art. 6.1.f GDPR).",
       ] },
       { heading: 'If you create an account', text: [
-        'We store: username, password and recovery code (only as hashes, which cannot be read back), creation date, day of last use, version of the terms shown at sign-up, the roster (with the materials you noted down), teams and results you choose to upload, and the servants and rate-ups you follow on the Events page while logged in. We ask for no email and no real name: pick a username that does not identify you.',
+        'We store: username, password and recovery code (only as hashes, which cannot be read back), creation date, day of last use, version of the terms shown at sign-up, the roster (with the materials and goals you noted down and the maximum party cost), teams and results you choose to upload (with a button, or at every change if you turn on automatic sync), and the servants and rate-ups you follow on the Events page while logged in. We ask for no email and no real name: pick a username that does not identify you.',
         'They are used only to let you find your data on several devices, that is, to provide the service you ask for (art. 6.1.b GDPR). An account cannot be created without a username and password; the site works without one.',
         'Only if you link Telegram to get the alerts: we store the chat identifier and write to you there. The messages go through Telegram, which handles them under its own privacy policy. You can unlink it at any time from the Events page: the identifier is deleted at once.',
+        'Only if you create a roster key: we store a hash of it, which cannot be read back, with its creation date and the day of last use. The program you give it to can read and change the roster saved on the account. You can revoke it at any time from the Account page: it is deleted at once.',
         'To stop password guessing, the IP address is counted for about 10 minutes and then deleted (legitimate interest, art. 6.1.f GDPR).',
         'No advertising, no profiling, no automated decisions. The data is not sold or passed on.',
       ] },

@@ -170,7 +170,9 @@ function Best({ region, item, name, icon, lack, spots, quests, reading, cutsFail
 }) {
   const t = useT(), w = t.where;
   const { max, pods } = choices.use();
-  const [typed, setTyped] = useState<number | null>(null);
+  // The goals say how many they take; the number for the whole roster would only confuse there
+  const [asked] = useState(() => Number(new URLSearchParams(window.location.search).get('need')) || null);
+  const [typed, setTyped] = useState<number | null>(asked);
   const [shown, setShown] = useState(PAGE);
   const want = typed ?? lack;
   const lvOf = (s: Spot) => quests.get(s.node.id)?.quest.lv;
@@ -186,7 +188,7 @@ function Best({ region, item, name, icon, lack, spots, quests, reading, cutsFail
         <FaceIcon face={icon} name="" size={56} eager />
         <div className="min-w-0 flex-1">
           <h2 className="text-lg font-semibold text-night-50">{name}</h2>
-          {lack > 0 && <p className="text-sm text-gold-300">{w.lacking(lack)}</p>}
+          {asked ? <Link to={PATHS.goals} className="text-sm text-gold-300 hover:underline">← {t.goals.title}</Link> : lack > 0 && <p className="text-sm text-gold-300">{w.lacking(lack)}</p>}
         </div>
         <Link to={PATHS.drops} className="btn-ghost shrink-0 px-3 py-1.5 text-sm">{w.other}</Link>
       </div>

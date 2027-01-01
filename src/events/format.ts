@@ -20,6 +20,12 @@ export const itemName = (t: Messages, x: ExpectedItem) => (x.kind === 'gssr' ? t
 
 export interface Found { key: string; type: 'banner' | 'gssr' | 'rotation'; at: string; what: string; note: string; sheet: Sheet }
 
+/** What to show first: a rate-up of its own, then the GSSR; a rotation only when there is nothing else. */
+export function mainRateUps(rows: readonly Found[]): Found[] {
+  const main = [rows.find((r) => r.type === 'banner'), rows.find((r) => r.type === 'gssr')].filter((r): r is Found => !!r);
+  return main.length ? main : rows.slice(0, 1);
+}
+
 /** Every rate-up of a servant on NA, in order: open, announced, expected, with the rotations and the GSSR pools. */
 export function rateUpsOf(t: Messages, id: number, live: Live | null, data: Forecast, now: number): Found[] {
   const has = (l: Servant[]) => l.some((s) => s.id === id);

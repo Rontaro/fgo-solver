@@ -10,6 +10,8 @@ import {
   changePassword, clearSession, deleteAccount, exportAccount, fetchAll, login, logoutAll, putDoc, recover, register,
   SyncAuthError, SyncRefusal, useSession, type ServerDocs, type SyncSession,
 } from './api';
+import { autoOn, setAuto, syncNow, useSyncStatus } from './auto';
+import { KeyPanel } from './KeyPanel';
 import { dropInvite, inviteFromUrl, resetFromUrl } from './invite';
 
 const inp = 'w-full rounded-lg border border-gold-500/30 bg-night-950 px-3 py-2 text-sm text-night-50 focus:border-gold-400 focus:outline-none';
@@ -134,6 +136,9 @@ export function AccountPage() {
   const { region } = useRegionData();
   const session = useSession();
   const [fresh, setFresh] = useState<Entered | null>(null);
+  const sync = useSyncStatus(), [auto, setAutoShown] = useState(() => autoOn(session));
+  useEffect(() => setAutoShown(autoOn(session)), [session]);
+  const toggle = (on: boolean) => { setAuto(on); setAutoShown(on); };
   const [server, setServer] = useState<ServerDocs | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
@@ -147,7 +152,7 @@ export function AccountPage() {
     } finally { setBusy(false); }
   };
   const refresh = (s: SyncSession) => run(async () => { setServer(await fetchAll(s, region)); });
-  useEffect(() => { if (session) void refresh(session); }, [session?.username, session?.account, region]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (session) void refresh(session); }, [session?.username, session?.account, region, sync.savedAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const status = note && <p role="status" className="text-sm text-amber-200">{note}</p>;
   const small = 'mx-auto w-full max-w-md px-4 py-8 sm:py-14';
@@ -190,12 +195,26 @@ export function AccountPage() {
             <div key={k} className="rounded-lg border border-night-700 p-3"><dt className="text-xs text-night-400">{label}</dt><dd className="mt-1 text-night-100">{when(k)}</dd></div>
           ))}
         </dl>
-        <div className="flex flex-wrap gap-3">
-          <button type="button" disabled={busy} onClick={() => void upload()} className="btn-primary px-3 py-1.5 text-sm">{t.upload(region)}</button>
-          <button type="button" disabled={busy} onClick={() => void download()} className="btn-ghost px-3 py-1.5 text-sm">{t.download(region)}</button>
-        </div>
-        <p className="text-xs text-night-400">{t.help}</p>
+        <label className="flex items-start gap-3 text-night-100">
+          <input type="checkbox" className="mt-1 accent-gold-500" checked={auto} onChange={(e) => toggle(e.target.checked)} />
+          <span>{t.auto}<span className="mt-1 block text-xs text-night-300">{t.autoHelp}</span></span>
+        </label>
+        {auto ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" disabled={sync.busy} onClick={() => void syncNow(true)} className="btn-ghost px-3 py-1.5 text-sm">{t.syncNow}</button>
+            <span role="status" className={sync.error ? 'text-amber-200' : 'text-night-300'}>{sync.busy ? t.syncing : sync.error ? t.error(sync.error) : sync.savedAt ? t.syncedAt(new Date(sync.savedAt).toLocaleTimeString()) : ''}</span>
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" disabled={busy} onClick={() => void upload()} className="btn-primary px-3 py-1.5 text-sm">{t.upload(region)}</button>
+              <button type="button" disabled={busy} onClick={() => void download()} className="btn-ghost px-3 py-1.5 text-sm">{t.download(region)}</button>
+            </div>
+            <p className="text-xs text-night-400">{t.help}</p>
+          </>
+        )}
       </section>
+      <KeyPanel session={session} run={run} busy={busy} />
       {session.account && <Manage session={session} run={run} busy={busy} onOut={out} say={setNote} />}
     </div>
   );

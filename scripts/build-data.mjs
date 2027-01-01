@@ -247,22 +247,27 @@ async function buildRegion(region) {
 
   if (region === 'JP') await writeMats(rawServants);
 
+  // JP's names in English (some of the newest are not translated yet); the Japanese one stays, for the search.
+  const english = async (file) => new Map(region === 'JP' ? (await get(`/export/JP/${file}_lang_en.json`)).map((x) => [x.id, x.name]) : []);
+  const [svtEn, ceEn, mcEn] = [await english('basic_servant'), await english('basic_equip'), await english('basic_mystic_code')];
+  const named = (x, en) => { const name = en.get(x.id); return name && name !== x.name ? { ...x, name, ja: x.name } : x; };
+
   const dropped = [];
   const servants = rawServants.map((s) => {
     const parts = [];
-    const c = compactServant(s, triggers, parts, byId);
+    const c = named(compactServant(s, triggers, parts, byId), svtEn);
     if (parts.length) dropped.push(dropEntry('servant', c, parts));
     return c;
   });
   await write('servants.json', servants);
   const ces = rawCes.map((e) => {
     const parts = [];
-    const c = compactCE(e, triggers, parts);
+    const c = named(compactCE(e, triggers, parts), ceEn);
     if (parts.length) dropped.push(dropEntry('ce', { ...c, rarity: e.rarity }, parts));
     return c;
   });
   await write('ces.json', ces);
-  const mcs = rawMcs.map((m) => compactMC(m, triggers));
+  const mcs = rawMcs.map((m) => named(compactMC(m, triggers), mcEn));
   await write('mcs.json', mcs);
 
   // Event items referenced by the event bonuses (trait -> name, icon).
@@ -334,13 +339,13 @@ async function buildRegion(region) {
 }
 
 /*
- * mats.json, for the Events page: what each servant's ascensions and skills take. One file from JP, which has every
+ * mats.json, for the Events and Goals pages: what each servant's ascensions, skills and append skills take. One file from JP, which has every
  * servant of NA and the coming ones; names in English where Atlas Academy has them.
  */
 const amounts = (stages) => Object.entries(stages ?? {}).sort((a, b) => a[0] - b[0]).map(([, x]) => x.items.map((i) => [i.item.id, i.amount]));
 async function writeMats(jpServants) {
-  const servants = Object.fromEntries(jpServants.map((s) => [s.collectionNo, { a: amounts(s.ascensionMaterials), s: amounts(s.skillMaterials) }]));
-  const used = new Set(Object.values(servants).flatMap((m) => [...m.a, ...m.s].flat().map(([id]) => id)));
+  const servants = Object.fromEntries(jpServants.map((s) => [s.collectionNo, { a: amounts(s.ascensionMaterials), s: amounts(s.skillMaterials), p: amounts(s.appendSkillMaterials) }]));
+  const used = new Set(Object.values(servants).flatMap((m) => [...m.a, ...m.s, ...m.p].flat().map(([id]) => id)));
   const items = Object.fromEntries((await get('/export/JP/nice_item_lang_en.json')).filter((i) => used.has(i.id)).map((i) => [i.id, { name: i.name, icon: i.icon, bg: i.background, pri: i.priority }]));
   await writeFile('public/data/mats.json', JSON.stringify({ items, servants }));
   console.log(`[JP] mats.json: ${Object.keys(servants).length} servants, ${Object.keys(items).length} items`);

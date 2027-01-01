@@ -1,6 +1,7 @@
 import { get, set } from 'idb-keyval';
 import { SCORE_KINDS, type ClassScore, type ClassScores } from '../data/boards';
-import type { Friend, OwnedCE, OwnedServant, Region, RosterDoc, RosterStore } from './types';
+import { localChanged } from '../sync/changes';
+import type { Friend, Goal, OwnedCE, OwnedServant, Region, RosterDoc, RosterStore } from './types';
 
 export function emptyRoster(region: Region): RosterDoc {
   return { version: 1, region, servants: [], ces: [], mcs: [], friends: [], updatedAt: new Date(0).toISOString() };
@@ -22,9 +23,13 @@ export class IdbRosterStore implements RosterStore {
   async save(doc: RosterDoc): Promise<RosterDoc> {
     const saved: RosterDoc = { ...doc, updatedAt: this.clock().toISOString() };
     await set(key(doc.region), saved);
+    localChanged(doc.region, 'roster');
     return saved;
   }
 }
+
+/** A roster that comes from the account: kept as it is, and not a change to upload. */
+export const writeRoster = (doc: RosterDoc): Promise<void> => set(key(doc.region), doc);
 
 export class RosterValidationError extends Error {
   readonly path: string;
@@ -106,6 +111,14 @@ function parseItems(v: unknown): Record<number, number> {
   return Object.fromEntries(Object.entries(obj(v, 'items')).map(([id, n]) => [int(Number(id), 'items', 1, ID_MAX), int(n, `items.${id}`, 0, ID_MAX)]));
 }
 
+function parseGoals(v: unknown): Goal[] {
+  const seen = new Set<number>();
+  return arr(v, 'goals').map((x, i): Goal => {
+    const p = `goals[${i}]`, { collectionNo, lv, skillLv, append2Lv, append3Lv = 0, append5Lv = 0 } = parseServant({ ...obj(x, p), npLv: 1, fou: 0 }, p);
+    return { collectionNo, lv, skillLv, append2Lv, append3Lv, append5Lv };
+  }).filter((g) => !seen.has(g.collectionNo) && seen.add(g.collectionNo));
+}
+
 function parseScores(v: unknown): ClassScores {
   return Object.fromEntries(Object.entries(obj(v, 'classScore')).map(([id, x]) => {
     const p = `classScore.${id}`, s = obj(x, p);
@@ -144,8 +157,10 @@ export function importJson(text: string, region: Region): RosterDoc {
     }),
     friends: arr(o.friends, 'friends').map((f, i) => parseFriend(f, `friends[${i}]`)),
     ...(o.items !== undefined && { items: parseItems(o.items) }),
+    ...(o.goals !== undefined && { goals: parseGoals(o.goals) }),
     ...(o.classScore !== undefined && { classScore: parseScores(o.classScore) }),
     ...(o.boardSquares !== undefined && { boardSquares: parseSquares(o.boardSquares) }),
+    ...(o.maxCost !== undefined && { maxCost: int(o.maxCost, 'maxCost', 20, 200) }),
     updatedAt: str(o.updatedAt, 'updatedAt'),
   };
 }

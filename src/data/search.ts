@@ -42,10 +42,10 @@ export function resolveAlias(q: string): number[] {
  * 0 = exact name/nickname, 1 = name/nickname starts with the query,
  * 2 = every word found somewhere, null = no match.
  */
-export function servantScore(s: Pick<CompactServant, 'name' | 'collectionNo'>, words: readonly string[], extra = ''): number | null {
+export function servantScore(s: Pick<CompactServant, 'name' | 'ja' | 'collectionNo'>, words: readonly string[], extra = ''): number | null {
   if (!words.length) return null;
   const q = words.join(' ');
-  const names = [normalize(s.name), ...aliasesOf(s.collectionNo)];
+  const names = [normalize(s.name), ...(s.ja ? [normalize(s.ja)] : []), ...aliasesOf(s.collectionNo)];
   if (names.includes(q)) return 0;
   if (names.some((n) => n.startsWith(q))) return 1;
   const hay = [...names, normalize(extra)].join(' | ');
@@ -53,7 +53,7 @@ export function servantScore(s: Pick<CompactServant, 'name' | 'collectionNo'>, w
 }
 
 /** Matching servants, best first (score, then name), at most `limit`. */
-export function searchServants<T extends Pick<CompactServant, 'name' | 'collectionNo'>>(
+export function searchServants<T extends Pick<CompactServant, 'name' | 'ja' | 'collectionNo'>>(
   list: Iterable<T>, query: string, limit = 20, extra?: (s: T) => string,
 ): T[] {
   const words = queryWords(query);

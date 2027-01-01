@@ -144,9 +144,9 @@ export const commonCes = <T extends Pick<CompactCE, 'collectionNo'>>(ces: readon
 };
 
 /** CEs whose name contains every query word, newest first. */
-export function filterCes<T extends Pick<CompactCE, 'name' | 'collectionNo'>>(ces: readonly T[], query: string): T[] {
+export function filterCes<T extends Pick<CompactCE, 'name' | 'ja' | 'collectionNo'>>(ces: readonly T[], query: string): T[] {
   const words = queryWords(query);
-  return ces.filter((c) => !words.length || matchesAll(words, normalize(c.name)))
+  return ces.filter((c) => !words.length || matchesAll(words, normalize(c.ja ? `${c.name} ${c.ja}` : c.name)))
     .sort((a, b) => b.collectionNo - a.collectionNo);
 }
 
