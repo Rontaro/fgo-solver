@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import raw from '../../test/fixtures/space-ereshkigal.json';
 import { compactServant } from '../data/compact';
+import type { CompactMC } from '../data/types';
 import { fireNp } from '../engine/np';
 import { initBattle, useMc as castMc, useSkill as castSkill, type Enemy, type Quest, type TeamMember } from '../engine/state';
 import { castoria, constants, kaleidoscope, mcCombat, member } from '../engine/test-helpers';
@@ -34,13 +35,23 @@ describe('Space Ereshkigal', () => {
     const s = at(team);
     expect(pts(s)).toBe(5);
     expect(pts(at(team, { ...q(1), fieldTraits: [2039] }))).toBe(15);
-    expect(pts(castSkill(s, 'E', 1))).toBe(10); // 2 more for the first skill of the turn
-    expect(pts(castSkill(castSkill(s, 'E', 1), 'E', 2))).toBe(13);
+    expect(pts(castSkill(s, 'E', 1))).toBe(10); // 2 more: nobody else has used one yet
+    expect(pts(castSkill(castSkill(s, 'E', 1), 'E', 2))).toBe(15);
     expect(pts(castSkill(castSkill(s, 'a', 1), 'E', 1))).toBe(8);
     expect(pts(at([member(eresh, 'E', { bond5: true }), member(castoria, 'a')]))).toBe(10);
     expect(pts(castSkill(s, 'a', 1))).toBe(5);
     const one = mcCombat.skills.findIndex((k) => k.effects.some((e) => e.target === 'ptOne') && !k.effects.some((e) => e.kind === 'orderChange'));
     if (one >= 0) { expect(pts(castMc(s, one, mcCombat, 10, 'E'))).toBe(10); expect(pts(castMc(s, one, mcCombat, 10, 'a'))).toBe(5); }
+  });
+  it('S3 cuts its own cooldown too: with 2 from the Mystic Code and Skill Reload it is back on turn 3', () => {
+    const s = castSkill(at([member(eresh, 'E')]), 'E', 3);
+    expect(s.front[0]!.cd).toEqual([0, 0, 5]); // 7 - 2
+    expect(castSkill(at([member({ ...eresh, append5: Array(10).fill(1) }, 'E', { append5Lv: 1 })]), 'E', 3).front[0]!.cd).toEqual([0, 0, 4]);
+  });
+  it('a Mystic Code skill for the party fills her gauge as well', () => {
+    const i = mcCombat.skills.findIndex((k) => k.effects.some((e) => e.target === 'ptAll'));
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(pts(castMc(at([member(eresh, 'E'), member(castoria, 'a')]), i, mcCombat, 10))).toBe(10);
   });
   it('the NP hits 10% harder per level, overcharge counts before the damage, and it never goes past level 10', () => {
     const s = at([member(eresh, 'E', ks)]);
@@ -137,5 +148,18 @@ describe('Space Ereshkigal', () => {
     const o = oddsOf(team, { ...mcCombat, skills: [] }, 10, q(hoped), constants, line);
     expect(o.chance).toBeLessThan(1);
     expect(o.chance).toBeGreaterThan(0.56);
+  });
+  it('a skill back thanks to a Mystic Code cut still goes before the others\' ones, for its extra points', () => {
+    // Like mystic code 40: 1 and 3 on an ally, 3 cuts its cooldowns by 2.
+    const on = (kind: string, value: number) => ({ cooldown: Array(10).fill(13), effects: [{ kind, target: 'ptOne', turns: -1, count: -1, lv: Array(10).fill({ value }) }] });
+    const mc = { id: 40, name: 'cut', skills: [on('mark', 1), { cooldown: Array(10).fill(13), effects: [] }, on('shortenSkill', 2)].map((k, i) => ({ num: i + 1, name: '', ...k })) } as unknown as CompactMC;
+    const team = (npLv: number) => [member({ ...eresh, append5: Array(10).fill(1) }, 'E', { ...ks, npLv, append5Lv: 10, append2Lv: 10 }), member(castoria, 'a')];
+    const wave = (n: number, hp: number, ...death: number[]) => Array.from({ length: n }, (_, i) => ({ ...foe(hp), ...(death.includes(i) && { death: 1000 }) }));
+    for (const [npLv, waves] of [[3, [wave(2, 1500, 0), wave(3, 84082)]], [2, [wave(2, 37362, 0, 1), wave(3, 77647, 2)]]] as const) {
+      const quest: Quest = { waves: waves.map((w) => [...w]) }, go = (prune: boolean) => solve(team(npLv), mc, 10, quest, constants, { maxMs: 20_000, prune });
+      const best = go(true).solutions[0]!;
+      expect(best.actions).toBe(go(false).solutions[0]!.actions);
+      expect(simulate(team(npLv), mc, 10, quest, constants, best.turns).ok).toBe(true);
+    }
   });
 });

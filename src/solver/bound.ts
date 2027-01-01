@@ -315,9 +315,9 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
       let points = u.points;
       if (np.phase && points !== undefined) {
         const gain = u.svt.points!, slot = rest ? s.front.findIndex((x) => x?.key === u.key) : -1;
-        for (const sk of u.svt.skills) points += gain.skill * uses(!rest || (slot >= 0 && rest.skill(slot, sk.num)), W, u.cd[sk.num - 1]!, sk.cooldown[u.skillLv[sk.num - 1]! - 1]!, cut);
+        for (const sk of u.svt.skills) points += (gain.skill + gain.first) * uses(!rest || (slot >= 0 && rest.skill(slot, sk.num)), W, u.cd[sk.num - 1]!, sk.cooldown[u.skillLv[sk.num - 1]! - 1]!, cut);
         for (const [i, sk] of c.mc.skills.entries()) points += gain.mc * uses(!rest || rest.mc(i), W, s.mcCd[i]!, sk.cooldown[c.mcLv - 1]!, 0);
-        points += (Math.max(...gain.oc) + gain.first) * (W - T + 1);
+        points += Math.max(...gain.oc) * (W - T + 1);
         for (let t = T; t <= W; t++) points += s.cardPoints?.[t] ?? 0;
       }
       const level = phaseAt(u.svt, points), noDef = np.levels?.pierce !== undefined && level >= np.levels.pierce;

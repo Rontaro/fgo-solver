@@ -166,7 +166,7 @@ export interface BattleState {
    * chosen once one has fired; the next NP is chain position npsFired + 1).
    */
   readonly npsFired: number;
-  /** A skill (or a Mystic Code one) was used this turn: kept only with a gauge in the team that asks (Points.first). */
+  /** A servant without a gauge of its own has used a skill this turn: kept only with a gauge in the team that asks (Points.first). */
   readonly acted?: true;
   /** What the cards played give to that gauge, by wave (Quest.cardPoints). */
   readonly cardPoints?: readonly number[];
@@ -860,8 +860,16 @@ export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, ta
     if (d.stars < skill.starOption.cost) throw new Error(`${unitKey} skill ${num}: not enough stars`);
     d.stars -= skill.starOption.cost;
   }
-  if (u.points !== undefined) d.front[ui] = addPoints(u, u.svt.points!.skill + (d.acted ? 0 : u.svt.points!.first));
-  d.acted = true;
+  // The cooldown starts before the effects: a skill that cuts its caster's cooldowns cuts its own too (Space Ereshkigal S3).
+  const cd: [number, number, number] = [u.cd[0], u.cd[1], u.cd[2]];
+  cd[i] = skill.cooldown[idx];
+  // Append 5 "Skill Reload": the used skill's cooldown -1, once per skill.
+  if (u.reload && !((u.reloaded ?? 0) & (1 << i))) {
+    cd[i] = Math.max(0, cd[i] - 1);
+    d.front[ui] = { ...u, cd, reload: u.reload - 1, reloaded: (u.reloaded ?? 0) | (1 << i) };
+  } else d.front[ui] = { ...u, cd };
+  if (u.points !== undefined) d.front[ui] = addPoints(d.front[ui]!, u.svt.points!.skill + (d.acted ? 0 : u.svt.points!.first));
+  else d.acted = true;
   for (const e of skill.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey);
   if (opt) for (const e of skill.starOption!.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey);
   if (skill.options && pick !== undefined) {
@@ -876,14 +884,6 @@ export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, ta
     const svt = usableServant(withNp(x.svt, to)), { npPick: _, ...rest } = x;
     d.front[ui] = svt.npBase ? { ...rest, svt, npPick: { pick: to!, turns: type.lv[idx].turns } } : { ...rest, svt };
   }
-  const after = d.front[ui]!;
-  const cd: [number, number, number] = [after.cd[0], after.cd[1], after.cd[2]];
-  cd[i] = skill.cooldown[idx];
-  // Append 5 "Skill Reload": the used skill's cooldown -1, once per skill.
-  if (after.reload && !((after.reloaded ?? 0) & (1 << i))) {
-    cd[i] = Math.max(0, cd[i] - 1);
-    d.front[ui] = { ...after, cd, reload: after.reload - 1, reloaded: (after.reloaded ?? 0) | (1 << i) };
-  } else d.front[ui] = { ...after, cd };
   return d;
 }
 
@@ -912,11 +912,10 @@ export function useMc(state: BattleState, index: number, mc: CompactMC, mcLv: nu
   inRange(mcLv, 1, skill.cooldown.length, 'mcLv');
   const d = draft(state);
   const idx = mcLv - 1;
-  d.acted = true;
   const up = mcValueUp(state);
-  // Cast on a unit with a gauge (only when it is the ally chosen: a skill for the whole party is not counted).
-  const aimed = targetKey === undefined ? -1 : d.front.findIndex((u) => u?.key === targetKey);
-  if (aimed >= 0) d.front[aimed] = addPoints(d.front[aimed]!, d.front[aimed]!.svt.points?.mc ?? 0);
+  // Cast on a unit with a gauge: the ally chosen, or a skill for the whole party (teams that clear in Chaldea's Laplace only add up with both).
+  const all = skill.effects.some((e) => e.target === 'ptAll');
+  d.front.forEach((u, i) => { if (u?.svt.points && (all || u.key === targetKey)) d.front[i] = addPoints(u, u.svt.points.mc); });
   for (const e of skill.effects) {
     if (e.kind !== 'orderChange') { applyEffect(d, e, up === 1000 || NO_VALUE_UP.has(e.kind) ? e.lv[idx] : { ...e.lv[idx], value: Math.trunc(e.lv[idx].value * up / 1000) }, null, targetKey); continue; }
     if (e.lv[idx].value === 0) throw new Error('order change not available at this level');

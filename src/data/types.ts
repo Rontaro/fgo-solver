@@ -251,14 +251,13 @@ export interface CritUp { target: 'self' | 'ptOne' | 'ptAll' | 'ptOther'; lv: Le
  * A gauge of the servant's own that makes its NP stronger (Atlas battlePoints:
  * Space Ereshkigal's Master affection), from empty at battle start. Gains:
  * front: starting on the front line; field: starting there on a field with this
- * trait; skill: each skill it uses; mc: a Mystic Code skill cast on it; oc: its
+ * trait; skill: each skill it uses; mc: a Mystic Code skill cast on it or on the party; oc: its
  * NP by overcharge level (index 0 = OC1), before the damage; bond: from the
- * start at bond 5 or more (TeamMember.bond5); first: its skill used before any
- * other of the turn; card, brave: each face card of it played and a Brave Chain,
+ * start at bond 5 or more (TeamMember.bond5); first: each of its skills
+ * used before those of the other servants that turn; card, brave: each face card of it played and a Brave Chain,
  * when the cards are confirmed (solver/affection.ts).
  * phases: the points each level asks for, from level 1. A friend's support has
- * no gauge at all: level 0. Not counted: Command Spells, and a Mystic Code skill
- * for the whole party.
+ * no gauge at all: level 0. Not counted: Command Spells.
  */
 export interface Points { bond: number; first: number; card: number; brave: number; front: number; field?: { trait: number; add: number }; skill: number; mc: number; oc: number[]; phases: number[] }
 

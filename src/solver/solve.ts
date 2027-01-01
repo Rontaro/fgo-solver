@@ -495,10 +495,20 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const levelOf = (s: BattleState, m: Move) => (m.kind === 'mc' ? mcIdx : (s.front[m.slot]?.skillLv[m.num - 1] ?? 1) - 1);
   /** Cooldown cut the ready moves can still give this turn (an upper bound for any one skill). */
   const shortenLeft = (s: BattleState, list: readonly Move[]) => {
-    let n = 0;
+    const by = (m: Move) => effectsOf(s, m).reduce((a, e) => a + (e.kind === 'shortenSkill' ? e.lv[levelOf(s, m)]?.value ?? 0 : 0), 0);
+    let n = 0, wait: { cd: number; by: number }[] = [];
     for (const m of list) {
-      if (onCooldown(s, m)) continue;
-      for (const e of effectsOf(s, m)) if (e.kind === 'shortenSkill') n += e.lv[levelOf(s, m)]?.value ?? 0;
+      const v = by(m);
+      if (!v) continue;
+      if (!onCooldown(s, m)) n += v;
+      // One on cooldown may be brought back by the others, and then cut too (Space Ereshkigal S3 after a Mystic Code cut).
+      else if (m.kind === 'skill') wait.push({ cd: s.front[m.slot]!.cd[m.num - 1]!, by: v });
+    }
+    for (let more = true; more;) {
+      const back = wait.filter((w) => w.cd <= n);
+      more = back.length > 0;
+      for (const w of back) n += w.by;
+      wait = wait.filter((w) => !back.includes(w));
     }
     return n;
   };
@@ -543,6 +553,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         && moves.some((o) => o.kind === 'skill' && o.slot === m.slot && empties(o));
       const late = (m: Move) => cooling(m) || seals(s, m) || afterSeal(m) || refills(m);
       const mcUp = (m: Move) => m.kind === 'skill' && has(s, m, 'mcValueUp');
+      const back = [false, true].flatMap((cuts) => moves.filter((m) => cooling(m) && !seals(s, m) && !afterSeal(m) && has(s, m, 'shortenSkill') === cuts));
       const plain = moves.filter((m) => !late(m) && !has(s, m, 'shortenSkill') && !mcUp(m));
       o = [
         // What makes the Mystic Code stronger comes before its skills (Abigail (Santa) S2).
@@ -556,14 +567,21 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         ...moves.filter((m) => !late(m) && has(s, m, 'shortenSkill') && !mcUp(m)),
         ...moves.filter((m) => refills(m) && !cooling(m) && !seals(s, m) && !afterSeal(m)),
         // On cooldown now: usable only once a shorten above cut it to 0.
-        ...moves.filter((m) => cooling(m) && !seals(s, m) && !afterSeal(m)),
+        ...back,
+        // One that cuts cooldowns itself, back only now: what it brings back in turn.
+        ...(back.some((m) => has(s, m, 'shortenSkill')) ? back.filter((m) => !has(s, m, 'shortenSkill')) : []),
         // A seal / stun on allies stops the target's skills: after everyone's.
         ...moves.filter((m) => seals(s, m)),
         ...moves.filter(afterSeal),
       ];
-      // A servant whose gauge fills more when its skill is the first of the turn (Points.first): its skills go ahead. They ask for nothing the others give.
-      const firsts = (m: Move) => m.kind === 'skill' && !!s.front[m.slot]?.svt.points?.first && !late(m) && !effectsOf(s, m).some((e) => e.holderTraits);
-      if (o.some(firsts)) o = [...o.filter(firsts), ...o.filter((m) => !firsts(m))];
+      // A servant whose gauge fills more when its skills come before the others' (Points.first): its skills go ahead. They ask for nothing the others give.
+      const hers = (m: Move) => m.kind === 'skill' && !!s.front[m.slot]?.svt.points?.first && !effectsOf(s, m).some((e) => e.holderTraits);
+      const firsts = (m: Move) => hers(m) && !late(m);
+      if (o.some(hers)) {
+        // Those a Mystic Code cut brings back too, with the cut (both are tried again at their usual place).
+        const again = back.filter(hers), cuts = again.length ? o.filter((m) => m.kind === 'mc' && has(s, m, 'shortenSkill')) : [];
+        o = [...o.filter(firsts), ...cuts, ...(cuts.length || again.some((m) => has(s, m, 'shortenSkill')) || o.some((m) => firsts(m) && has(s, m, 'shortenSkill')) ? again : []), ...o.filter((m) => !firsts(m))];
+      }
       orders.set(key, o);
       orderIds.set(o, orderIds.size);
     }
@@ -846,7 +864,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   function targetsOf(s: BattleState, effects: readonly Effect[], idx: number, caster: string | null, last: boolean): (string | undefined)[] | null {
     const targets = new Set<string>();
     let relevant = caster !== null && wantsPoints(s, s.front.find((u) => u?.key === caster)), needTarget = false;
-    if (caster === null && effects.some((e) => e.target === 'ptOne')) for (const u of s.front) if (wantsPoints(s, u)) { targets.add(u.key); relevant = true; }
+    if (caster === null && effects.some((e) => e.target === 'ptAll') && s.front.some((u) => wantsPoints(s, u))) relevant = true;
+    else if (caster === null && effects.some((e) => e.target === 'ptOne')) for (const u of s.front) if (wantsPoints(s, u)) { targets.add(u.key); relevant = true; }
     for (const e of effects) {
       const v = e.lv[idx];
       if (e.target === 'ptOne') needTarget = true;
@@ -1296,8 +1315,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         return g === 0 || Math.floor((rest < 20000 ? rest : rest - (10000 - GAUGE_FULL_FROM)) / 10000) === Math.floor(u.gauge / 10000);
       });
       // It also filled a gauge that makes the NP stronger.
-      const filled = s.front.find((u) => u?.key === (caster ? caster.key : x.target));
-      if (wasted && !(filled?.points !== undefined && firesFrom(filled.key, s.wave))) return true;
+      const filled = s.front.some((u) => u?.points !== undefined && firesFrom(u.key, s.wave) && (!caster || caster.key === u.key));
+      if (wasted && !filled) return true;
     }
     return false;
   }
