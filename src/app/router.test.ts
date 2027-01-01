@@ -9,6 +9,7 @@ describe('pageFor', () => {
     expect(pageFor('/app/solver')).toBe('app');
     expect(pageFor('/events')).toBe('events');
     expect(pageFor('/events/')).toBe('events');
+    expect(pageFor('/goals')).toBe('goals');
     expect(pageFor('/settings')).toBe('settings');
     expect(pageFor('/login/')).toBe('login');
     expect(pageFor('/about')).toBe('about');

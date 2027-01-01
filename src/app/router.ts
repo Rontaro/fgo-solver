@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 
 /** The top-level pages. Anything unknown falls back to the landing page. */
-export type Page = 'landing' | 'app' | 'servant' | 'events' | 'drops' | 'settings' | 'login' | 'about' | 'privacy';
+export type Page = 'landing' | 'app' | 'servant' | 'events' | 'drops' | 'goals' | 'settings' | 'login' | 'about' | 'privacy';
 
-export const PATHS: Record<Page, string> = { landing: '/', app: '/app', servant: '/servants', events: '/events', drops: '/drops', settings: '/settings', login: '/login', about: '/about', privacy: '/privacy' };
+export const PATHS: Record<Page, string> = { landing: '/', app: '/app', servant: '/servants', events: '/events', drops: '/drops', goals: '/goals', settings: '/settings', login: '/login', about: '/about', privacy: '/privacy' };
 
 /** A servant's page, by its number in the game's list. */
 export const servantPath = (collectionNo: number) => `${PATHS.servant}/${collectionNo}`;

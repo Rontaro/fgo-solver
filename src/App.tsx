@@ -9,6 +9,7 @@ import { RosterPage } from './roster/RosterPage';
 import { ServantPage } from './servant/ServantPage';
 import { SolverPage } from './solverui/SolverPage';
 import { DropsPage } from './events/DropsPage';
+import { GoalsPage } from './goals/GoalsPage';
 import { EventsPage } from './events/EventsPage';
 import { I18nProvider, LANGS, useLang, useT } from './i18n';
 import { AboutPage } from './pages/AboutPage';
@@ -31,7 +32,7 @@ import type { SolverLoad } from './solverui/SolverPage';
 
 type Tab = 'roster' | 'catalog' | 'solver' | 'invest' | 'teams' | 'results';
 const REGIONS: Region[] = ['NA', 'JP'];
-const DESKTOP: (Tab | Page)[] = ['solver', 'roster', 'catalog', 'events', 'drops', 'invest', 'teams', 'results'];
+const DESKTOP: (Tab | Page)[] = ['solver', 'roster', 'catalog', 'events', 'drops', 'goals', 'invest', 'teams', 'results'];
 /** What the bottom menu shows on phones; the rest is under "More". */
 const BAR: (Tab | Page)[] = ['solver', 'roster', 'events', 'drops'];
 
@@ -98,11 +99,11 @@ function Shell() {
   /** The roster opens on the CEs: the guide sends there. */
   const [ces, setCes] = useState(false);
   const t = useT();
-  useEffect(() => { if (page !== 'servant') document.title = page === 'about' ? t.titles.about : page === 'privacy' ? t.titles.privacy : page === 'events' ? t.titles.events : page === 'drops' ? t.titles.drops : page === 'settings' || page === 'login' ? `${page === 'login' ? t.nav.account : t.nav.settings} · FGO 3T Solver` : t.titles.default; }, [page, t]);
+  useEffect(() => { if (page !== 'servant') document.title = page === 'about' ? t.titles.about : page === 'privacy' ? t.titles.privacy : page === 'events' ? t.titles.events : page === 'drops' ? t.titles.drops : page === 'goals' ? t.titles.goals : page === 'settings' || page === 'login' ? `${page === 'login' ? t.nav.account : t.nav.settings} · FGO 3T Solver` : t.titles.default; }, [page, t]);
   const [lang, setLang] = useLang();
   const go = (to: Tab | Page) => { if (to in PATHS) navigate(PATHS[to as Page]); else { setTab(to as Tab); setCes(false); navigate(PATHS.app); window.scrollTo(0, 0); } setMore(false); };
   const at: Tab | Page = page === 'app' ? tab : page === 'servant' ? 'catalog' : page;
-  const names: Partial<Record<Tab | Page, string>> = { ...t.app.tabs, events: t.nav.events, drops: t.nav.drops, landing: t.nav.home, about: t.nav.about, settings: t.nav.settings, login: session ? session.username : t.sync.login };
+  const names: Partial<Record<Tab | Page, string>> = { ...t.app.tabs, events: t.nav.events, drops: t.nav.drops, goals: t.nav.goals, landing: t.nav.home, about: t.nav.about, settings: t.nav.settings, login: session ? session.username : t.sync.login };
   const segCls = (on: boolean) => `min-h-9 px-2.5 text-sm ${on ? 'bg-gold-500 font-semibold text-night-950' : 'text-night-300 hover:text-gold-200'}`;
   const iconCls = (p: Page) =>
     `flex min-h-9 items-center gap-1.5 rounded-md border px-2 text-sm ${page === p ? 'border-gold-500 text-gold-200' : 'border-gold-500/35 text-night-300 hover:text-gold-200'}`;
@@ -111,7 +112,7 @@ function Shell() {
       {LANGS.map((l) => <button key={l} type="button" onClick={() => setLang(l)} aria-pressed={lang === l} lang={l} className={segCls(lang === l)}>{l.toUpperCase()}</button>)}
     </div>
   );
-  const others: (Tab | Page)[] = ['catalog', 'invest', 'teams', 'results', 'settings', 'login', 'landing', 'about'];
+  const others: (Tab | Page)[] = ['goals', 'catalog', 'invest', 'teams', 'results', 'settings', 'login', 'landing', 'about'];
 
   return (
     <div className="flex min-h-dvh flex-col pb-[var(--nav-h)]">
@@ -173,6 +174,7 @@ function Shell() {
       {page === 'servant' && no !== null && <main className="flex-1"><ServantPage key={no} no={no} /></main>}
       {page === 'events' && <main className="flex-1"><EventsPage key={region} region={region} onSolver={openInSolver} /></main>}
       {page === 'drops' && <main className="flex-1"><DropsPage key={region} region={region} item={dropsItem(path)} onSolver={openInSolver} /></main>}
+      {page === 'goals' && <main className="flex-1"><GoalsPage key={region} region={region} /></main>}
       {page === 'settings' && <main className="flex-1"><SettingsPage /></main>}
       {page === 'about' && <main className="flex-1"><AboutPage /></main>}
       {page === 'privacy' && <main className="flex-1"><PrivacyPage /></main>}

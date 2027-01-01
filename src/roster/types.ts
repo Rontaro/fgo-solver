@@ -33,6 +33,16 @@ export interface Friend {
   ce?: OwnedCE;
 }
 
+/** Where the user wants a servant to get, owned or not. Append levels: 0 = not wanted. */
+export interface Goal {
+  collectionNo: number;
+  lv: number;
+  skillLv: [number, number, number];
+  append2Lv: number;
+  append3Lv: number;
+  append5Lv: number;
+}
+
 export interface RosterDoc {
   version: 1;
   region: Region;
@@ -42,6 +52,8 @@ export interface RosterDoc {
   friends: Friend[];
   /** Materials in the bag, by item id; absent = never told. */
   items?: Record<number, number>;
+  /** The first ones get the materials first. */
+  goals?: Goal[];
   /** What the class boards give, by board id; absent = nothing. */
   classScore?: ClassScores;
   /** The squares taken, by board id: where present, classScore is what they add up to. Absent = only the totals are known. */

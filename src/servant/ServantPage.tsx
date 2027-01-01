@@ -246,7 +246,7 @@ function Banners({ id }: { id: number }) {
 }
 
 function Body({ d, region }: { d: ServantDetail; region: Region }) {
-  const s = useT().servant, compact = useRegionData().data?.servants.get(d.collectionNo);
+  const t = useT(), s = t.servant, compact = useRegionData().data?.servants.get(d.collectionNo);
   const sections: [string, string][] = [['skills', s.skills], ['np', s.np], ['passives', s.passives], ['materials', s.materials], ['banners', s.banners], ['profile', s.profile]];
   return <>
     <header className="space-y-1">
@@ -276,7 +276,7 @@ function Body({ d, region }: { d: ServantDetail; region: Region }) {
       {d.appends.length > 0 && <h3 className="font-display font-semibold text-gold-300">{s.appends}</h3>}
       {d.appends.map((k) => <SkillBox key={k.id} skill={{ ...k, cooldown: [] }} />)}
     </Section>
-    <Section id="materials" title={s.materials}><Materials mats={d.mats} /></Section>
+    <Section id="materials" title={s.materials}><Link to={`${PATHS.goals}?add=${d.collectionNo}`} className="btn-ghost inline-block px-3 py-1.5 text-sm">{t.goals.addThis}</Link><Materials mats={d.mats} /></Section>
     <Section id="banners" title={s.banners}><Banners id={d.id} /></Section>
     <Section id="profile" title={s.profile}><Profile p={d.profile} /></Section>
     <p className="text-xs text-night-500">{s.source}</p>

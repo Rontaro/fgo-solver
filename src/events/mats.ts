@@ -1,11 +1,11 @@
 import type { OwnedServant } from '../roster/types';
 
 export type Amount = [itemId: number, amount: number];
-/** public/data/mats.json, from JP's servants (the ones NA will have included): ascensions 1-4 and skill levels 1 to 10. `bg`: bronze, silver or gold; `pri`: the game's order. */
-export interface MatsData { items: Record<string, { name: string; icon: string; bg?: string; pri?: number }>; servants: Record<string, { a: Amount[][]; s: Amount[][] }> }
+/** public/data/mats.json, from JP's servants (the ones NA will have included): ascensions 1-4, skill and append levels 1 to 10. `bg`: bronze, silver or gold; `pri`: the game's order. */
+export interface MatsData { items: Record<string, { name: string; icon: string; bg?: string; pri?: number }>; servants: Record<string, { a: Amount[][]; s: Amount[][]; /** append skills */ p?: Amount[][] }> }
 type Levels = Pick<OwnedServant, 'lv' | 'skillLv'>;
 
-const MAX_LV = [65, 60, 65, 70, 80, 90];
+export const MAX_LV = [65, 60, 65, 70, 80, 90];
 export const add = (to: Map<number, number>, l: Amount[]) => { for (const [id, n] of l) to.set(id, (to.get(id) ?? 0) + n); return to; };
 
 /** What a servant still needs for the last ascension and the three skills at `target`. The roster has no ascension: the level tells it. */

@@ -39,7 +39,7 @@ export function sameContent(a: unknown, b: unknown): boolean {
 export const isEmpty = (kind: SyncKind, v: unknown): boolean => {
   if (kind !== 'roster') return (v as unknown[]).length === 0;
   const r = v as RosterDoc;
-  return !r.servants.length && !r.ces.length && !r.mcs.length && !r.friends.length && !r.items && !r.classScore && !r.boardSquares && r.maxCost === undefined;
+  return !r.servants.length && !r.ces.length && !r.mcs.length && !r.friends.length && !r.items && !r.goals?.length && !r.classScore && !r.boardSquares && r.maxCost === undefined;
 };
 
 const rosters = new IdbRosterStore();
