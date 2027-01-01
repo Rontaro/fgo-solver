@@ -8,10 +8,11 @@ import { className } from './format';
 export const CARD_BG = { arts: 'bg-blue-700', buster: 'bg-red-700', quick: 'bg-green-700' };
 
 /** An Atlas picture through the resizer, else the original, else nothing (a few event banners do not exist). */
-export function Picture({ url, width, className: cls, alt = '' }: { url: string; width: number; className: string; alt?: string }) {
-  const [step, setStep] = useState(0);
+export function Picture({ url, width, className: cls, alt = '', box }: { url: string; width: number; className: string; alt?: string; /** a frame that keeps the place while it loads, where a broken picture is never shown */ box?: string }) {
+  const [step, setStep] = useState(0), [there, setThere] = useState(false);
   if (step > 1) return null;
-  return <img src={step ? url : small(url, width)} alt={alt} loading="lazy" decoding="async" onError={() => setStep(step + 1)} className={cls} />;
+  const img = <img key={step} src={step ? url : small(url, width)} alt={alt} loading="lazy" decoding="async" onLoad={() => setThere(true)} onError={() => setStep(step + 1)} className={box && !there ? `${cls} opacity-0` : cls} />;
+  return box ? <div className={box}>{img}</div> : img;
 }
 
 export const Stars = ({ n }: { n: number }) => <span className="text-gold-400" aria-label={`${n}★`}>{'★'.repeat(n)}</span>;

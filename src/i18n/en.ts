@@ -665,6 +665,11 @@ export const en = {
     soon: 'Coming up',
     campaigns: 'Campaigns',
     missions: 'Weekly master missions',
+    missionPlan: {
+      ask: 'Where to do them: best nodes', done: (text: string) => `Already done: ${text}`, total: (runs: number, ap: number) => `${runs} ${runs === 1 ? 'run' : 'runs'}, ${ap} AP in all`, nothing: 'Nothing left: you ticked them all.',
+      each: 'in a run:', gives: (n: number, x: number) => `${x} for no. ${n}`, missing: (l: string) => `No node of this level helps with missions: ${l}.`, unread: (l: string) => `I do not know where missions are done: ${l}.`,
+      note: 'The runs that cost the least AP in all, campaigns included: one enemy can count for several missions. Tick those already done to work it out again. It counts the nodes that are always open, not those of the events; in some nodes the enemies change a little from run to run.',
+    },
     left: (time: string) => `${time} left`,
     from: (when: string) => `from ${when}`,
     until: (when: string) => `left, until ${when}`,

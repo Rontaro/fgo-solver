@@ -663,6 +663,11 @@ export const it: Messages = {
     soon: 'In arrivo',
     campaigns: 'Campagne',
     missions: 'Master mission della settimana',
+    missionPlan: {
+      ask: 'Dove farle: nodi migliori', done: (text) => `Già fatta: ${text}`, total: (runs, ap) => `${runs} ${runs === 1 ? 'partita' : 'partite'}, ${ap} AP in tutto`, nothing: 'Niente da fare: le hai segnate tutte.',
+      each: 'a partita:', gives: (n, x) => `${x} per la ${n}`, missing: (l) => `Nessun nodo con questo livello aiuta per le missioni: ${l}.`, unread: (l) => `Non so dove si fanno le missioni: ${l}.`,
+      note: 'Il giro che costa meno AP in tutto, campagne comprese: un nemico può contare per più missioni insieme. Spunta quelle già fatte per ricalcolarlo. Conta i nodi sempre aperti, non quelli degli eventi; in alcuni nodi i nemici cambiano un po\' da una partita all\'altra.',
+    },
     left: (time) => `ancora ${time}`,
     from: (when) => `dal ${when}`,
     until: (when) => `rimasti, fino a ${when}`,
