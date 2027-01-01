@@ -15,6 +15,7 @@ import { statsOf, type SlotStats } from './slotStats';
 import { ServantPicker, type PickerTab, type Tab } from './ServantPicker';
 import type { Advice } from '../solver/recommend';
 import { mcPartial } from './members';
+import type { Npc } from './npc';
 
 export type SlotKind = 'empty' | 'roster' | 'support' | 'free' | 'supportAuto' | 'list';
 export interface SlotState {
@@ -25,6 +26,8 @@ export interface SlotState {
   list?: { tab: 'roster' | 'support'; no: number }[];
   /** Levels typed by hand (kind roster or support); absent = the roster's, or the support ones of Settings. */
   stats?: SlotStats;
+  /** kind 'support': a servant the chosen quest lends (Npc.id), with its own levels and CE. */
+  npc?: number;
 }
 /** The empty slots left to the solver: one friend, if there is none yet, and the user's own. */
 export function autoFilled(slots: SlotState[]): SlotState[] {
@@ -54,13 +57,15 @@ interface Props {
   ownedCes?: readonly OwnedCE[];
   /** CEs tied to the chosen quest (eventCesFor). */
   eventCes?: readonly CompactCE[];
+  /** The servants the chosen quest lends, and whether only they may be the support; its own Mystic Code, if it gives one. */
+  npcs?: readonly Npc[]; npcOnly?: boolean; questMc?: CompactMC | null;
   /** Who to pick for a slot on the chosen quest; absent = no quest chosen. */
   advise?: (slot: number, tab: Tab) => Advice | null;
 }
 
 type Picking = { slot: number; what: 'slot' | 'servant' | 'ce' | 'list' | 'stats'; /** Opened from the slot's own window: closing goes back there. */ back?: true };
 
-export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, setMcId, maxS, setMaxS, isAuto, defaultMaxS, onSaveTeam, onShareTeam, ownedCes = [], eventCes = [], grandClasses = [], advise }: Props) {
+export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, setMcId, maxS, setMaxS, isAuto, defaultMaxS, onSaveTeam, onShareTeam, ownedCes = [], eventCes = [], grandClasses = [], advise, npcs = [], npcOnly = false, questMc }: Props) {
   /** Without a CE of its own the solver may put one of the user's. */
   const autoCe = (s: SlotState) => s.kind === 'roster' && ownedCes.length > 0;
   const tt = useT();
@@ -108,15 +113,21 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
   const fillAuto = () => setSlots(autoFilled(slots));
   const empties = slots.filter((s) => s.kind === 'empty').length;
 
+  const npcOf = (s: SlotState) => (s.npc !== undefined ? npcs.find((n) => n.id === s.npc) : undefined);
+  /** One of the quest's servants takes the support place: the one there is, else the last of the front line or the first empty one. */
+  const putNpc = (n: Npc) => {
+    const old = slots.findIndex(takesSupport), free = [2, 1, 0, 3, 4, 5].find((i) => slots[i]!.kind === 'empty'), i = old >= 0 ? old : free ?? 2;
+    setSlots(slots.map((s, j) => (j === i ? { ...emptySlot(), kind: 'support', npc: n.id } : s)));
+  };
   const tile = (s: SlotState, i: number) => {
-    const v = s.collectionNo !== null ? servants.get(s.collectionNo) : undefined;
+    const lent = npcOf(s), v = lent ? lent.svt : s.collectionNo !== null ? servants.get(s.collectionNo) : undefined;
     const o = s.kind === 'roster' && v ? ownedBy.get(v.collectionNo) : undefined;
     const locked = (s.kind === 'roster' || s.kind === 'support') && v;
     const auto = s.kind === 'free' || s.kind === 'supportAuto', list = s.kind === 'list' ? s.list ?? [] : null;
-    const ce = s.ceNo !== null ? ceBy.get(s.ceNo) : undefined, st = statsFor(s);
+    const ce = lent ? lent.ce ?? undefined : s.ceNo !== null ? ceBy.get(s.ceNo) : undefined, st = lent ? { ...statsFor(s), lv: lent.lv, npLv: lent.npLv, skillLv: lent.skillLv } : statsFor(s);
     const guest = s.kind === 'roster' && !!v && !o;
     const warn = locked && (partialParts(v).length > 0 || (!!o && !s.stats && isDefaultOwned(o)));
-    const tag = s.kind === 'support' ? t.tagSupport : guest ? t.notOwned : null;
+    const tag = lent ? t.tagNpc : s.kind === 'support' ? t.tagSupport : guest ? t.notOwned : null;
     return (
       <div key={i} data-slot={i} className={`flex min-w-0 flex-col rounded-lg border ${i < 3 ? 'border-gold-500/40 bg-night-950/60' : 'border-gold-500/15 bg-night-950/30'}`}>
         <button type="button" onClick={() => setPicking({ slot: i, what: locked || list ? 'slot' : 'servant' })} aria-label={locked ? t.openSlot(label(i), v.name) : t.pickServant(label(i))}
@@ -142,12 +153,12 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
           ) : <span className={`text-xs leading-tight ${auto ? 'text-amber-200' : 'text-night-400'}`}>{s.kind === 'supportAuto' ? t.tileSupport : auto ? t.tileFree : list ? t.tileList(list.length) : label(i)}</span>}
         </button>
         {(locked || !!list?.length) && (
-          <button type="button" onClick={() => setPicking({ slot: i, what: 'ce' })} title={ce?.name} aria-label={`${t.pickCe(label(i))}${ce ? `: ${ce.name}` : ''}`}
+          <button type="button" disabled={!!lent} onClick={() => setPicking({ slot: i, what: 'ce' })} title={ce?.name} aria-label={`${t.pickCe(label(i))}${ce ? `: ${ce.name}` : ''}`}
             className="flex min-h-10 min-w-0 items-center gap-1.5 rounded-b-lg border-t border-night-700/60 px-1.5 py-1 text-left hover:bg-night-700/50">
             {ce ? <FaceIcon face={ce.face} name={ce.name} size={28} /> : <span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-dashed border-night-600 text-night-500">+</span>}
             <span className="min-w-0 flex-1 text-[11px] leading-tight text-night-300">
               {ce && <span className="line-clamp-1 hidden text-night-100 sm:block">{ce.name}</span>}
-              {ce ? <span className={s.ceMlb ? 'font-semibold text-gold-300' : ''}>{s.ceMlb ? 'MLB' : tt.solver.notMlb}</span> : autoCe(s) ? t.tileAutoCe : t.noCe}
+              {ce ? <span className={(lent ? lent.ceMlb : s.ceMlb) ? 'font-semibold text-gold-300' : ''}>{(lent ? lent.ceMlb : s.ceMlb) ? 'MLB' : tt.solver.notMlb}</span> : autoCe(s) ? t.tileAutoCe : t.noCe}
             </span>
           </button>
         )}
@@ -158,6 +169,13 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
   const row = 'flex min-h-12 w-full items-center gap-3 rounded-lg border border-night-700 bg-night-800/60 px-3 py-2 text-left text-sm hover:border-night-500';
   /** Everything about one slot. */
   const sheet = (s: SlotState, i: number) => {
+    const lent = npcOf(s);
+    if (lent) return (
+      <Modal title={`${label(i)}: ${lent.svt.name}`} onClose={() => setPicking(null)} small>
+        <p className="text-sm text-night-200">{t.npcAbout}</p>
+        <div className="flex flex-wrap gap-2 border-t border-night-800 pt-3">{kindButtons(i, s.kind)}</div>
+      </Modal>
+    );
     const v = s.collectionNo !== null ? servants.get(s.collectionNo) : undefined, o = v && ownedBy.get(v.collectionNo);
     const ce = s.ceNo !== null ? ceBy.get(s.ceNo) : undefined, st = statsFor(s), parts = v ? partialParts(v) : [];
     const open = (what: Picking['what']) => setPicking({ slot: i, what, back: true });
@@ -237,6 +255,23 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
           ))}
         </div>
       )}
+      {npcs.length > 0 && (
+        <div className="space-y-1.5 rounded-lg border border-emerald-500/30 bg-emerald-950/20 p-3">
+          <p className="text-xs text-emerald-200">{npcOnly ? t.npcOnly : t.npcs}</p>
+          <div className="flex flex-wrap gap-2">
+            {npcs.map((n) => {
+              const on = slots.some((s) => s.npc === n.id);
+              return (
+                <button key={n.id} type="button" aria-pressed={on} onClick={() => putNpc(n)}
+                  className={`flex min-h-11 max-w-full items-center gap-2 rounded-lg border px-2 py-1 text-left text-xs ${on ? 'border-emerald-400 bg-emerald-900/40' : 'border-night-700 bg-night-800/70 hover:border-emerald-500'}`}>
+                  <FaceIcon face={n.svt.face} name={n.svt.name} size={32} />
+                  <span className="min-w-0"><span className="block truncate text-night-50">{n.svt.name}</span><span className="block text-night-400">{t.supportStats(n.lv, n.npLv, n.skillLv.join('/'))}</span></span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <div className="space-y-2">
         <p className="text-xs uppercase tracking-[0.18em] text-gold-500">{t.frontLine}</p>
         <div className="grid grid-cols-3 gap-2 sm:gap-3">{slots.slice(0, 3).map((s, i) => tile(s, i))}</div>
@@ -252,6 +287,7 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
           </select>
           <span className="text-night-400">lv 10</span>
         </label>
+        {questMc && <p className="basis-full text-xs text-emerald-200">{t.questMc(questMc.skills.length ? questMc.name : '')}</p>}
         <label className="flex items-center gap-2">{t.maxTime}
           <NumberInput min={1} max={600} className={`${inp} w-20`} value={maxS} empty={defaultMaxS} onChange={setMaxS} />
         </label>

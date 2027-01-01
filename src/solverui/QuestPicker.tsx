@@ -9,8 +9,12 @@ import { lastPhase, questIndex, searchQuests, type QuestItem } from './questSear
 import { ClassIcon } from '../app/ClassIcon';
 import { LevelBadge } from '../app/LevelBadge';
 import { useT } from '../i18n';
+import { npcsOf, type Npc } from './npc';
+import { ask, questMc } from './storyQuest';
+import type { CompactMC } from '../data/types';
 
-export interface PickedQuest { raw: RawQuest; label: string; unsupported: readonly string[] | null; id: number; phase: number; eventId: number }
+export interface PickedQuest { raw: RawQuest; label: string; unsupported: readonly string[] | null; id: number; phase: number; eventId: number;
+  /** Servants the quest lends, and the Mystic Code it gives in place of yours. */ npcs: readonly Npc[]; mc: CompactMC | null }
 
 const cache = new Map<string, Promise<RawQuest>>();
 /** A quest phase of Atlas Academy, null when the region does not have it. */
@@ -32,7 +36,7 @@ export function fetchQuest(region: Region, id: number, phase: number): Promise<R
   if (!p) {
     p = load(url).then((raw) => (region === 'JP' || raw?.stages.some((s) => s.enemies.length) ? raw : fromJp(raw, id, phase))).then((raw) => {
       if (!raw) throw new Error('HTTP 404');
-      return bossTurns(splitRounds(raw));
+      return { ...bossTurns(splitRounds(raw)), whole: raw.stages };
     });
     p.catch(() => cache.delete(url));
     cache.set(url, p);
@@ -44,7 +48,8 @@ const inp = 'w-full rounded border border-night-700 bg-night-800 px-2 py-1 text-
 const MAX_RESULTS = 30;
 
 function TypeBadge({ type }: { type: string }) {
-  const free = type === 'free';
+  const free = type === 'free', t = useT().quest;
+  if (type === 'main') return <span className="shrink-0 rounded bg-violet-900/60 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-violet-200">{t.story}</span>;
   return (
     <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${free ? 'bg-gold-900/60 text-gold-300' : 'bg-amber-900/60 text-amber-300'}`}>
       {free ? 'free' : 'event'}
@@ -92,9 +97,10 @@ export function QuestPicker({ region, wars, onChange, preset }: {
   const listId = useId();
   const [now] = useState(() => Date.now() / 1000);
 
-  const index = useMemo(() => questIndex(wars), [wars]);
+  const [only, setOnly] = useState<string | null>(null);
+  const index = useMemo(() => questIndex(wars, true), [wars]);
   const byId = useMemo(() => new Map(index.map((it) => [it.quest.id, it])), [index]);
-  const results = useMemo(() => searchQuests(index, query, MAX_RESULTS), [index, query]);
+  const results = useMemo(() => searchQuests(only ? index.filter((it) => it.quest.type === only) : index, query, MAX_RESULTS), [index, query, only]);
   const item = sel ? byId.get(sel.id) ?? null : null;
   const quest = item?.quest ?? null;
   const phase = sel?.phase ?? null;
@@ -112,7 +118,9 @@ export function QuestPicker({ region, wars, onChange, preset }: {
     setPicked(null); setErr(null); onChange(null);
     if (!quest || phase === null) return;
     let alive = true;
-    fetchQuest(region, quest.id, phase).then((fetched) => {
+    fetchQuest(region, quest.id, phase).then(async (fetched) => {
+      const from = fetched.jp ? 'JP' : region;
+      const [npcs, mc] = await Promise.all([npcsOf(fetched, (id) => ask(`${from}/skill/${id}`)), questMc(from, fetched)]);
       if (!alive) return;
       const raw: RawQuest = eventId ? { ...fetched, eventId } : fetched;
       let unsupported: readonly string[] | null = null;
@@ -120,7 +128,7 @@ export function QuestPicker({ region, wars, onChange, preset }: {
         if (e instanceof UnsupportedQuestError) unsupported = e.reasons;
         else { setErr(e instanceof Error ? e.message : String(e)); return; }
       }
-      const p = { raw, label: `${quest.name} (${phase})`, unsupported, id: quest.id, phase, eventId };
+      const p = { raw, label: `${quest.name} (${phase})`, unsupported, id: quest.id, phase, eventId, npcs, mc };
       setPicked(p); onChange(p);
     }, (e: unknown) => { if (alive) setErr(e instanceof Error ? e.message : String(e)); });
     return () => { alive = false; };
@@ -209,6 +217,14 @@ export function QuestPicker({ region, wars, onChange, preset }: {
           )}
         </div>
       )}
+      {query.trim() && (
+        <div role="group" aria-label={t.kindLabel} className="flex flex-wrap gap-1.5">
+          {([[null, t.all], ['free', 'Free'], ['event', t.event], ['main', t.story]] as const).map(([k, text]) => (
+            <button key={text} type="button" aria-pressed={only === k} onClick={() => { setOnly(k); setActive(0); }}
+              className={`min-h-8 rounded-full border px-3 text-xs ${only === k ? 'border-gold-500 bg-gold-900/60 text-gold-200' : 'border-night-700 bg-night-800 hover:bg-night-700'}`}>{text}</button>
+          ))}
+        </div>
+      )}
       {query.trim() && (results.length === 0
         ? <p className="text-sm text-night-500">{t.noResults}</p>
         : (
@@ -240,6 +256,7 @@ export function QuestPicker({ region, wars, onChange, preset }: {
       {picked?.unsupported && (
         <div className="rounded border border-amber-900 bg-amber-950/50 px-3 py-2 text-sm text-amber-300">
           <p className="font-semibold">{t.unsupported}</p>
+          <p className="text-xs">{t.unsupportedLong}</p>
           <ul className="list-disc pl-5">{picked.unsupported.map((r, i) => <li key={i}>{r}</li>)}</ul>
         </div>
       )}

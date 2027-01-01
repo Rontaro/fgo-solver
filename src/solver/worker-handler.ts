@@ -7,6 +7,8 @@ import { waveHolds } from '../engine/enemy-turn';
 import { solveHold, type HoldResult, type HoldSolution } from './hold';
 import { dressTeam, suggestTeams, type Loadout } from './suggest';
 import { hopeful, likelyQuest, solveLikely } from './likely';
+import { solveStory, type StoryResult, type StorySolution } from './story';
+import type { StoryQuest } from '../engine/story';
 import { findUpgrades } from './upgrades';
 import { checkInvests, investNode, type Invest, type InvestNode, type InvestResult } from './invest';
 import { autocomplete, teamKey, withCe, type AutocompleteDeps, type AutocompleteResult, type CeFill, type CeFillChoice, type Part, type Slot } from './autocomplete';
@@ -53,8 +55,11 @@ export type InvestPayload = Omit<InvestNode, 'quest'> & QuestInput & { kind: 'in
 /** One turn more (solver/hold.ts), on request, for teams without a 3T: the first one that has something is enough. */
 export type HoldPayload = Common & { kind: 'hold'; rawQuest: RawQuest; teams: TeamMember[][]; maxMs: number };
 
+/** A long battle (solver/story.ts), with each of these teams. */
+export type StoryPayload = Common & { kind: 'story'; story: StoryQuest; teams: TeamMember[][]; maxMs: number };
+
 export type InMsg =
-  | { type: 'solve'; id: number; payload: SolvePayload | AutocompletePayload | InvestPayload | HoldPayload }
+  | { type: 'solve'; id: number; payload: SolvePayload | AutocompletePayload | InvestPayload | HoldPayload | StoryPayload }
   | { type: 'cancel'; id: number };
 
 export interface Progress { triedTeams: number; solutions: number; ms: number }
@@ -72,6 +77,8 @@ export type OutMsg =
     /** The same teams with how far they got (a part of the search only). */ reached?: Near[] }
   | { type: 'hold'; id: number; solution: HoldSolution; team: string[] }
   | { type: 'holdDone'; id: number; result: Omit<HoldResult, 'solutions'> }
+  | { type: 'story'; id: number; solution: StorySolution; team: string[] }
+  | { type: 'storyDone'; id: number; result: Omit<StoryResult, 'solutions'>; /** whose `far` is */ team: string[] }
   | { type: 'error'; id: number; message: string; reasons?: readonly string[] };
 
 export const PROGRESS_EVERY_MS = 250;
@@ -117,6 +124,20 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
   const cancel = { cancelled: false };
   jobs.set(id, cancel);
   try {
+    if (p.kind === 'story') {
+      const t0 = performance.now(), far = (r: StoryResult) => (r.far ? r.far.wave * 100 + Math.max(...r.far.foes.map((f) => f.bar)) * 10 - Math.max(...r.far.foes.map((f) => f.hp / f.max)) : -1);
+      let best: { r: StoryResult; team: string[] } | undefined, won = false;
+      for (const [i, team] of p.teams.entries()) {
+        await (deps.yieldNow ?? (() => new Promise<void>((r) => setTimeout(r, 0))))();
+        if (cancel.cancelled) break;
+        const keys = team.map((m) => m.key);
+        const r = solveStory(p.story, team, p.mc, p.mcLv, p.constants, { maxMs: (p.maxMs - (performance.now() - t0)) / (p.teams.length - i), cancel, onSolution: (solution) => post({ type: 'story', id, solution, team: keys }) });
+        won ||= r.solutions.length > 0;
+        if (!best || far(r) > far(best.r)) best = { r, team: keys };
+      }
+      post({ type: 'storyDone', id, team: best?.team ?? [], result: { ...(!won && best?.r.far && { far: best.r.far }), risks: best?.r.risks ?? [], ms: performance.now() - t0 } });
+      return;
+    }
     const quest = 'quest' in p ? p.quest : questFromAtlas(p.rawQuest);
     if (p.kind === 'invest') {
       const node: InvestNode = { ...p, quest }, opts = { maxMs: p.maxMs, cancel };

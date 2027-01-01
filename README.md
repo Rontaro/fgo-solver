@@ -20,7 +20,7 @@ To try it, open the Solver tab and choose "Load an example".
 
 - A 3T uses NPs only: no face cards, no critical hits. When there is no 3T, "Try in 4 turns" also counts face cards, with chains and critical hits; those results are likely, not certain, because the damage your team takes is not calculated.
 - Some servants, skills and CEs are only partly modelled, or not at all. The app marks them.
-- Some nodes are rejected: break bars, for example.
+- Some nodes cannot be a 3T: break bars, for example. Those, and the story quests, can be played as a "long battle": several turns, HP bars that break, the enemies' attacks, face cards, and the supports the quest lends. That one is an estimate (cards and attacks count on average), and it does not build the team for you.
 - Grand servants (JP) count for their +1000 ATK only. Their own board and the two extra CEs, which work in Grand battles and some challenge quests, are not calculated.
 - It can miss a 3T that exists. "Any" searches also stop at a time limit.
 

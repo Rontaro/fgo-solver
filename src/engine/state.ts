@@ -211,6 +211,8 @@ export interface TeamMember {
   /** Class score: passive buffs in every quest (scoreEffects). */
   score?: ClassScore;
   fou: number; ce: CompactCE | null; ceLv: number; ceMlb: boolean; key: string;
+  /** Its HP without the CE, when known (a story support): long battles only. */
+  hp?: number;
 }
 /**
  * Field layout of a wave with reinforcements. field: initial slot -> enemy

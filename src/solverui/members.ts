@@ -83,6 +83,7 @@ export function describeTurns(turns: Step[][], front: (string | null)[], back: (
   }
   function one(s: Step): TurnItem {
     if (s.kind === 'skill') return { kind: 'skill', unit: s.unit, num: s.num ?? 1, ...(s.target && { target: s.target }), ...(s.opt && { opt: true as const }), ...(s.pick !== undefined && { pick: s.pick }) };
+    if (s.who) return { kind: 'swap', out: s.who[0], inn: s.who[1] };
     if (s.swap) {
       const [i, j] = s.swap;
       const out = f[i], inn = b[j];

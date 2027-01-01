@@ -280,7 +280,7 @@ function Pools({ pools }: { pools: GssrPool[] }) {
 /** The event's farming nodes in the site's data, with what they drop (one tap opens a node in the solver), and its shop. */
 function EventFarm({ event, region, now, onSolver }: { event: GameEvent; region: Region; now: number; onSolver: OpenSolver }) {
   const t = useT();
-  const nodes = (useRegionData().data?.quests ?? []).filter((w) => w.eventId === event.id).flatMap((w) => w.quests);
+  const nodes = (useRegionData().data?.quests ?? []).filter((w) => w.eventId === event.id).flatMap((w) => w.quests.filter((q) => q.type !== 'main'));
   const shop = event.detail?.shop ?? [];
   const [drops, setDrops] = useState<Map<number, Drops | null>>(new Map());
   const [wanted, setWanted] = useState(false);

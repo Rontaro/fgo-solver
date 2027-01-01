@@ -1,8 +1,9 @@
 // Explicit .ts: scripts/build-data.mjs loads this file with Node directly (type stripping).
+import { guardsOf } from './guard.ts';
 import { FORM_HIDES, formOfLimit, type FormHides } from './forms.ts';
 import { PIERCE, STATUS_TRAITS, SURE } from './status.ts';
 import type {
-  EventBonus, Card, Effect, EffectKind, TargetKind, Skill, NoblePhantasm,
+  EventBonus, Card, Effect, EffectKind, TargetKind, Skill, NoblePhantasm, Guard,
   CompactServant, CompactCE, CompactMC, CritUp, Points, LevelVal, EventPassive, Deferred, PartUnsupported, Farm, FarmKind } from './types';
 
 // Raw Atlas Academy input is untyped JSON: `any` on the input side only.
@@ -1449,6 +1450,14 @@ function sureEffects(functions: any[], base: ConvOpts): Effect[] {
   return out;
 }
 
+/** What it does to keep the party alive, for long battles (data/guard.ts). */
+const guarded = (functions: any[]): { guard?: Guard[] } => { const guard = guardsOf(functions); return guard.length ? { guard } : {}; };
+/** Hits of each face card (Atlas hitsDistribution, by card id). */
+const hitsOf = (svt: any): CompactServant['cardHits'] => {
+  const d = svt.hitsDistribution, n = (id: string) => d?.[id]?.length;
+  return n('1') && n('2') && n('3') ? { arts: n('1'), buster: n('2'), quick: n('3') } : undefined;
+};
+
 function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
   // Same num appears once per upgrade (rank-up/interlude): highest priority wins.
   const byNum = new Map<number, any>();
@@ -1467,6 +1476,7 @@ function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
     const crit = critsOf(choice?.own ?? s.functions, base.selfTraits, base.triggers), noCards = noCardsOf(s.functions);
     return {
       num: s.num, cooldown: s.coolDown, effects,
+      ...guarded(s.functions),
       ...(unsupported.length && { unsupported: uniq(unsupported) }),
       ...(restrict.length && { lastTurnOnly: uniq(restrict) }),
       ...(starOption && { starOption }),
@@ -1488,6 +1498,7 @@ function effectsOnlyNp(np: any, card: Card, base: ConvOpts, report?: PartDrops[]
   const zero = [0, 1, 2, 3, 4].map(() => [0, 0, 0, 0, 0]);
   return {
     card, aoe: true, mult: zero, hits: [], npRate: np.npGain.np, extra, noDamage: true,
+    ...guarded(np.functions),
     ...(unsupported.length && { unsupported: uniq(unsupported) }),
   };
 }
@@ -1599,6 +1610,7 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
   return {
     card,
     aoe: dmg.funcTargetType === 'enemyAll',
+    ...guarded(np.functions),
     mult: ocs.map((oc, o) => oc.map((v, l) => v.Value + plus(o, l))),
     seMult: se ? ocs.map((oc) => oc.map((v) => v.Correction)) : undefined,
     seTraits: se ? [dmg.svals[0].Target] : undefined,
@@ -1953,7 +1965,7 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     rarity: svt.rarity ?? 0,
     ...(typeof svt.cost === 'number' && { cost: svt.cost }),
     atkGrowth: svt.atkGrowth,
-    npId: currentNp(svt)?.id, atkMax: svt.atkMax, hpMax: svt.hpMax,
+    npId: currentNp(svt)?.id, atkMax: svt.atkMax, hpMax: svt.hpMax, hpBase: svt.hpBase,
     skills,
     passives,
     ...(eventPassives.length && { eventPassives }),
@@ -1963,6 +1975,7 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     ...(deck.length === 5 && { cards: deck }),
     ...(svt.starAbsorb > 0 && { starWeight: svt.starAbsorb }),
     ...(passiveCrit.length && { crit: passiveCrit }),
+    ...(hitsOf(svt) && { cardHits: hitsOf(svt) }),
     np,
     ...(types && { npTypes: types.list }),
     ...(supportNp && { supportNp }),
@@ -2045,6 +2058,11 @@ export function compactCE(ce: any, triggers?: TriggerLookup, report?: PartDrops[
   const c0 = crit(false), c4 = crit(true);
   if (c0.length) out.crit = c0;
   if (c4.length) out.critMlb = c4;
+  const guards = (mlb: boolean) => guardsOf(nums.flatMap((num) => group(num, mlb).flatMap((s: any) => s.functions)));
+  const g0 = guards(false), g4 = guards(true);
+  if (ce.hpMax > 0) out.hp = [ce.hpBase, ce.hpMax];
+  if (g0.length) out.guard = g0;
+  if (g4.length) out.guardMlb = g4;
   const f0 = farm(false), f4 = farm(true);
   if (f0.length) out.farm = f0;
   if (f4.length) out.farmMlb = f4;
@@ -2057,7 +2075,7 @@ export function compactMC(mc: any, triggers?: TriggerLookup): CompactMC {
   const unsupported: string[] = [];
   // MC skills all have num 0 in Atlas: order in the array is the in-game order.
   const skills: Skill[] = mc.skills.map((s: any, i: number) => ({
-    num: (i + 1) as Skill['num'], cooldown: s.coolDown, effects: convertFunctions(s.functions, unsupported, { triggers }),
+    num: (i + 1) as Skill['num'], cooldown: s.coolDown, effects: convertFunctions(s.functions, unsupported, { triggers }), ...guarded(s.functions),
     ...((c) => c.length && { crit: c })(critsOf(s.functions)),
   }));
   return { id: mc.id, name: mc.name, skills, unsupported: [...new Set(unsupported)] };

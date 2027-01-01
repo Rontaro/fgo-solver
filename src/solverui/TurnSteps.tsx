@@ -36,7 +36,7 @@ const NP_GLOW: Record<string, string> = {
 
 const Arrow = ({ children = '→' }: { children?: string }) => <span aria-hidden className="text-night-500">{children}</span>;
 
-function Item({ it, unit, enemy }: { it: TurnItem; unit: Lookup; enemy: (slot: number) => string | undefined }) {
+export function Item({ it, unit, enemy }: { it: TurnItem; unit: Lookup; enemy: (slot: number) => string | undefined }) {
   const t = useT().turns;
   const at = (k: string | undefined) => (k ? it.pos?.[k] : undefined);
   const who = (k: string | undefined) => (unit(k)?.svt.name ?? '?') + (at(k) ? ` (${at(k)})` : '');

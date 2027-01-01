@@ -22,7 +22,7 @@ function loadNodes(region: Region): Promise<Node[]> {
 }
 
 /** The nodes of the events open now, one request each: the site's own file has only the nodes that are always open. */
-const eventNodes = (wars: readonly QuestWar[], now: number) => wars.filter((w) => w.eventId > 0).flatMap((w) => w.quests)
+const eventNodes = (wars: readonly QuestWar[], now: number) => wars.filter((w) => w.eventId > 0).flatMap((w) => w.quests.filter((q) => q.type !== 'main'))
   .filter((q) => q.type === 'event' && q.openedAt <= now && q.closedAt > now && q.closedAt < now + YEAR && q.phases.length > 0)
   .sort((a, b) => b.openedAt - a.openedAt).slice(0, MAX_EVENT_NODES);
 
