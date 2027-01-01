@@ -1,5 +1,6 @@
 import { get, set } from 'idb-keyval';
 import { SCORE_KINDS, type ClassScore, type ClassScores } from '../data/boards';
+import { localChanged } from '../sync/changes';
 import type { Friend, OwnedCE, OwnedServant, Region, RosterDoc, RosterStore } from './types';
 
 export function emptyRoster(region: Region): RosterDoc {
@@ -22,9 +23,13 @@ export class IdbRosterStore implements RosterStore {
   async save(doc: RosterDoc): Promise<RosterDoc> {
     const saved: RosterDoc = { ...doc, updatedAt: this.clock().toISOString() };
     await set(key(doc.region), saved);
+    localChanged(doc.region, 'roster');
     return saved;
   }
 }
+
+/** A roster that comes from the account: kept as it is, and not a change to upload. */
+export const writeRoster = (doc: RosterDoc): Promise<void> => set(key(doc.region), doc);
 
 export class RosterValidationError extends Error {
   readonly path: string;
@@ -146,6 +151,7 @@ export function importJson(text: string, region: Region): RosterDoc {
     ...(o.items !== undefined && { items: parseItems(o.items) }),
     ...(o.classScore !== undefined && { classScore: parseScores(o.classScore) }),
     ...(o.boardSquares !== undefined && { boardSquares: parseSquares(o.boardSquares) }),
+    ...(o.maxCost !== undefined && { maxCost: int(o.maxCost, 'maxCost', 20, 200) }),
     updatedAt: str(o.updatedAt, 'updatedAt'),
   };
 }

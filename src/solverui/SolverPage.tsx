@@ -80,7 +80,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
   const { region, data } = useRegionData();
   const tt = useT();
   const t = tt.solver;
-  const [roster, setRoster] = useState<Pick<RosterDoc, 'servants' | 'classScore'>>({ servants: [] });
+  const [roster, setRoster] = useState<Pick<RosterDoc, 'servants' | 'classScore' | 'maxCost'>>({ servants: [] });
   /** The user's servants, with their class score. */
   const owned = useMemo((): OwnedServant[] => (data ? withBoards(roster.servants, roster.classScore, data.servants, data.constants) : roster.servants), [roster, data]);
   const [ownedCes, setOwnedCes] = useState<OwnedCE[]>([]);
@@ -228,7 +228,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
     const ms = keysOf.flatMap((k) => { const m = memberAt(k); return m ? [m] : []; });
     return { f, i, bonus: teamBonus(ms, run.q.eventId), cost: partyCost(ms, (k) => isSupportKey(k) || !!f.spare?.includes(k)) };
   }) : [];
-  const maxCost = getSettings().maxCost, over = (c: number | null) => maxCost !== null && c !== null && c > maxCost;
+  const maxCost = roster.maxCost ?? getSettings().maxCost, over = (c: number | null) => maxCost !== null && c !== null && c > maxCost;
   const hasBonus = withBonus.some((x) => x.bonus.length > 0);
   const shown = (byBonus && hasBonus
     ? [...withBonus].sort((a, b) => dropTotal(b.bonus) - dropTotal(a.bonus) || compareFound(a.f, b.f))

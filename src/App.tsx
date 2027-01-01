@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Link } from './app/Link';
 import { RegionDataProvider, useRegionData } from './app/RegionData';
 import { ReloadButton } from './app/ReloadButton';
@@ -20,6 +20,8 @@ import { TeamsPage } from './saved/TeamsPage';
 import { ResultsPage } from './saved/ResultsPage';
 import { AccountPage } from './sync/AccountPage';
 import { useSession } from './sync/api';
+import { startAutoSync, syncNow, useSyncStatus } from './sync/auto';
+import { SyncNotice } from './sync/SyncNotice';
 import { IdbRosterStore } from './roster/store';
 import { forRoster, readTeam } from './saved/share';
 import { inviteFromUrl } from './sync/invite';
@@ -65,6 +67,11 @@ function Shell() {
   // A servant's page belongs to the catalog: that is where one goes back to. /servants alone is the catalog.
   useEffect(() => { if (page !== 'servant') return; setTab('catalog'); if (no === null) navigate(PATHS.app); }, [page, no]);
   const session = useSession();
+  useEffect(startAutoSync, []);
+  // On opening the site, and again after every login: what waited for it goes up then.
+  useEffect(() => { void syncNow(true); }, [session?.token]);
+  /** Pages keep what they read: when the sync replaces it they start again. */
+  const { pulls } = useSyncStatus();
   // Invite links used to open the app: they go on to the page that takes them.
   useEffect(() => { if (inviteFromUrl() && page !== 'login') navigate(PATHS.login + window.location.search); }, [page]);
   // A team / node to load into the solver (Teams and Results tabs).
@@ -159,12 +166,14 @@ function Shell() {
         </Modal>
       )}
 
+      <SyncNotice />
+      {page === 'login' && <main className="flex-1"><AccountPage /></main>}
+      <Fragment key={pulls}>
       {page === 'landing' && <main className="flex-1"><LandingPage /></main>}
       {page === 'servant' && no !== null && <main className="flex-1"><ServantPage key={no} no={no} /></main>}
       {page === 'events' && <main className="flex-1"><EventsPage key={region} region={region} onSolver={openInSolver} /></main>}
       {page === 'drops' && <main className="flex-1"><DropsPage key={region} region={region} item={dropsItem(path)} onSolver={openInSolver} /></main>}
       {page === 'settings' && <main className="flex-1"><SettingsPage /></main>}
-      {page === 'login' && <main className="flex-1"><AccountPage /></main>}
       {page === 'about' && <main className="flex-1"><AboutPage /></main>}
       {page === 'privacy' && <main className="flex-1"><PrivacyPage /></main>}
       {page === 'app' && <main className={`mx-auto w-full space-y-4 px-4 ${onSolver ? 'max-w-7xl pt-6' : 'max-w-6xl flex-1 py-6'}`}>
@@ -185,6 +194,7 @@ function Shell() {
         {/* Once opened it stays alive behind the other pages: the team and a search under way are still there on coming back. */}
       </main>}
       {data && solverSeen && <div hidden={!onSolver} className={onSolver ? 'mx-auto w-full max-w-6xl flex-1 px-4 pb-6 xl:max-w-7xl' : undefined}><SolverPage load={load} active={onSolver} onRoster={(c) => { go('roster'); setCes(c); }} /></div>}
+      </Fragment>
       <Footer />
     </div>
   );

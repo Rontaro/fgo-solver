@@ -7,6 +7,7 @@
 import { get, set } from 'idb-keyval';
 import type { ClassScore } from '../data/boards';
 import type { Region } from '../data/types';
+import { localChanged } from '../sync/changes';
 import type { Step } from '../solver/solve';
 import type { HoldView } from '../solverui/hold';
 import type { SlotState } from '../solverui/TeamBuilder';
@@ -54,9 +55,12 @@ const resultsKey = (r: Region) => `saved:results:${r}`;
 export const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 export async function loadTeams(r: Region): Promise<SavedTeam[]> { return (await get<SavedTeam[]>(teamsKey(r))) ?? []; }
-export async function saveTeams(r: Region, teams: SavedTeam[]): Promise<void> { await set(teamsKey(r), teams); }
+export async function saveTeams(r: Region, teams: SavedTeam[]): Promise<void> { await writeTeams(r, teams); localChanged(r, 'teams'); }
+/** What comes from the account: not a change to upload. */
+export const writeTeams = (r: Region, teams: SavedTeam[]): Promise<void> => set(teamsKey(r), teams);
 export async function loadResults(r: Region): Promise<SavedResult[]> { return (await get<SavedResult[]>(resultsKey(r))) ?? []; }
-export async function saveResults(r: Region, results: SavedResult[]): Promise<void> { await set(resultsKey(r), results); }
+export async function saveResults(r: Region, results: SavedResult[]): Promise<void> { await writeResults(r, results); localChanged(r, 'results'); }
+export const writeResults = (r: Region, results: SavedResult[]): Promise<void> => set(resultsKey(r), results);
 
 export async function addTeam(r: Region, t: Omit<SavedTeam, 'id' | 'createdAt'>): Promise<SavedTeam> {
   const team: SavedTeam = { ...t, id: newId(), createdAt: new Date().toISOString() };

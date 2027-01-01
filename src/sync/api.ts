@@ -28,6 +28,8 @@ export interface SyncSession { token: string; username: string; account?: true }
 export type ServerDocs = Partial<Record<SyncKind, { data: unknown; updatedAt: string }>>;
 
 export class SyncAuthError extends Error {}
+/** The server has another version than the one the save was meant to replace. */
+export class SyncChanged extends Error {}
 /** The server's reason for a refusal: 'credentials', 'invite', 'taken', 'limit'... */
 export class SyncRefusal extends Error {
   code: string;
@@ -70,6 +72,7 @@ async function call<T>(path: string, init: RequestInit = {}, token?: string): Pr
   });
   if (res.ok) return (await res.json()) as T;
   const code = ((await res.json().catch(() => ({}))) as { error?: unknown }).error;
+  if (res.status === 409 && code === 'changed') throw new SyncChanged('changed');
   if (res.status === 429) throw new SyncRefusal('limit');
   // a 403 about the password typed is an answer, not a session that ended
   if (typeof code === 'string' && REASONS.has(code)) throw new SyncRefusal(code);
@@ -115,8 +118,8 @@ export const exportAccount = (s: SyncSession) => call<unknown>(`${ACCOUNT}/expor
 const syncPath = (s: SyncSession) => (s.account ? `${ACCOUNT}/sync` : '/api/fgo/sync');
 export const fetchAll = (s: SyncSession, region: Region) => call<ServerDocs>(`${syncPath(s)}/${region}`, {}, s.token);
 
-export const putDoc = (s: SyncSession, region: Region, kind: SyncKind, data: unknown) =>
-  call<{ ok: true; updatedAt: string }>(`${syncPath(s)}/${region}/${kind}`, { method: 'PUT', body: JSON.stringify({ data }) }, s.token);
+export const putDoc = (s: SyncSession, region: Region, kind: SyncKind, data: unknown, base?: string | null) =>
+  call<{ ok: true; updatedAt: string }>(`${syncPath(s)}/${region}/${kind}`, { method: 'PUT', body: JSON.stringify({ data, base }) }, s.token);
 
 /** The roster key of a login: dates only, the key itself is in the answer that makes it. */
 export interface KeyInfo { createdAt: string; lastUsedAt: string | null }

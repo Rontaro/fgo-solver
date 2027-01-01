@@ -46,6 +46,8 @@ export interface RosterDoc {
   classScore?: ClassScores;
   /** The squares taken, by board id: where present, classScore is what they add up to. Absent = only the totals are known. */
   boardSquares?: Record<number, number[]>;
+  /** The most a party may cost, read in the game by a program (roster key); it comes before the one in the settings. */
+  maxCost?: number;
   updatedAt: string;
 }
 
