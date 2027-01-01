@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ALIASES, matchesAll, normalize, queryWords, resolveAlias, searchServants } from './search';
+import { ALIASES, matchesAll, normalize, queryWords, resolveAlias, searchServants, servantScore } from './search';
 
 const svt = (collectionNo: number, name: string) => ({ collectionNo, name });
 const LIST = [
@@ -98,4 +98,11 @@ describe('aliases', () => {
     expect(byNo.get(247)).toBe('Arjuna (Alter)');
     expect(byNo.get(321)).toBe('Kama (Avenger)');
   });
+});
+
+it('finds a JP servant by its English and by its Japanese name', () => {
+  const s = { name: 'Lilith', ja: 'リリス', collectionNo: 999_999 };
+  expect(servantScore(s, queryWords('lilith'))).toBe(0);
+  expect(servantScore(s, queryWords('リリス'))).toBe(0);
+  expect(servantScore(s, queryWords('ククルカン'))).toBeNull();
 });

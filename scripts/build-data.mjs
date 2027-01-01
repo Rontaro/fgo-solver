@@ -247,22 +247,27 @@ async function buildRegion(region) {
 
   if (region === 'JP') await writeMats(rawServants);
 
+  // JP's names in English (some of the newest are not translated yet); the Japanese one stays, for the search.
+  const english = async (file) => new Map(region === 'JP' ? (await get(`/export/JP/${file}_lang_en.json`)).map((x) => [x.id, x.name]) : []);
+  const [svtEn, ceEn, mcEn] = [await english('basic_servant'), await english('basic_equip'), await english('basic_mystic_code')];
+  const named = (x, en) => { const name = en.get(x.id); return name && name !== x.name ? { ...x, name, ja: x.name } : x; };
+
   const dropped = [];
   const servants = rawServants.map((s) => {
     const parts = [];
-    const c = compactServant(s, triggers, parts, byId);
+    const c = named(compactServant(s, triggers, parts, byId), svtEn);
     if (parts.length) dropped.push(dropEntry('servant', c, parts));
     return c;
   });
   await write('servants.json', servants);
   const ces = rawCes.map((e) => {
     const parts = [];
-    const c = compactCE(e, triggers, parts);
+    const c = named(compactCE(e, triggers, parts), ceEn);
     if (parts.length) dropped.push(dropEntry('ce', { ...c, rarity: e.rarity }, parts));
     return c;
   });
   await write('ces.json', ces);
-  const mcs = rawMcs.map((m) => compactMC(m, triggers));
+  const mcs = rawMcs.map((m) => named(compactMC(m, triggers), mcEn));
   await write('mcs.json', mcs);
 
   // Event items referenced by the event bonuses (trait -> name, icon).

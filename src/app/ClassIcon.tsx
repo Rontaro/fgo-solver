@@ -2,7 +2,7 @@ import { classLabel } from '../catalog/catalog';
 
 /** Atlas's number of each class with an icon of its own. */
 const ICON: Record<string, number> = {
-  saber: 1, archer: 2, lancer: 3, rider: 4, caster: 5, assassin: 6, berserker: 7, shielder: 8, ruler: 9, alterEgo: 10, avenger: 11, moonCancer: 23, foreigner: 25, pretender: 28,
+  saber: 1, archer: 2, lancer: 3, rider: 4, caster: 5, assassin: 6, berserker: 7, shielder: 8, ruler: 9, alterEgo: 10, avenger: 11, moonCancer: 23, foreigner: 25, pretender: 28, beast: 33, unBeastOlgaMarie: 40,
 };
 
 /** The game's icon of a class; its name when it has none. */

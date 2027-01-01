@@ -319,6 +319,8 @@ export interface NoblePhantasm {
 
 export interface CompactServant {
   id: number; collectionNo: number; name: string;
+  /** The Japanese name, when `name` is its translation: only for the search. */
+  ja?: string;
   face: string;            // icon URL on the Atlas CDN ('' if none)
   className: string; attribute: string; traits: number[];
   rarity: number;          // 0..5 stars (Atlas `rarity`)
@@ -409,6 +411,8 @@ export interface PartUnsupported {
 
 export interface CompactCE {
   id: number; collectionNo: number; name: string;
+  /** The Japanese name, when `name` is its translation: only for the search. */
+  ja?: string;
   face: string;            // icon URL on the Atlas CDN ('' if none)
   /** Party cost (Atlas `cost`). */
   cost?: number;
