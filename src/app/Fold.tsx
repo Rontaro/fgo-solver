@@ -11,7 +11,7 @@ export function Fold({ id, title, count, open, children }: { id: string; title: 
     <section className="space-y-3">
       <h2 className="rule-heading !text-xl">
         <button type="button" aria-expanded={isOpen} onClick={() => folds.save({ [id]: !isOpen })} className="flex min-h-11 items-center gap-2 text-left hover:text-gold-300">
-          <span aria-hidden className={`text-xs transition-transform ${isOpen ? 'rotate-90' : ''}`}>▶</span>{title}
+          <span aria-hidden className="chevron" />{title}
           {count !== undefined && <span className="rounded-full bg-night-800 px-2 py-0.5 font-sans text-xs font-normal tabular-nums text-night-200">{count}</span>}
         </button>
       </h2>

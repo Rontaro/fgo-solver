@@ -93,7 +93,7 @@ function ResultCard({ r, onLoad, onRename, onDelete }: {
       {playing && <PlayMode turns={steps()} unit={unit} name={(k) => { const m = unit(k); return m ? clearName(m.svt, data.servants) : '?'; }} enemyAt={() => undefined} hold={r.hold} mcName={mc?.name ?? ''} title={r.name} onClose={() => setPlaying(false)} />}
       {open && !team && <p className="text-xs text-red-300">{t.missingData}</p>}
       <div className="flex flex-wrap gap-2">
-        {team && <button type="button" className="btn-primary min-h-10 px-3 py-1.5 text-xs" onClick={() => setPlaying(true)}>▶ {tt.play.open}</button>}
+        {team && <button type="button" className="btn-primary min-h-10 px-3 py-1.5 text-xs" onClick={() => setPlaying(true)}><span aria-hidden className="play-icon" /> {tt.play.open}</button>}
         <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setOpen(!open)}>{open ? t.hideSteps : t.showSteps}</button>
         <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={onLoad}>{t.loadResult}</button>
         <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={onRename}>{t.renameBtn}</button>
