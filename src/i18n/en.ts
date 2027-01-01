@@ -128,6 +128,9 @@ export const en = {
     results: 'The upgrades that open the most nodes', all: 'every upgrade together',
     opens: (n: number, of: number) => `Opens ${n} of ${of} ${of === 1 ? 'node' : 'nodes'}`,
     allReady: 'You can already do all of these nodes.', noOption: 'No single upgrade is enough for these nodes: another servant may be needed.',
+    whatIf: 'What if I had…', whatIfPick: 'Try a servant you do not have', whatIfAs: 'tried at NP1, skills 10/10/10, 1000 Fou and no append skills',
+    withGuest: (name: string) => `With ${name}`, guestOpens: (n: number, of: number) => `You would clear ${n} of the ${of} nodes you cannot do in 3 turns today.`, guestNothing: 'No more nodes found: the teams tried with it are not enough.',
+    guestNote: 'These searches are short too: those found are real 3Ts, the others may still exist. The goals show what it takes to raise it and when its banner comes.',
     note: "Every answer is a 3T the solver really found, with a friend's support and the Chaldea Combat Uniform. The searches are short and try the best suited servants: an upgrade not listed may still work. Servants you do not have are not considered.",
   },
   boards: {
@@ -568,6 +571,8 @@ export const en = {
     edit: 'Edit', close: 'Close', up: (name: string) => `${name}: move up`, down: (name: string) => `${name}: move down`, remove: (name: string) => `Remove ${name} from the goals`, removeShort: 'Remove',
     nextBanners: 'Next banners', bannersCount: (n: number) => `Next banners (${n})`, moreBanners: (n: number) => `More banners (${n})`, noBanners: 'The next banners cannot be read right now: try again later.',
     listTitle: 'Everything you are missing', showAll: 'Also those you have enough of', enough: 'You have all the materials for your goals.',
+    toGoals: '+ Goals', inGoals: 'In goals', addNamed: (name: string) => `Add to goals: ${name}`, advice: 'Who is worth raising',
+    progress: 'Your progress', progressNone: 'Every reading of the game made by the bot is remembered: from the second one you see here what changed.', arrived: 'New', raised: 'Raised', reached: 'Goals reached', gained: 'Gained', spent: 'Used', readings: (a: string, b: string) => `From ${a} to ${b}`,
     farmTitle: 'How to get them', waitEvents: 'Leave out what the events will give', readingEvents: 'Reading the events: the count can still go down.',
     apTotal: (ap: string, days: string) => `About ${ap} AP: ${days} days with the AP that come back by themselves, without apples.`, eventsEnough: 'There is nothing to farm.',
     todayTitle: 'Best today', todayNote: 'The nodes open today that give the most per AP, counting everything you are missing together. 100% = as good as the plan below; more means a bargain today.',

@@ -43,6 +43,9 @@ export interface Goal {
   append5Lv: number;
 }
 
+/** The roster as it was when the game was read: lv, NP, the three skills, appends 2, 3 and 5 of each servant, and the bag. */
+export interface Snapshot { at: string; servants: Record<number, number[]>; items: Record<number, number> }
+
 export interface RosterDoc {
   version: 1;
   region: Region;
@@ -54,6 +57,8 @@ export interface RosterDoc {
   items?: Record<number, number>;
   /** The first ones get the materials first. */
   goals?: Goal[];
+  /** One for each reading of the game, oldest first. */
+  history?: Snapshot[];
   /** What the class boards give, by board id; absent = nothing. */
   classScore?: ClassScores;
   /** The squares taken, by board id: where present, classScore is what they add up to. Absent = only the totals are known. */

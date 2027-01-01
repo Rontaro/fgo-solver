@@ -127,6 +127,9 @@ export const it: Messages = {
     results: 'I potenziamenti che aprono più nodi', all: 'tutti i potenziamenti insieme',
     opens: (n, of) => `Apre ${n} ${n === 1 ? 'nodo' : 'nodi'} su ${of}`,
     allReady: 'Questi nodi li fai già tutti.', noOption: 'Per questi nodi non ho trovato un potenziamento singolo che basti: potrebbe servire un altro servant.',
+    whatIf: 'E se avessi…', whatIfPick: 'Prova un servant che non hai', whatIfAs: 'provato con NP1, skill 10/10/10, 1000 Fou e nessuna append',
+    withGuest: (name) => `Con ${name}`, guestOpens: (n, of) => `Chiuderesti ${n} ${n === 1 ? 'nodo' : 'nodi'} su ${of} che oggi non fai in 3 turni.`, guestNothing: 'Non ho trovato nodi in più: le squadre provate con questo servant non bastano.',
+    guestNote: 'Anche qui le ricerche sono brevi: quelli trovati sono 3T veri, gli altri potrebbero comunque esistere. Negli obiettivi vedi quanto costa potenziarlo e quando esce il suo banner.',
     note: 'Ogni risposta è un 3T trovato davvero dal solver, con il support di un amico e il Chaldea Combat Uniform. Le ricerche sono brevi e provano i servant più adatti: un potenziamento non in lista potrebbe comunque funzionare. I servant che non hai non sono considerati.',
   },
   boards: {
@@ -566,6 +569,8 @@ export const it: Messages = {
     edit: 'Modifica', close: 'Chiudi', up: (name) => `${name}: più in alto`, down: (name) => `${name}: più in basso`, remove: (name) => `Togli ${name} dagli obiettivi`, removeShort: 'Togli',
     nextBanners: 'Prossimi banner', bannersCount: (n) => `Prossimi banner (${n})`, moreBanners: (n) => `Altri banner (${n})`, noBanners: 'I prossimi banner non si leggono adesso: riprova più tardi.',
     listTitle: 'Cosa ti manca in tutto', showAll: 'Anche quelli che bastano', enough: 'Hai tutti i materiali per i tuoi obiettivi.',
+    toGoals: '+ Obiettivi', inGoals: 'Negli obiettivi', addNamed: (name) => `Aggiungi agli obiettivi: ${name}`, advice: 'Chi conviene potenziare',
+    progress: 'I tuoi progressi', progressNone: 'Ogni lettura del gioco fatta dal bot viene ricordata: dalla seconda vedi qui cosa è cambiato.', arrived: 'Nuovi', raised: 'Saliti', reached: 'Obiettivi raggiunti', gained: 'Presi', spent: 'Usati', readings: (a, b) => `Dal ${a} al ${b}`,
     farmTitle: 'Come ottenerli', waitEvents: 'Non contare quello che daranno gli eventi', readingEvents: 'Sto leggendo gli eventi: il conto può ancora scendere.',
     apTotal: (ap, days) => `Servono circa ${ap} AP: ${days} giorni con i soli AP che si ricaricano da soli, senza mele.`, eventsEnough: 'Non devi farmare niente.',
     todayTitle: 'Oggi conviene', todayNote: 'I nodi aperti oggi che ti danno di più per AP, contando tutti i materiali che ti mancano insieme. 100% = come il piano qui sotto; di più vuol dire che oggi è un affare.',

@@ -1,7 +1,8 @@
 /* The user's goals: what each servant still takes to get there, and who can be raised with what is in the bag. */
 import { add, MAX_LV, missing, type Amount, type MatsData } from '../events/mats';
 import { grailsBetween } from '../roster/chaldea';
-import type { Goal, OwnedServant } from '../roster/types';
+import type { Invest } from '../solver/invest';
+import type { Goal, OwnedServant, RosterDoc, Snapshot } from '../roster/types';
 
 export const APPENDS = ['append2Lv', 'append3Lv', 'append5Lv'] as const;
 /** Servant coins to open an append skill. */
@@ -62,6 +63,43 @@ export function planGoals(goals: readonly Goal[], owned: readonly OwnedServant[]
     };
   });
   return { steps, total, lacks: missing(total, have) };
+}
+
+/** The roster with a goal more, at the end; one that is there already only goes up. */
+export function withGoal(doc: RosterDoc, goal: Goal): RosterDoc {
+  const goals = doc.goals ?? [], old = goals.find((g) => g.collectionNo === goal.collectionNo);
+  if (!old) return { ...doc, goals: [...goals, goal] };
+  const up: Goal = { ...old, lv: Math.max(old.lv, goal.lv), skillLv: old.skillLv.map((l, i) => Math.max(l, goal.skillLv[i]!)) as Goal['skillLv'] };
+  for (const k of APPENDS) up[k] = Math.max(old[k], goal[k]);
+  return { ...doc, goals: goals.map((g) => (g === old ? up : g)) };
+}
+
+/** An upgrade found by the solver as a goal; null for those that take no materials (a CE, an NP level, Fou). `top`: the level it was tried at. */
+export function goalOf(i: Invest, now: Goal, top: number): Goal | null {
+  if (i.kind === 'skills') return { ...now, skillLv: now.skillLv.map((l, k) => (!i.skill || k === i.skill - 1 ? 10 : l)) as Goal['skillLv'] };
+  if (i.kind === 'lv') return { ...now, lv: top };
+  if (i.kind === 'append2') return { ...now, append2Lv: 10 };
+  return i.kind === 'all' ? { ...now, lv: top, skillLv: [10, 10, 10], append2Lv: 10 } : null;
+}
+
+const fromSnapshot = (no: number, l: readonly number[] | undefined): Levels => (l
+  ? { collectionNo: no, lv: l[0] ?? 1, skillLv: [l[2] ?? 1, l[3] ?? 1, l[4] ?? 1], append2Lv: l[5] ?? 0, append3Lv: l[6] ?? 0, append5Lv: l[7] ?? 0 } : { ...NEW, collectionNo: no });
+export interface Progress {
+  from: string; to: string; arrived: number[]; raised: { no: number; from: number[]; to: number[] }[];
+  /** what there is more or less of in the bag */
+  items: [id: number, n: number][]; /** goals of today reached in this time */ reached: number[];
+}
+/** What changed between each reading and the next, the latest first; nothing for those where nothing did. */
+export function progress(history: readonly Snapshot[], goals: readonly Goal[] = []): Progress[] {
+  return history.slice(1).map((b, i): Progress => {
+    const a = history[i]!, nos = Object.keys(b.servants).map(Number);
+    return {
+      from: a.at, to: b.at, arrived: nos.filter((no) => !a.servants[no]),
+      raised: nos.flatMap((no) => { const x = a.servants[no], y = b.servants[no]!; return x && y.some((v, k) => v > (x[k] ?? 0)) ? [{ no, from: x, to: y }] : []; }),
+      items: [...new Set([...Object.keys(a.items), ...Object.keys(b.items)].map(Number))].map((id): [number, number] => [id, (b.items[id] ?? 0) - (a.items[id] ?? 0)]).filter(([, n]) => n).sort((x, y) => y[1] - x[1]),
+      reached: goals.filter((g) => !isDone(fromSnapshot(g.collectionNo, a.servants[g.collectionNo]), g) && isDone(fromSnapshot(g.collectionNo, b.servants[g.collectionNo]), g)).map((g) => g.collectionNo),
+    };
+  }).filter((p) => p.arrived.length || p.raised.length || p.items.length).reverse();
 }
 
 /** A goal moved by one place. */
