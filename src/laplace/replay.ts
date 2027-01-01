@@ -54,6 +54,13 @@ export interface Built {
 /** No Mystic Code (Chaldea mysticCodeId null): no skills. */
 const NO_MC: CompactMC = { id: 0, name: 'none', skills: [], unsupported: [] };
 
+/** With the traits (and attribute) of the ascension or costume it is shown in. */
+function lookOf(raw: any, s: CorpusSvt): any {
+  const at = (x: any) => x?.ascension?.[s.limitCount] ?? x?.costume?.[s.limitCount];
+  const traits = at(raw.ascensionAdd?.individuality), attribute = at(raw.ascensionAdd?.attribute);
+  return { ...raw, ...(traits?.length && { traits }), ...(attribute && { attribute }) };
+}
+
 /** Keeps the skill and NP versions the team used (as chaldea-golden.test.ts pins them). */
 function pin(raw: any, s: CorpusSvt): any {
   // A servant with forms (data/forms.ts) keeps both kits: the ids of the other form are not in the team.
@@ -67,7 +74,7 @@ function pin(raw: any, s: CorpusSvt): any {
   const mine = s.tdId ? raw.noblePhantasms.find((n: any) => n.id === s.tdId) : undefined;
   const types: number[] = mine?.script?.tdTypeChangeIDs ?? [];
   const nps = mine ? [{ ...mine, priority: 999 }, ...raw.noblePhantasms.filter((n: any) => n !== mine && types.includes(n.id))] : raw.noblePhantasms;
-  return { ...raw, skills, noblePhantasms: nps };
+  return { ...lookOf(raw, s), skills, noblePhantasms: nps };
 }
 
 /** Our team, Mystic Code and quest for a corpus team, or the reason it cannot be built. */
