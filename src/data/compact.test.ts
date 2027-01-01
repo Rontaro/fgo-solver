@@ -190,12 +190,13 @@ describe('convertFunctions', () => {
     expect(run([buff('donotNoble', 'self')]).out).toEqual([{ kind: 'sealNp', target: 'self', lv: [{ value: 1, turns: 3, count: -1 }] }]);
   });
   it('more only-helpful effects are ignored on their side only', () => {
-    for (const t of ['pierceDefence', 'downCriticalRateDamageTaken', 'downStarweight', 'upGrantInstantdeath',
+    for (const t of ['pierceDefence', 'downCriticalRateDamageTaken', 'downStarweight',
       'avoidInstantdeath', 'downTolerance', 'fieldIndividuality']) ignored(buff(t, 'self'));
     for (const f of ['lossStar', 'displayBuffstring', 'cardReset', 'gainNpBuffIndividualSum', 'addFieldChangeToField']) {
       ignored(func(f, 'self'));
     }
-    for (const t of ['upFuncHpReduce', 'upNonresistInstantdeath', 'avoidState', 'downGainHp']) ignored(buff(t, 'enemy'));
+    for (const t of ['upFuncHpReduce', 'avoidState', 'downGainHp']) ignored(buff(t, 'enemy'));
+    expect(run([buff('upNonresistInstantdeath', 'enemy')]).out.map((e) => e.kind)).toEqual(['deathResDown']);
     ignored(func('displayBuffstring', 'enemy'));
     ignored(buff('upFuncHpReduce', 'self')); // DoT received: cannot kill at a cleared turn end
     for (const t of ['downCriticaldamage', 'downCriticalpoint']) ignored(buff(t, 'self')); // crit demerits
@@ -341,8 +342,8 @@ describe('convertFunctions', () => {
     // Removing buffs of some other kind (a trait we do not track) stays unsupported.
     expect(run([func('subState', 'self', {}, { traitVals: [{ id: 2386 }] })]).unsupported).toEqual(['func:subState']);
     expect(run([func('subState', 'self')]).unsupported).toEqual(['func:subState']);
-    // Removing debuffs only (traitVals = buffNegativeEffect) can only help.
-    expect(run([func('subState', 'self', {}, { traitVals: [{ id: 3005 }] })])).toEqual({ out: [], unsupported: [] });
+    // Removing debuffs only (traitVals = buffNegativeEffect): matters to an NP that counts them (Typhon Ephemeros).
+    expect(run([func('subState', 'self', {}, { traitVals: [{ id: 3005 }] })])).toEqual({ out: [expect.objectContaining({ kind: 'cleanse', target: 'self' })], unsupported: [] });
   });
   it('Rate < 1000: helpful skipped, a demerit counted as certain', () => {
     expect(run([func('gainNp', 'self', { Rate: 500 })])).toEqual({ out: [], unsupported: [] });
@@ -721,7 +722,8 @@ describe('per-part marks, deferred effects, buff effectiveness (real fixtures)',
   it('farming CEs: The Black Grail (HP loss each turn) and Aerial Drive (event encounter bonus) are usable', () => {
     const grail = compactCE(blackGrail as any);
     expect(grail.unsupported).toEqual([]);
-    expect(grail.effectsMlb).toEqual([expect.objectContaining({ kind: 'npDmgUp', target: 'self', lv: [{ value: 800, turns: -1, count: -1 }] })]);
+    // The HP loss is a debuff on its holder: counted by Typhon's NP.
+    expect(grail.effectsMlb).toEqual([expect.objectContaining({ kind: 'npDmgUp', target: 'self', lv: [{ value: 800, turns: -1, count: -1 }] }), expect.objectContaining({ kind: 'traitBuff', buffTraits: [3005] })]);
     const drive = compactCE(aerialDrive as any);
     expect(drive.unsupported).toEqual([]);
     expect(drive.effectsMlb.map((e) => e.kind)).toEqual(['cardUp', 'npDmgUp', 'gainNp']);

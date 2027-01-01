@@ -28,7 +28,7 @@ export function membersOf(r: Pick<SavedResult, 'members'>, data: RegionData): Te
     const ce = m.ceNo === null ? null : data.ces.find((c) => c.collectionNo === m.ceNo) ?? null;
     if (!svt || (m.ceNo !== null && !ce)) return null;
     out.push(ownedToMember({ collectionNo: m.collectionNo, lv: m.lv, npLv: m.npLv, skillLv: m.skillLv, append2Lv: m.append2Lv, append3Lv: m.append3Lv, append5Lv: m.append5Lv, fou: m.fou, grand: m.grand, bond5: m.bond5, score: m.score },
-      svt, m.key, { ce, lv: m.ceLv, mlb: m.ceMlb }, m.form));
+      svt, m.key, { ce, lv: m.ceLv, mlb: m.ceMlb }, m.form, m.look));
   }
   return out;
 }
@@ -38,7 +38,7 @@ export function toSavedMember(m: TeamMember, support: boolean): SavedMember {
   return {
     key: m.key, collectionNo: m.svt.collectionNo, lv: m.lv, npLv: m.npLv, skillLv: [...m.skillLv] as [number, number, number],
     append2Lv: m.append2Lv, ...(m.append3Lv && { append3Lv: m.append3Lv }), ...(m.append5Lv && { append5Lv: m.append5Lv }), ...(m.grand && { grand: m.grand }), ...(m.bond5 && { bond5: m.bond5 }), ...(m.score && { score: m.score }), fou: m.fou, ceNo: m.ce?.collectionNo ?? null, ceLv: m.ceLv, ceMlb: m.ceMlb, support,
-    ...(m.svt.forms && { form: formOf(m.svt) }),
+    ...(m.svt.forms && { form: formOf(m.svt) }), ...(m.look !== undefined && { look: m.look }),
   };
 }
 

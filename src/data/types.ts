@@ -281,6 +281,12 @@ export interface CritUp { target: 'self' | 'ptOne' | 'ptAll' | 'ptOther'; lv: Le
  */
 export interface Points { bond: number; first: number; card: number; brave: number; front: number; field?: { trait: number; add: number }; skill: number; mc: number; oc: number[]; phases: number[] }
 
+/**
+ * Traits a servant has only in some of its arts (Atlas ascensionAdd.individuality), on top of CompactServant.traits.
+ * ids: the ascensions (limitCount: 0 first art, 1-2 second, 3 third, 4 last) or the costume they come with. See engine/looks.ts.
+ */
+export interface Look { ids: number[]; costume?: true; traits: number[] }
+
 /** Event bonus passive (Atlas extraPassive): active only in quests of these events. */
 export interface EventPassive { eventIds: number[]; effects: Effect[]; }
 
@@ -455,6 +461,8 @@ export interface CompactServant {
    */
   form?: 'low' | 'high';
   formBase?: CompactServant;
+  /** Its arts with traits of their own, omitted when none (and on servants with forms). */
+  looks?: Look[];
   /** Always starts in its top-level form (the other one is only reached by transforming). */
   formLocked?: true;
 }

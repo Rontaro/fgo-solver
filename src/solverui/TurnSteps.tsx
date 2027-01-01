@@ -4,6 +4,9 @@ import { isJapanese } from '../events/atlas';
 import type { TeamMember } from '../engine/state';
 import type { HoldView } from './hold';
 import type { TurnItem } from './members';
+import { lookFor } from '../engine/looks';
+import type { CompactMC } from '../data/types';
+import { lookName } from './TeamBuilder';
 import { useT } from '../i18n';
 
 const NP_TYPE: Record<string, string> = { quick: 'bg-green-700 text-white', arts: 'bg-blue-700 text-white', buster: 'bg-red-700 text-white',
@@ -98,6 +101,16 @@ export function Held({ hold }: { hold: HoldView }) {
 }
 
 /** One row of icon steps per turn. */
+/** The servants whose bonuses hang on the art or costume they are shown in (engine/looks.ts). */
+export function LookNotes({ team, mc, name }: { team: readonly (TeamMember | undefined)[]; mc: CompactMC | undefined; name: (key: string) => string }) {
+  const t = useT().team, all = team.filter((m): m is TeamMember => !!m);
+  if (!mc) return null;
+  return (<>{all.map((m) => {
+    const l = lookFor(m, all, mc);
+    return l?.gains && m.svt.looks ? <p key={m.key} className="rounded border border-sky-400/40 bg-sky-950/30 px-2 py-1 text-xs text-sky-200">{t.lookUse(name(m.key), lookName(l.look, m.svt.looks, t))}</p> : null;
+  })}</>);
+}
+
 export function TurnSteps({ turns, unit, enemyAt, hold }: { turns: TurnItem[][]; unit: Lookup; enemyAt?: EnemyAt; hold?: HoldView }) {
   const text = useT().turns;
   const twins = turns.some((items) => items.some((it) => it.pos));

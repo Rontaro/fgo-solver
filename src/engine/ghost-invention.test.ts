@@ -145,9 +145,10 @@ describe('Ghost Room "The Dangerous Invention" golden test (Laplace)', () => {
     expect(unit('ish').buffs.filter((b) => b.src === 'koy3')).toHaveLength(2);
     expect(unit('ob').buffs.filter((b) => b.src === 'koy3')).toHaveLength(2); // ptFull: back line too
     s = useMc(s, 2, mcCombat, 10, undefined, [2, 0]); // koy3 <-> Oberon
-    expect(unit('ish').buffs.some((b) => b.src)).toBe(false);
+    const koy3 = (k: string) => unit(k).buffs.some((b) => b.src === 'koy3');
+    expect(koy3('ish')).toBe(false);
     expect(unit('ish').dormant).toHaveLength(2);
-    expect(unit('ob').buffs.some((b) => b.src)).toBe(false);
+    expect(koy3('ob')).toBe(false);
   });
   it('buffs of one group do not stack (Atlas buffGroup): S3 twice in a turn, two Oberon S3 on one ally', () => {
     let s = initBattle(team(), mcCombat, 10, quest, constants);

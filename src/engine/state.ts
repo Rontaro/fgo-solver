@@ -1,6 +1,7 @@
 import { ANY_DEBUFF } from '../data/status';
 import { GRAND_ATK, scoreEffects, type ClassScore } from '../data/boards';
 import { formOf, inForm } from '../data/forms';
+import { dressed } from './looks';
 import { typesOf, withNp } from '../data/np-types';
 import type { CompactServant, CompactCE, CompactMC, Constants, Effect, EffectKind, LevelVal, Card, Skill } from '../data/types';
 
@@ -219,6 +220,8 @@ export interface TeamMember {
   /** Class score: passive buffs in every quest (scoreEffects). */
   score?: ClassScore;
   fou: number; ce: CompactCE | null; ceLv: number; ceMlb: boolean; key: string;
+  /** The art it is shown in, when chosen (one of Look.ids); absent = the best of its ascensions (looks.ts). */
+  look?: number;
 }
 /**
  * Field layout of a wave with reinforcements. field: initial slot -> enemy
@@ -467,6 +470,8 @@ const sub3 = (cd: readonly [number, number, number], n: number): [number, number
 /** Its NP hits harder for each debuff on itself (Typhon Ephemeros). */
 export const countsDebuffs = (svt: CompactServant): boolean => !!svt.np?.sum?.buffs && svt.np.sum.traits.includes(ANY_DEBUFF);
 const isDebuff = (b: Buff) => b.kind === 'traitBuff' && !!b.buffTraits?.includes(ANY_DEBUFF);
+/** A debuff on our own side: only kept where somebody counts it. */
+const keeps = (svt: CompactServant, e: Effect) => !e.buffTraits?.includes(ANY_DEBUFF) || countsDebuffs(svt);
 function toBuff(e: Effect, kind: BuffKind, v: LevelVal): Buff {
   const b: { -readonly [K in keyof Buff]: Buff[K] } = { kind, value: v.value, turns: v.turns, count: v.count };
   if (e.cards) b.cards = e.cards;
@@ -522,8 +527,7 @@ function effectOn(u: Unit, e: Effect, v: LevelVal): Unit {
     return n ? { ...u, gauge: charge(u.npLv, u.gauge, v.value * n) } : u;
   }
   if (e.kind === 'traitBuff') {
-    // A debuff on our own side: only kept where somebody counts it.
-    if (e.buffTraits?.includes(ANY_DEBUFF) && !countsDebuffs(u.svt)) return u;
+    if (!keeps(u.svt, e)) return u;
     // At most stackMax buffs sharing one of its traits (Atlas SameBuffLimitNum): more fail.
     const same = (b: Buff) => b.kind === 'traitBuff' && !!b.buffTraits?.some((t) => e.buffTraits?.includes(t));
     if (e.stackMax !== undefined && u.buffs.filter(same).length >= e.stackMax) return u;
@@ -541,7 +545,7 @@ function effectOn(u: Unit, e: Effect, v: LevelVal): Unit {
     return { ...u, hp: u.hp - v.value };
   }
   if (e.kind === 'shortenSkill') { const all = sub3(u.cd, v.value); return { ...u, cd: e.skill ? [0, 1, 2].map((i) => (i === e.skill! - 1 ? all : u.cd)[i]!) as unknown as Unit['cd'] : all }; }
-  if (e.kind === 'cleanse') return u.buffs.some(isDebuff) ? { ...u, buffs: u.buffs.filter((b) => !isDebuff(b)) } : u;
+  if (e.kind === 'cleanse') return u.buffs.some(isDebuff) ? { ...u, buffs: u.buffs.filter((b) => b.passive || !isDebuff(b)) } : u;
   if (isBuffKind(e.kind)) return { ...u, buffs: [...u.buffs, toBuff(e, e.kind, v)] };
   return u;
 }
@@ -731,8 +735,9 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
   const blockTraits = new Set(members.slice(0, 3).flatMap((m) => m.svt.castBlockTraits ?? []));
   // CE / event passive effects on other units or tied to the field (applied below).
   const party: { e: Effect; v: LevelVal; holder: string; castBlocked: boolean }[] = [];
+  const shown = dressed(members, mc);
   const built = members.map((m, mi): Unit => {
-    const svt = usableServant(m.svt);
+    const svt = usableServant(shown[mi]!);
     const castBlocked = svt.traits.some((t) => blockTraits.has(t));
     const what = (f: string) => `${m.key}.${f}`;
     inRange(m.lv, 1, m.svt.atkGrowth.length, what('lv'));
@@ -759,7 +764,7 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
       }
       // An NP charge at battle start (Lady Avalon's 高速詠唱（妖）: 20%).
       if (v && e.kind === 'gainNp' && e.target === 'self' && !e.holderTraits && effectActive(e, cond)) { gauge += v.value; continue; }
-      if (v && v.value !== 0 && v.turns === -1 && e.target === 'self' && isBuffKind(e.kind) && effectActive(e, cond)) buffs.push({ ...toBuff(e, e.kind, v), passive: true });
+      if (v && v.value !== 0 && v.turns === -1 && e.target === 'self' && isBuffKind(e.kind) && keeps(svt, e) && effectActive(e, cond)) buffs.push({ ...toBuff(e, e.kind, v), passive: true });
     }
     // Append 3: a permanent self ATK up vs a class (passive: cannot be removed).
     if (a3 > 0 && !castBlocked) for (const e of m.svt.append3 ?? []) {
@@ -787,7 +792,7 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
       }
       if (e.kind === 'gainNp') gauge = charge(m.npLv, gauge, v.value);
       // An entry trigger's buff is an ordinary (removable) buff, as in game.
-      else if (isBuffKind(e.kind) && !castBlocked) buffs.push(e.entry ? toBuff(e, e.kind, v) : { ...toBuff(e, e.kind, v), passive: true });
+      else if (isBuffKind(e.kind) && keeps(svt, e) && !castBlocked) buffs.push(e.entry ? toBuff(e, e.kind, v) : { ...toBuff(e, e.kind, v), passive: true });
     }
     return {
       key: m.key, svt, lv: m.lv, npLv: m.npLv, skillLv: [...m.skillLv],
@@ -811,7 +816,7 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
       if (!reach || (e.holderTraits && !u.svt.traits.some((t) => e.holderTraits!.includes(t)))) return;
       if (e.kind === 'gainNp') {
         if (!e.onField) units[i] = { ...u, gauge: charge(u.npLv, u.gauge, v.value) };
-      } else if (isBuffKind(e.kind) && !castBlocked) {
+      } else if (isBuffKind(e.kind) && keeps(u.svt, e) && !castBlocked) {
         const b = toBuff(e, e.kind, v);
         (u.buffs as Buff[]).push(e.onField ? { ...b, src: holder, passive: true } : e.entry ? b : { ...b, passive: true });
       }

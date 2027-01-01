@@ -58,7 +58,8 @@ const NO_MC: CompactMC = { id: 0, name: 'none', skills: [], unsupported: [] };
 function lookOf(raw: any, s: CorpusSvt): any {
   const at = (x: any) => x?.ascension?.[s.limitCount] ?? x?.costume?.[s.limitCount];
   const traits = at(raw.ascensionAdd?.individuality), attribute = at(raw.ascensionAdd?.attribute);
-  return { ...raw, ...(traits?.length && { traits }), ...(attribute && { attribute }) };
+  // Nothing left to choose (engine/looks.ts).
+  return { ...raw, ascensionAdd: undefined, ...(traits?.length && { traits }), ...(attribute && { attribute }) };
 }
 
 /** Keeps the skill and NP versions the team used (as chaldea-golden.test.ts pins them). */

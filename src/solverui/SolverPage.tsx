@@ -38,7 +38,7 @@ import type { Tab } from './ServantPicker';
 import { DEFAULT_MAX_S, isUsable, noSolutionKind, oneSupport, takesSupport } from './picker';
 import { Guide, guideShown, hideGuide } from './Guide';
 import { PlayMode } from './PlayMode';
-import { MarginBars, TurnSteps } from './TurnSteps';
+import { LookNotes, MarginBars, TurnSteps } from './TurnSteps';
 import { FaceIcon } from '../app/ServantIcon';
 import { toFgaCommand } from '../fga/command';
 import { toFgaConfig } from '../fga/config';
@@ -189,9 +189,9 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
     if (s.kind !== 'support' && s.kind !== 'roster') return null;
     const o = owned.find((x) => x.collectionNo === s.collectionNo);
     // "r" = one of the user's own, "g" = one they do not have, "s" = the friend's.
-    if (s.stats) return ownedToMember({ ...s.stats, collectionNo: svt.collectionNo, grand: canBeGrand(svt.className, data.constants) ? s.stats.grand : undefined, score: s.kind === 'roster' ? o?.score : undefined }, svt, s.kind === 'support' ? `s${i}` : `${o ? 'r' : 'g'}${svt.collectionNo}`, ceOf(s), s.form);
-    if (s.kind === 'support') return supportMember(svt, `s${i}`, ceOf(s), s.form);
-    return o ? ownedToMember(o, svt, `r${svt.collectionNo}`, ceOf(s), s.form) : supportMember(svt, `g${svt.collectionNo}`, ceOf(s), s.form);
+    if (s.stats) return ownedToMember({ ...s.stats, collectionNo: svt.collectionNo, grand: canBeGrand(svt.className, data.constants) ? s.stats.grand : undefined, score: s.kind === 'roster' ? o?.score : undefined }, svt, s.kind === 'support' ? `s${i}` : `${o ? 'r' : 'g'}${svt.collectionNo}`, ceOf(s), s.form, s.look);
+    if (s.kind === 'support') return supportMember(svt, `s${i}`, ceOf(s), s.form, s.look);
+    return o ? ownedToMember(o, svt, `r${svt.collectionNo}`, ceOf(s), s.form, s.look) : supportMember(svt, `g${svt.collectionNo}`, ceOf(s), s.form, s.look);
   };
 
   const locked = slots.map(memberOf);
@@ -294,7 +294,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
         const svt = data.servants.get(no);
         const o = owned.find((x) => x.collectionNo === no);
         if (!svt) return [];
-        return [add(tab === 'roster' && o ? ownedToMember(o, svt, `r${no}`, ceOf(s), s.form) : supportMember(svt, tab === 'roster' ? `g${no}` : `l${i}-${no}`, ceOf(s), s.form))];
+        return [add(tab === 'roster' && o ? ownedToMember(o, svt, `r${no}`, ceOf(s), s.form, s.look) : supportMember(svt, tab === 'roster' ? `g${no}` : `l${i}-${no}`, ceOf(s), s.form, s.look))];
       });
       const acSlots: Slot[] = slots.flatMap((s, i): Slot[] => (locked[i] ? [{ locked: locked[i]! }]
         : s.kind === 'free' ? [{ free: true }] : s.kind === 'supportAuto' ? [{ support: true }]
@@ -406,7 +406,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
       const key = keys.shift(), m = key !== undefined ? at(key) : undefined;
       if (key === undefined || !m) return emptySlot();
       if (locked[i]?.key === key) return putCe(m.ce && !locked[i]!.ce ? { ...s, ceNo: m.ce.collectionNo, ceLv: m.ceLv, ceMlb: m.ceMlb } : s, h, key);
-      return putCe({ kind: isSupportKey(key) ? 'support' : 'roster', collectionNo: m.svt.collectionNo, ceNo: m.ce?.collectionNo ?? null, ceLv: m.ceLv, ceMlb: m.ceMlb, ...(s.form && { form: s.form }) }, h, key);
+      return putCe({ kind: isSupportKey(key) ? 'support' : 'roster', collectionNo: m.svt.collectionNo, ceNo: m.ce?.collectionNo ?? null, ceLv: m.ceLv, ceMlb: m.ceMlb, ...(s.form && { form: s.form }), ...(s.look !== undefined && { look: s.look }) }, h, key);
     }));
   };
   const putCe = (s: SlotState, h: CeHint | undefined, key: string | undefined): SlotState => {
@@ -585,6 +585,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
         {f.need === true && !f.team && <p className="text-xs text-emerald-300">{name(tk.find(isSupportKey))}: {t.friendAny}</p>}
         {f.need && f.need !== true && (
           <p className="rounded border border-amber-400/50 bg-amber-950/30 px-2 py-1 text-xs text-amber-200">{t.friendNeeds(name(tk.find(isSupportKey)), ceList(f.need))}</p>)}
+        <LookNotes team={tk.filter((k) => !f.spare?.includes(k)).map(unit)} mc={run.mc} name={name} />
         <TurnSteps turns={steps()} unit={unit} enemyAt={enemyAt} hold={hold} />
         <button type="button" onClick={() => setPlaying({ turns: steps(), unit, name, enemyAt, hold, mcName: run.mc.name, title: run.quest })} className="btn-primary min-h-11 w-full py-1.5 text-sm">▶ {tt.play.open}</button>
         {showText && (
@@ -793,6 +794,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
             <p className="font-semibold text-amber-200">{t.closestTitle((closest.missingPct * 100).toFixed(1))}</p>
             <p className="text-xs text-night-300">{t.closestNote}</p>
             {saveBtn('closest', () => saveResult('closest', [...run.front, ...run.back], run.front, run.back, { kind: 'closest', c: closest }))}
+            <LookNotes team={[...run.front, ...run.back].map(unit)} mc={run.mc} name={name} />
             <TurnSteps turns={describeTurns(closest.turns, run.front, run.back, run.mc, (k) => unit(k)?.svt.collectionNo)} unit={unit}
               enemyAt={(tn, slot) => run.slotNames[tn]?.[slot]} />
           </div>

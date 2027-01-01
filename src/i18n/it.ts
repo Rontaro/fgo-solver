@@ -216,6 +216,13 @@ export const it: Messages = {
     startForm: 'Forma iniziale',
     formLow: 'Prima forma (ascensione 1-2)',
     formHigh: 'Forma finale (ascensione 3-4)',
+    look: 'Aspetto',
+    lookAuto: 'Automatico (la migliore ascensione)',
+    lookFriend: 'Sconosciuto (nessun bonus contato)',
+    lookArt: (n: string) => `Immagine di ascensione ${n}`,
+    lookCostume: (n: number) => `Costume ${n}`,
+    lookAbout: 'Alcune skill funzionano solo su un servant mostrato con una certa immagine o costume.',
+    lookUse: (name: string, look: string) => `Mostra ${name} con: ${look}. I bonus contati qui ne hanno bisogno.`,
     frontLine: 'Prima linea',
     backLine: 'Seconda linea',
     kinds: {

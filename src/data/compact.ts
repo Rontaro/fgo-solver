@@ -3,7 +3,7 @@ import { FORM_HIDES, formOfLimit, type FormHides } from './forms.ts';
 import { ANY_DEBUFF, PIERCE, STATUS_TRAITS, SURE } from './status.ts';
 import type {
   EventBonus, Card, Effect, EffectKind, TargetKind, Skill, NoblePhantasm,
-  CompactServant, CompactCE, CompactMC, CritUp, Points, LevelVal, EventPassive, Deferred, PartUnsupported, Farm, FarmKind } from './types';
+  CompactServant, CompactCE, CompactMC, CritUp, Look, Points, LevelVal, EventPassive, Deferred, PartUnsupported, Farm, FarmKind } from './types';
 
 // Raw Atlas Academy input is untyped JSON: `any` on the input side only.
 //
@@ -1856,6 +1856,18 @@ function crossTarget(svt: any, others: Map<number, any> | undefined): any | null
 const traitsOf = (svt: any, now = Date.now() / 1000): number[] => [...new Set<number>([...svt.traits.map((t: any) => t.id),
   ...(svt.traitAdd ?? []).filter((a: any) => !a.eventId && a.condType === 'none' && a.limitCount === -1 && a.startedAt <= now && now < a.endedAt)
     .flatMap((a: any) => a.trait.map((t: any) => t.id))])];
+/** Its arts with traits of their own (Look). */
+function looksOf(svt: any): Look[] {
+  const own = new Set(traitsOf(svt)), { ascension = {}, costume = {} } = svt.ascensionAdd?.individuality ?? {}, out: Look[] = [];
+  const add = (id: string, ts: any[], isCostume: boolean) => {
+    const traits = ts.map((t) => t.id).filter((t) => !own.has(t)).sort((a, b) => a - b);
+    const same = !isCostume && out.find((l) => l.traits.join() === traits.join());
+    if (same) same.ids.push(Number(id)); else if (traits.length) out.push({ ids: [Number(id)], ...(isCostume && { costume: true as const }), traits });
+  };
+  for (const [id, ts] of Object.entries<any[]>(ascension)) add(id, ts, false);
+  for (const [id, ts] of Object.entries<any[]>(costume)) add(id, ts, true);
+  return out;
+}
 /** Functions that only fill the servant's own gauge (Points): they do nothing else. */
 const addsPoints = (f: any) => f.funcType === 'addBattlePoint' && f.funcTargetType === 'self' && (f.svals ?? []).every((v: any) => (v.BattlePointValue ?? 0) >= 0);
 function fillsPoints(f: any, triggers?: TriggerLookup): boolean {
@@ -2032,7 +2044,7 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     ...(castBlock.size && { castBlockTraits: [...castBlock] }),
     ...((b) => (b.length ? { eventBonus: b } : {}))(servantBonusesOf(svt)),
     ...(losesHp && Array.isArray(svt.hpGrowth) && { hp: svt.hpGrowth }),
-    ...(forms && { forms }),
+    ...(forms ? { forms } : ((looks) => looks.length > 0 && { looks })(looksOf(svt))),
     ...(cross && forms && { form: 'low' as const, formLocked: true as const }),
   };
 }
