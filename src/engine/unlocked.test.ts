@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { CompactMC, CompactServant, Effect, Skill } from '../data/types';
+import { toFgaCommand } from '../fga/command';
 import { solve } from '../solver/solve';
-import { fireNp } from './np';
+import { describeTurns } from '../solverui/members';
+import { deathChances, fireNp } from './np';
+import { lookFor } from './looks';
 import { endTurn, initBattle, nextWave, useSkill, type Enemy, type Quest, type TeamMember } from './state';
 import { altria, constants, kaleidoscope, mcCombat, member } from './test-helpers';
 
@@ -131,5 +134,83 @@ describe('rules of single kits', () => {
     const most = dealt(useSkill(s, 'u', 2));
     const mc = { ...mcCombat, skills: [] }, run = (hp: number) => solve([member(svt, 'u', full)], mc, 10, quest(1, hp), constants, { maxMs: 5000 }).solutions.length;
     expect([run(most) > 0, run(most + 1)]).toEqual([true, 0]);
+  });
+
+  it('a debuff on one enemy among several is aimed, by the engine and by the solver (Carmilla S2)', () => {
+    const svt = kit({ skills: [skill(1, [fx('defDown', 'enemy', 500)])] }), quest = q([foe(1e9), foe(2e9), foe(1e9)]);
+    const s = at([member(svt, 'u', full)], quest), hit = (x: typeof s) => { const r = fireNp(x, 'u').state; return x.enemies.map((e, i) => e.hp - r.enemies[i]!.hp); };
+    const base = hit(s), aimed = hit(useSkill(s, 'u', 1, undefined, undefined, undefined, 1));
+    expect(hit(useSkill(s, 'u', 1))).toEqual(base); // not aimed: not guessed
+    expect([aimed[0], aimed[2]]).toEqual([base[0], base[2]]);
+    expect(aimed[1]).toBeGreaterThan(base[1]!);
+    expect(() => useSkill(s, 'u', 1, undefined, undefined, undefined, 5)).toThrow('not alive');
+    const r = solve([member(svt, 'u', full)], { ...mcCombat, skills: [] }, 10, q([foe(base[0]), foe(aimed[1]), foe(base[2])]), constants, { maxMs: 5000 });
+    expect(r.solutions[0]?.turns).toEqual([[{ kind: 'skill', unit: 'u', num: 1, aim: 1 }, { kind: 'np', unit: 'u' }]]);
+    // What the player follows, and the FGA command, tap the enemy first.
+    expect(describeTurns(r.solutions[0]!.turns, ['u'], [], mcCombat)[0]!.map((x) => x.kind)).toEqual(['target', 'skill', 'np']);
+    expect(toFgaCommand(r.solutions[0]!, [member(svt, 'u', full)])).toBe('t2a4');
+  });
+
+  it('a passive for a field counts there only (Phantasmoon), and wakes when somebody brings it', () => {
+    const svt = kit({ passives: [fx('atkUp', 'self', 200, { lv: lv(200, -1), whenField: [2884] })] }), on = (fieldTraits: number[]) => ({ ...q([foe()]), fieldTraits });
+    const bare = dealt(at([member(svt, 'u', full)], on([]))), dark = dealt(at([member(svt, 'u', full)], on([2884])));
+    expect(dark).toBeGreaterThan(bare);
+    const louhi = kit({ skills: [skill(1, [fx('addField', 'self', 1, { addTraits: [2884] })])] });
+    expect(dealt(useSkill(at([member(svt, 'u', full), member(louhi, 'l')], on([])), 'l', 1))).toBe(dark);
+  });
+
+  it('a passive for a class counts once she has it (Kazuradrop)', () => {
+    const own = [skill(1, [fx('ownClass', 'self', 1)])], up = fx('powerUp', 'self', 750, { lv: lv(750, -1), asClass: 'lancer', opTraits: [7] });
+    const on = (passives: Effect[], change: boolean) => { const s = at([member(kit({ skills: own, passives }), 'u', full)], q([foe(1e9, { traits: [7] })])); return dealt(change ? useSkill(s, 'u', 1) : s); };
+    expect(on([up], false)).toBe(on([], false));
+    expect(on([up], true)).toBeGreaterThan(on([], true));
+  });
+
+  it('a DEF down beside a sleep does not land on who cannot be put to sleep (Abigail (Summer) S1)', () => {
+    const svt = kit({ skills: [skill(1, [fx('defDown', 'enemy', 500, { beside: [3010, 3066] })])] }), on = (over: Partial<Enemy>) => dealt(useSkill(at([member(svt, 'u', full)], q([foe(1e9, over)])), 'u', 1));
+    expect(on({})).toBeGreaterThan(on({ immune: [3010] }));
+  });
+
+  it('a skill that needs stars, then one that needs the trait it gives (Moriarty)', () => {
+    const svt = kit({ skills: [skill(1, [fx('gainStar', 'self', 20)]), skill(2, [fx('mark', 'ptOther', 1, { buffTraits: [304] })], { needs: { stars: 10 } }), skill(3, [fx('atkUp', 'ptOther', 500, { holderTraits: [304] })])] });
+    const team = [member(svt, 'm'), member(mate, 'u', full)], mc = { ...mcCombat, skills: [] };
+    const most = dealt([1, 2, 3].reduce((s, n) => useSkill(s, 'm', n as 1 | 2 | 3), at(team)));
+    expect(solve(team, mc, 10, q([foe(most)]), constants, { maxMs: 5000 }).solutions[0]?.actions).toBe(3);
+  });
+
+  it('instant death: the chance, the enemy it asks for, and who is a boss', () => {
+    const deaths = (d: object) => ({ ...altria.np!, deaths: [d] }) as never, rate = (n: number) => ({ rate: Array(5).fill(n) });
+    expect(deathChances(deaths(rate(1000)), 0, 1, { death: 500, traits: [] }, 0)).toEqual([500]);
+    expect(deathChances(deaths(rate(1000)), 0, 1, { death: 500, traits: [] }, 400)).toEqual([700]);
+    expect(deathChances(deaths({ ...rate(1000), traits: [9] }), 0, 1, { death: 500, traits: [] }, 0)).toEqual([]);
+    expect(deathChances(deaths(rate(1000)), 0, 1, { traits: [] }, 0)).toEqual([]);
+    const svt = kit({ np: np([], { deaths: [rate(1000)] }) });
+    expect(fireNp(at([member(svt, 'u', full)], q([foe(1e9, { death: 1000 })])), 'u').killedAll).toBe(true);
+    expect(fireNp(at([member(svt, 'u', full)], q([foe(1e9, { death: 900 })])), 'u').killedAll).toBe(false);
+  });
+
+  it('debuff success rate up makes one land on an enemy with a small resistance', () => {
+    const on = (up: number) => { const svt = kit({ skills: [skill(1, [fx('defDown', 'enemyAll', 500)])], passives: up ? [fx('debuffUp', 'self', up, { lv: lv(up, -1) })] : [] });
+      return dealt(useSkill(at([member(svt, 'u', full)], q([foe(1e9, { noDebuff: true, resist: 200 })])), 'u', 1)); };
+    expect(on(200)).toBeGreaterThan(on(0));
+    expect(on(100)).toBe(on(0));
+  });
+});
+
+describe('the art a servant is shown in', () => {
+  const looks = [{ ids: [0], traits: [9001] }, { ids: [1, 2], traits: [9002] }, { ids: [11], costume: true as const, traits: [9003] }];
+  const giver = (trait: number) => member(kit({ skills: [skill(1, [fx('atkUp', 'ptAll', 200, { holderTraits: [trait] })])] }), 'g');
+  const u = (over: object = {}) => member(kit({ looks }), 'u', { ...full, ...over });
+  it('is the one the party gets the most from, never a costume, and not a friend\'s', () => {
+    const look = (m: TeamMember, trait: number) => lookFor(m, [m, giver(trait)], mcCombat);
+    expect(look(u(), 9002)).toEqual({ look: looks[1], gains: true });
+    expect(look(u(), 9001)).toEqual({ look: looks[0], gains: true });
+    expect(look(u(), 9003)).toBeNull();
+    expect(look(u({ look: 11 }), 9003)).toEqual({ look: looks[2], gains: true });
+    expect(look(u({ support: true }), 9002)).toBeNull();
+  });
+  it('counts in the battle', () => {
+    const hit = (trait: number) => dealt(useSkill(at([u(), giver(trait)]), 'g', 1));
+    expect(hit(9002)).toBeGreaterThan(hit(999));
   });
 });

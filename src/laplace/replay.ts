@@ -6,11 +6,11 @@
  */
 import { compactServant, type PartDrops, type TriggerLookup } from '../data/compact';
 import { FORM_HIDES, formOfLimit, inForm } from '../data/forms';
-import type { CompactCE, CompactMC, CompactServant, Constants } from '../data/types';
+import type { CompactCE, CompactMC, CompactServant, Constants, Effect } from '../data/types';
 import { fireNp } from '../engine/np';
 import { questFromAtlas, type RawQuest } from '../engine/quest';
 import {
-  chooseTarget, endTurn, initBattle, nextWave, skillEffects, useMc, useSkill,
+  chooseTarget, endTurn, initBattle, livingSlots, nextWave, skillEffects, useMc, useSkill,
   type BattleState, type Quest, type TeamMember,
 } from '../engine/state';
 import type { Step } from '../solver/solve';
@@ -159,14 +159,17 @@ export function replayTeam(t: CorpusTeam, b: Built, constants: Constants): Repla
       if (a.type === 'skill') {
         const slot = aim(a.options?.enemyTarget);
         if (slot !== undefined) s = chooseTarget(s, slot);
+        // Shown only where it matters: with one enemy there is nothing to choose.
+        const aim1 = (es: readonly Effect[]) => (slot !== undefined && livingSlots(s).length > 1 && es.some((e) => e.target === 'enemy' || e.kind === 'ownClass') ? slot : undefined);
         if (a.svt === null || a.svt === undefined) {
           const skill = mc.skills[a.skill ?? 0];
           if (!skill) return fail(`MC skill ${(a.skill ?? 0) + 1} missing`);
           const target = skill.effects.some((e) => e.target === 'ptOne') ? keyAt(a.options?.playerTarget) : undefined;
           const sw = skill.effects.some((e) => e.kind === 'orderChange') ? swaps.shift() as [number, number] | undefined : undefined;
           const swap: [number, number] | undefined = sw && [fi(sw[0]), bi(sw[1])];
-          s = useMc(s, a.skill ?? 0, mc, mcLv, target, swap);
-          cur.push({ kind: 'mc', num: (a.skill ?? 0) + 1, ...(target && { target }), ...(swap && { swap }) });
+          const foe = aim1(skill.effects);
+          s = useMc(s, a.skill ?? 0, mc, mcLv, target, swap, foe);
+          cur.push({ kind: 'mc', num: (a.skill ?? 0) + 1, ...(foe !== undefined && { aim: foe }), ...(target && { target }), ...(swap && { swap }) });
         } else {
           const u = s.front[fi(a.svt)];
           if (!u) return fail(`no servant in slot ${a.svt}`);
@@ -183,8 +186,9 @@ export function replayTeam(t: CorpusTeam, b: Built, constants: Constants): Repla
           }
           const effects = opt ? skillEffects(skill) : skill.effects;
           const target = effects.some((e) => e.target === 'ptOne') ? keyAt(a.options?.playerTarget) : undefined;
-          s = useSkill(s, u.key, num, target, opt, type);
-          cur.push({ kind: 'skill', unit: u.key, num, ...(target && { target }), ...(opt && { opt: true as const }), ...(type !== undefined && { pick: type }) });
+          const foe = aim1(effects);
+          s = useSkill(s, u.key, num, target, opt, type, foe);
+          cur.push({ kind: 'skill', unit: u.key, num, ...(foe !== undefined && { aim: foe }), ...(target && { target }), ...(opt && { opt: true as const }), ...(type !== undefined && { pick: type }) });
         }
         continue;
       }

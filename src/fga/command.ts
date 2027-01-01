@@ -14,7 +14,8 @@ import type { Solution } from '../solver/solve';
  * FGA keeps only the last NP group of a turn (AutoSkill.execute), so the NPs
  * are written together at the end, after at most one enemy target: the one of
  * the first single-target NP. The attack itself is implied (FGA fills the rest
- * of the turn with face cards).
+ * of the turn with face cards). A skill aimed at one of several enemies
+ * (Step.aim) has its enemy target just before it.
  *
  * A skill with a star-cost option (Kukulcan) opens a two-button choice in
  * game: FGA's special targets [Ch2A] (do not expend) / [Ch2B] (expend), after
@@ -36,7 +37,10 @@ export function toFgaCommand(solution: Solution & { hold?: { wave: number } }, t
   };
   return solution.turns.map((steps, turn) => {
     let out = '', nps = '', enemy = '';
+    // The enemy tapped: kept until another one is.
+    let aimed = -1;
     for (const s of steps) {
+      if (s.kind !== 'np' && s.aim !== undefined && s.aim !== aimed) { aimed = s.aim; out += `t${aimed + 1}`; }
       if (s.kind === 'skill') {
         const p = pos(s.unit);
         if (p < 0) throw new Error(`unit ${s.unit} not on the front line`);

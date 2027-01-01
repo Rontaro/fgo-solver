@@ -80,7 +80,7 @@ export function describeTurns(turns: Step[][], front: (string | null)[], back: (
     // The engine records the turn's single enemy target on the turn's first NP step.
     if (s.kind === 'np') return s.targetIndex !== undefined
       ? [{ kind: 'target', slot: s.targetIndex }, { kind: 'np', unit: s.unit }] : [{ kind: 'np', unit: s.unit }];
-    return [one(s)];
+    return [...(s.aim !== undefined ? [{ kind: 'target' as const, slot: s.aim }] : []), one(s)];
   }
   function one(s: Step): TurnItem {
     if (s.kind === 'skill') return { kind: 'skill', unit: s.unit, num: s.num ?? 1, ...(s.target && { target: s.target }), ...(s.opt && { opt: true as const }), ...(s.pick !== undefined && { pick: s.pick }) };

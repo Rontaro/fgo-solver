@@ -53,14 +53,16 @@ export function bruteMinActions(team: readonly TeamMember[], mc: CompactMC, mcLv
         const id = u.key + sk.num;
         if (done.has(id) || u.cd[sk.num - 1] > 0) continue;
         const tg = sk.effects.some((e) => e.target === 'ptOne' || e.branch) ? frontKeys(s) : [undefined];
-        const opts = tg.map((t) => (x: BattleState) => castSkill(x, u.key, sk.num, t));
+        const opts = tg.map((t) => (x: BattleState, aim?: number) => castSkill(x, u.key, sk.num, t, undefined, undefined, aim));
         // The NP type a skill asks for.
-        if (sk.effects.some((e) => e.kind === 'npType')) opts.push(...typesOf(u.svt).filter((y) => y.np).flatMap((y) => tg.map((t) => (x: BattleState) => castSkill(x, u.key, sk.num, t, false, y.pick))));
+        if (sk.effects.some((e) => e.kind === 'npType')) opts.push(...typesOf(u.svt).filter((y) => y.np).flatMap((y) => tg.map((t) => (x: BattleState, aim?: number) => castSkill(x, u.key, sk.num, t, false, y.pick, aim))));
         // A free choice.
-        for (const o of sk.options ?? []) opts.push(...tg.map((t) => (x: BattleState) => castSkill(x, u.key, sk.num, t, false, o.pick)));
+        for (const o of sk.options ?? []) opts.push(...tg.map((t) => (x: BattleState, aim?: number) => castSkill(x, u.key, sk.num, t, false, o.pick, aim)));
         // The star-cost option (castSkill throws without the stars).
-        if (sk.starOption) opts.push(...tg.map((t) => (x: BattleState) => castSkill(x, u.key, sk.num, t, true)));
-        res.push({ id, opts });
+        if (sk.starOption) opts.push(...tg.map((t) => (x: BattleState, aim?: number) => castSkill(x, u.key, sk.num, t, true, undefined, aim)));
+        // Aimed at each of the enemies, when something in it hits one.
+        const aims = [...sk.effects, ...(sk.options ?? []).flatMap((o) => o.effects), ...(sk.starOption?.effects ?? [])].some((e) => e.target === 'enemy' || e.kind === 'ownClass') && livingSlots(s).length > 1 ? livingSlots(s) : [undefined];
+        res.push({ id, opts: aims.flatMap((aim) => opts.map((o) => (x: BattleState) => o(x, aim))) });
       }
     }
     for (const i of plainMcs) {

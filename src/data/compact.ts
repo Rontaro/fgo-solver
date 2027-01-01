@@ -642,13 +642,34 @@ function holderCond(f: any): { f: any; holderTraits?: number[] } {
  * condition is removed and returned as Effect.whenField (the buff sleeps while
  * the field lacks it).
  */
-function fieldCond(f: any, ownFields?: Set<number>): { f: any; whenField?: number[] } {
+function fieldCond(f: any, ownFields?: Set<number>): { f: any; whenField?: number[]; asClass?: string } {
   const b = f.buffs?.[0];
-  const t = b?.script?.INDIVIDUALITIE?.id;
-  if (!ownFields || typeof t !== 'number' || !ownFields.has(t) || (f.functvals ?? []).length
+  const t = b?.script?.INDIVIDUALITIE, field = typeof t?.id === 'number' && !t.negative && (ownFields?.has(t.id) || FIELD_TRAITS.has(t.id));
+  const asClass = ownFields?.has(CLASS_CHANGES) && typeof t?.id === 'number' && !t.negative ? CLASS_BY_TRAIT[t.id] : undefined;
+  if ((!field && !asClass) || (f.functvals ?? []).length
     || !Object.keys(b.script).every((k: string) => k === 'INDIVIDUALITIE' || k === 'ProgressSelfTurn')) return { f };
   const { INDIVIDUALITIE: _i, ...rest } = b.script;
-  return { f: { ...f, buffs: [{ ...b, script: rest }, ...f.buffs.slice(1)] }, whenField: [t] };
+  return { f: { ...f, buffs: [{ ...b, script: rest }, ...f.buffs.slice(1)] }, ...(field ? { whenField: [t.id] } : { asClass }) };
+}
+/** The fields a quest can have (sunlight, shore, forest, burning, city, imaginary space, castle, air, darkness, heaven, hell). */
+const FIELD_TRAITS = new Set([2038, 2039, 2073, 2121, 2392, 2730, 2829, 2878, 2884, 2949, 2950]);
+/** In ConvOpts.ownFields: a skill of the servant changes its class (ownClass), so its own class is a condition too. */
+const CLASS_CHANGES = -1;
+const CLASS_BY_TRAIT: Record<number, string> = { 100: 'saber', 101: 'lancer', 102: 'archer', 103: 'rider', 104: 'caster', 105: 'assassin', 106: 'berserker', 108: 'ruler', 109: 'alterEgo', 110: 'avenger', 115: 'moonCancer', 117: 'foreigner', 120: 'pretender' };
+
+/**
+ * An enemy's DEF down that counts while it is in a state (INDIVIDUALITIE: asleep, charmed) the same skill has just put it in
+ * for sure (Abigail (Summer) S1): the condition goes when the state lasts as long, or the DEF down is spent by the first hit,
+ * which is what ends a sleep.
+ */
+function inState(f: any, funcs: any[]): any {
+  const b = f.buffs?.[0], t = b?.script?.INDIVIDUALITIE;
+  if (b?.type !== 'downDefence' || !t || t.negative || !Object.keys(b.script).every((k: string) => k === 'INDIVIDUALITIE')) return f;
+  const by = funcs.slice(0, funcs.indexOf(f)).find((g) => g.funcTargetType === f.funcTargetType && g.funcTargetTeam !== 'player' && g.buffs?.[0]?.vals?.some((v: any) => v.id === t.id)
+    && !g.functvals?.length && g.svals?.length === f.svals?.length && g.svals.every((v: any, i: number) => (v.Rate ?? 1000) >= 1000 && !isChancy(v)
+      && (f.svals[i].Count === 1 || (!g.buffs[0].script?.DamageRelease && (v.Turn ?? -1) >= (f.svals[i].Turn ?? 99)))));
+  if (!by) return f;
+  return { ...f, buffs: [{ ...b, script: {} }, ...f.buffs.slice(1)], beside: by.buffs[0].vals.map((v: any) => v.id) };
 }
 
 /**
@@ -1123,7 +1144,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
   // Where the effects of each function start: the ones for the first other ally only are marked at the end.
   const from: number[] = [];
   for (const g0 of funcs) {
-    const f0 = fieldBuff(g0, funcs);
+    const f0 = inState(fieldBuff(g0, funcs), funcs);
     from.push(out.length);
     const pt: number[] = (f0.traitVals ?? []).map((t: any) => t.id);
     if (pulled.size && f0.funcTargetType === 'self' && pt.length === 1 && pulled.has(pt[0])) {
@@ -1154,7 +1175,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     // Skills, NPs, Mystic Codes: functvals on an ally target (Mary Anning S1:
     // female or unknown gender; Ashiya Douman S3: by alignment) likewise, checked
     // by the engine on each target when the effect lands (allyCond).
-    const { f: fw, whenField } = fieldCond(markNorm(anyTraitOf(stripped.f)), opts.ownFields);
+    const { f: fw, whenField, asClass } = fieldCond(markNorm(anyTraitOf(stripped.f)), opts.ownFields);
     const gc = opts.start ? { f: fw } : grantedCond(fw, granted);
     const { f: f1, holderTraits } = opts.start ? holderCond(fw) : gc.holderTraits ? gc : allyCond(fw, opts.ownStates);
     if ((fw.funcType === 'addState' || fw.funcType === 'addStateShort') && fw.funcTargetTeam !== 'enemy') {
@@ -1403,6 +1424,8 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     if (onField) e.onField = true;
     if (holderTraits) e.holderTraits = holderTraits;
     if (whenField) e.whenField = whenField;
+    if (asClass) e.asClass = asClass;
+    if (f0.beside) e.beside = f0.beside;
     if (byAllies.allies) e.allies = byAllies.allies;
     if (opts.npExtras && sets.length === 5 && sets.some((s) => JSON.stringify(s) !== JSON.stringify(svals))) {
       e.oc = sets.map((s, i) => lvOf(s, setOk[i]));
@@ -2144,6 +2167,7 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     if (f.funcType === 'addFieldChangeToField') for (const v of f.svals ?? []) for (const t of v.FieldIndividuality ?? []) ownFields.add(t);
   }
   const ownStates = ownStatesOf([...svt.skills, ...svt.noblePhantasms], selfTraits);
+  if ((svt.skills ?? []).some((k: any) => k.functions.some((f: any) => f.buffs?.[0]?.type === 'overwriteBattleclass' && f.funcTargetType === 'self'))) ownFields.add(CLASS_CHANGES);
   const base: ConvOpts = { selfTraits, triggers, hpMin: svt.hpBase, ...(ownStates.size && { ownStates }), ...(cross && { crossTo: cross.id }), ...(ownFields.size && { ownFields }) };
   // A form change (e.g. Mélusine, Ptolemaios) swaps skills and NP: the highest
   // priority skill/NP picked below may only exist after it. Checked on every

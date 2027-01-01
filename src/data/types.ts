@@ -163,6 +163,10 @@ export interface Effect {
   then?: Effect[];
   /** ptOther: only the first of them on the field (Atlas ptSelfAnotherFirst: Miss Crane's NP). */
   first?: true;
+  /** A debuff that counts only beside a state the same skill puts on the enemy (Abigail (Summer) S1: asleep): the state's traits, which it may be immune to. */
+  beside?: number[];
+  /** Counts only while its holder is of this class (Kazuradrop's passive, once she has taken the class of an enemy: ownClass). */
+  asClass?: string;
   /** Skill with two outcomes (Atlas script condBranchSkillInfo): only when it is used on its caster, or on another. */
   branch?: 'self' | 'other';
   /** The value counts once per Mystic Code skill that is ready, at most this many (Kingprotea Alter's NP). */
