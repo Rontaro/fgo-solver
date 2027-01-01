@@ -4,7 +4,7 @@ import { npsOf, typesOf, withNp } from '../data/np-types';
 import { STATUS_TRAITS } from '../data/status';
 import { affKey, affinity, phaseAt, effectActive, isEnemyDebuff, debuffLands, layoutOf, skillEffects, usableServant, type BattleState, type Buff, type Enemy, type Quest, type Unit } from '../engine/state';
 import { npDamage } from '../engine/damage';
-import { deathChance, deathCounts, phaseRate, specificRate } from '../engine/np';
+import { canSlay, deathChances, deathCounts, phaseRate, specificRate } from '../engine/np';
 
 /*
  * Optimistic damage bound, used to prune the search. For each wave from the
@@ -63,10 +63,11 @@ export function statusMost(svts: readonly Unit['svt'][], mc: CompactMC, traits: 
 /** NPs per turn: 3 front units, each fires at most once (MAX_NP_PER_TURN in solve.ts). */
 const MAX_NPS = 3;
 
-type DmgKind = 'atkUp' | 'cardUp' | 'npDmgUp' | 'powerUp' | 'dmgPlus';
+type DmgKind = 'atkUp' | 'cardUp' | 'npDmgUp' | 'powerUp' | 'dmgPlus' | 'deathUp';
 /** Where each modifier is added up, per enemy; then our debuffs on it. */
-const FIELD: Record<DmgKind, number> = { atkUp: 0, cardUp: 1, npDmgUp: 2, powerUp: 3, dmgPlus: 4 };
-const DEF = 5, RES = 6, FIELDS = 7;
+const FIELD: Record<DmgKind, number> = { atkUp: 0, cardUp: 1, npDmgUp: 2, powerUp: 3, dmgPlus: 4, deathUp: 7 };
+/** DEATH: what makes an instant death likelier, on both sides. */
+const DEF = 5, RES = 6, DEATH = 7, FIELDS = 8;
 const isDmg = (k: string): k is DmgKind => k in FIELD;
 
 const reaches = (target: Effect['target'], caster: string | null, u: Unit) =>
@@ -263,7 +264,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
       // enemy (optimistic); the ones already on the wave's enemies count there.
       const putDebuff = (x: { kind: string; cards?: readonly string[]; rate?: number }, v: number, only = -1) => {
         if (!isEnemyDebuff(x.kind as Effect['kind']) || (x.cards && !x.cards.includes(np.card))) return;
-        const f = x.kind === 'defDown' ? DEF : RES;
+        const f = x.kind === 'defDown' ? DEF : x.kind === 'deathResDown' ? DEATH : RES;
         for (let i = 0; i < ne; i++) if ((only === i || (only < 0 && debuffLands(enemies[i]!, x)))) sum[i * FIELDS + f]! += v;
       };
       if (W === T) enemies.forEach((en, i) => { for (const d of en.debuffs ?? []) if (d.count !== 0) putDebuff(d, d.value, i); });
@@ -334,7 +335,8 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
           seMult: np.phase ? phaseRate(np, level, (tab) => maxRow(tab, u.npLv)) : specificRate(np, u.svt.traits, en, (tab) => maxRow(tab, u.npLv), u.svt.rarity, 'max', c.statusMost), dmgPlus: up(sum[o + 4]!) - (en.dmgCut ?? 0),
         });
         // Keep the strongest MAX_NPS, in order. An instant death that counts takes all it has.
-        for (let q = i * MAX_NPS, x = np.levels?.death && deathCounts(deathChance(np, level, en), en) ? Math.max(d, en.hp) : d; q < (i + 1) * MAX_NPS; q++) if (x > tops[q]!) { const y = tops[q]!; tops[q] = x; x = y; }
+        const slays = canSlay(np) && [1, 2, 3, 4, 5].some((oc) => deathChances(np, level, oc, en, sum[o + DEATH]!).some((p) => deathCounts(p, en)));
+        for (let q = i * MAX_NPS, x = slays ? Math.max(d, en.hp) : d; q < (i + 1) * MAX_NPS; q++) if (x > tops[q]!) { const y = tops[q]!; tops[q] = x; x = y; }
       }
     }
 

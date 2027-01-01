@@ -25,9 +25,10 @@ interface CachedData {
 }
 
 // Bumped when the compact format changes (2: face icons, quest spot names,
-// 3: servant rarity, 4: event bonuses + items.json, 5: quest levels, 6: face cards, 7: current NP id, max ATK / HP), so
+// 3: servant rarity, 4: event bonuses + items.json, 5: quest levels, 6: face cards, 7: current NP id, max ATK / HP,
+// 8: servants' own gauge, buff groups, instant death), so
 // data cached under the same Atlas hash is refetched.
-const SCHEMA = 7;
+const SCHEMA = 8;
 const cacheKey = (region: Region) => `data:v${SCHEMA}:${region}`;
 
 async function fetchJson<T>(region: Region, file: string, init?: RequestInit): Promise<T> {

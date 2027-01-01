@@ -6,7 +6,7 @@ import { ANY_DEBUFF, PIERCE, STATUS_TRAITS, SURE } from '../data/status';
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
 import { CARD_BUFF, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
-import { fireNp, ignoresInvincible } from '../engine/np';
+import { canSlay, fireNp, ignoresInvincible } from '../engine/np';
 import { npGainPerHit } from '../engine/npgain';
 import { cutUntil, damageBound, mcUpMost, statusMost, usesUntil, forDamage, type BoundCtx } from './bound';
 import type { UpgradeHints } from './upgrades';
@@ -851,6 +851,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
    */
   /** Felt by the whole party though put on one: its holder need not be one of those firing. */
   const forAll = (k: Effect['kind']) => k === 'mcValueUp' || k === 'subField';
+  /** Some enemy can die by instant death. */
+  const mortal = quest.waves.some((w) => w.some((en) => en.death));
   const helps = (e: { kind: Effect['kind']; cards?: readonly Card[] }, u: Unit): boolean =>
     // A stronger Mystic Code (Abigail (Santa), who has no NP of her own to buff) is felt by whoever it is cast on.
     e.kind === 'mcValueUp' ||
@@ -859,6 +861,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     // A unit with forms: either kit's NP (it may transform before firing).
     (u.svt.forms ? [u.svt.np, inForm(u.svt, u.svt.form === 'low' ? 'high' : 'low').np] : npsOf(u.svt)).some((np) => {
       if (!np || np.noDamage) return false;
+      if (e.kind === 'deathUp') return mortal && canSlay(np);
       if (e.cards && !e.cards.includes(np.card) && !cardAsked(e)) return false;
       if (e.kind === 'npGainUp' && np.card === 'buster') return false;
       return true;
@@ -903,6 +906,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
           continue;
         }
         if (!isEnemyDebuff(e.kind)) continue;
+        // Only for an instant death that could take one of them.
+        if (e.kind === 'deathResDown' && !(s.front.some((u) => !!u && npsOf(u.svt).some(canSlay)) && quest.waves.slice(s.wave).some((w) => w.some((en) => en.death)))) continue;
         const hit = e.target === 'enemyAll' ? s.field.filter((ei) => ei >= 0 && s.enemies[ei].hp > 0) : [soleTarget(s)].filter((ei) => ei >= 0);
         if (e.deferred && s.wave + 1 <= lastWave && team.some((m) => npsOf(m.svt).some((np) => !e.cards || e.cards.includes(np.card)))) relevant = true;
         if (!e.deferred && hit.some((ei) => debuffLands(s.enemies[ei], e)) && s.front.some((u) => !!u && npsOf(u.svt).some((np) => statusChecked.has(ANY_DEBUFF) || !e.cards || e.cards.includes(np.card)))) relevant = true;

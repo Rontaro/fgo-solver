@@ -7,11 +7,19 @@ import { MAX_STARS, addPoints, phaseAt, playCards, affKey, effectActive, applyEf
 
 /** Its NP hurts invincible enemies (a pierceInvincible buff on it). */
 const fromLevel = (u: Unit, level: number | undefined): boolean => level !== undefined && phaseAt(u.svt, u.points) >= level;
-/** Its chance (permille) to kill an enemy left standing with the instant death of its NP (NoblePhantasm.levels): rate x the enemy's death rate x (1 + death chance up). */
-export function deathChance(np: NoblePhantasm, level: number, t: Pick<Foe, 'death' | 'full'>): number {
-  const d = np.levels?.death;
-  return d && t.death && t.full === undefined ? Math.floor(d.rate * t.death * (1000 + (level >= d.from ? d.up : 0)) / 1e6) : 0;
+/**
+ * Its chances (permille) to kill an enemy left standing, one per instant death of its NP (NoblePhantasm.deaths, levels): rate x the
+ * enemy's death rate x (1 + up). up: the holder's chance up and the enemy's resistance down. Its resistance is in its death rate
+ * already (quest.ts), which with an up is less than the game gives (an under-estimate).
+ */
+export function deathChances(np: NoblePhantasm, level: number, ocLv: number, t: Pick<Foe, 'death' | 'full' | 'traits'>, up: number): number[] {
+  if (!t.death || t.full !== undefined) return [];
+  const of = (rate: number, more: number) => Math.floor(rate * t.death! * (1000 + up + more) / 1e6), d = np.levels?.death;
+  return [...(d ? [of(d.rate, level >= d.from ? d.up : 0)] : []),
+    ...(np.deaths ?? []).flatMap((x) => (!x.traits || x.traits.some((id) => t.traits.includes(id)) ? [of(x.rate[ocLv - 1]!, 0)] : []))];
 }
+/** Whether its NP can kill by instant death at all. */
+export const canSlay = (np: NoblePhantasm | null | undefined): boolean => !!np && (!!np.levels?.death || !!np.deaths);
 /** In the lines that need some luck (solver/likely.ts): an instant death at least this sure counts. */
 export const DEATH_FROM = 700;
 export const deathCounts = (chance: number, t: Pick<Foe, 'deathOdds'>): boolean => chance >= (t.deathOdds === undefined ? 1000 : DEATH_FROM);
@@ -134,6 +142,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   const used = new Set<Buff>();
   const enemies: Enemy[] = pre.enemies!.slice();
   const pierces = ignoresInvincible(u), level = phaseAt(u.svt, u.points), noDef = fromLevel(u, np.levels?.pierce);
+  const deathUp = u.buffs.reduce((a, b) => a + (b.kind === 'deathUp' ? b.value : 0), 0);
   let gauge = u.gauge;
   let minMargin = Infinity;
   for (const ti of targets) {
@@ -161,7 +170,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
       for (const h of hits) gauge = charge(npLv, gauge, npGainPerHit({ ...gain, overkill: h.overkill }));
     }
     enemies[ti] = t.full === undefined ? { ...consumeDebuffs(t, np.card), hp: hpLeft } : { ...consumeDebuffs(t, np.card), hp: t.hp - (t.full - hpLeft), full: hpLeft };
-    const kill = enemies[ti]!.hp > 0 && !t.invincible ? deathChance(np, level, t) : 0;
+    const kill = enemies[ti]!.hp > 0 && !t.invincible && canSlay(np) ? Math.max(0, ...deathChances(np, level, ocLv, t, deathUp + debuffSum(t, 'deathResDown', np.card))) : 0;
     if (kill && deathCounts(kill, t)) enemies[ti] = { ...enemies[ti]!, hp: 0, slain: true, ...(t.deathOdds !== undefined && { deathOdds: t.deathOdds * Math.min(1, kill / 1000) }) };
   }
 

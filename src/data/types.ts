@@ -89,6 +89,9 @@ export type EffectKind =
   // engine: DEF down (Atlas downDefence) and card resistance down
   // (downDefencecommandall, Effect.cards = the attacking cards it applies to).
   | 'defDown' | 'cardResDown'
+  // Instant death (NoblePhantasm.deaths): the holder's chance up (Atlas upGrantInstantdeath), an enemy's
+  // resistance down (upNonresistInstantdeath, one of Enemy.debuffs).
+  | 'deathUp' | 'deathResDown'
   // Critical stars (BattleState.stars), only read by star-cost skill options
   // (Skill.starOption): gainStar adds `value` stars now (skills) or for the
   // next turn (NPs); regainStar is a buff giving `value` stars at the end of
@@ -334,6 +337,11 @@ export interface NoblePhantasm {
    * What the NP also does from a level of that gauge on. pierce: ignores defence up and invincible; stars: for the next
    * turn; death: chance (permille) to kill what is left standing, times the enemy's own death rate, `up` more from a level on.
    */
+  /**
+   * Instant deaths on what its damage leaves standing: chance (permille) by overcharge, times the enemy's own death rate;
+   * traits: only enemies with one of these. Counted after the damage wherever the game puts them (fewer overkill hits: an under-estimate).
+   */
+  deaths?: { rate: number[]; traits?: number[] }[];
   levels?: { pierce?: number; stars?: { from: number; value: number }; death?: { rate: number; up: number; from: number } };
   /**
    * damageNpRare: specific rate `mult` when the rarity of the target enemy

@@ -49,6 +49,8 @@ const BUFF_KIND: Record<string, EffectKind> = {
   regainStar: 'regainStar',
   // NP gauge at each turn end (engine endTurn).
   regainNp: 'regainNp',
+  // Chance of instant death up (NoblePhantasm.deaths).
+  upGrantInstantdeath: 'deathUp',
 };
 // Functions we model. Only on allies.
 const FUNC_KIND: Record<string, EffectKind> = {
@@ -95,10 +97,10 @@ const IGNORED_BUFFS_ALLY = new Set([
   'pierceDefence',
   // Hit through special invincibility: only helps.
   'pierceSpecialInvincible',
-  // Crit damage taken / star absorption / instant-death odds and resist /
+  // Crit damage taken / star absorption / instant-death resist /
   // debuff resist down (demerit): crits, stars, enemy debuffs and death are out
   // of the model.
-  'downCriticalRateDamageTaken', 'downStarweight', 'upGrantInstantdeath', 'avoidInstantdeath',
+  'downCriticalRateDamageTaken', 'downStarweight', 'avoidInstantdeath',
   // Our own crit damage / star drop down (CE demerits): crits and stars are out of the model.
   'downCriticaldamage', 'downCriticalpoint',
   'downTolerance',
@@ -127,8 +129,8 @@ const IGNORED_BUFFS_ENEMY = new Set([
   'donotSkill', 'donotNoble', 'reduceHp',
   // Adds a trait to an enemy: we only miss supereffective/"vs trait" bonuses.
   'addIndividuality',
-  // Stronger DoT on the enemy / higher death chance on it: extra damage or
-  // kills we do not count.
+  // Stronger DoT on the enemy: extra damage we do not count. A higher death
+  // chance on it: counted when cast directly (ENEMY_DEBUFF_KIND).
   'upFuncHpReduce', 'upNonresistInstantdeath',
   // Enemy healing received down / blocked: we do not model enemy healing.
   'downGainHp', 'donotRecovery',
@@ -350,7 +352,7 @@ function classifyTrigger(f: any, t: string, side: Side, ctx: Ctx): Class {
 // Debuffs on enemies we model (EffectKind defDown / cardResDown), when cast
 // directly by our skills / NPs (not from inside trigger buffs).
 const statusTraitsOf = (f: any): number[] => (f.buffs?.[0]?.vals ?? []).map((t: any) => t.id).filter((id: number) => STATUS_TRAITS.has(id));
-const ENEMY_DEBUFF_KIND: Record<string, EffectKind> = { downDefence: 'defDown', downDefencecommandall: 'cardResDown' };
+const ENEMY_DEBUFF_KIND: Record<string, EffectKind> = { downDefence: 'defDown', downDefencecommandall: 'cardResDown', upNonresistInstantdeath: 'deathResDown' };
 
 function classify(f: any, ctx: Ctx = { depth: 0, flip: false }): Class {
   const side = sideOf(f, ctx);
@@ -1306,7 +1308,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
         if (self.length || op.length) { drop('holderTrait:' + c.kind); continue; }
         e.buffTraits = statusTraitsOf(f);
         if (sureRate > 1000) e.rate = sureRate;
-      } else if (c.kind === 'defDown' || c.kind === 'cardResDown') {
+      } else if (c.kind === 'defDown' || c.kind === 'cardResDown' || c.kind === 'deathResDown') {
         // On the enemy: ckOpIndv = the attacking card (or attacker traits),
         // ckSelfIndv = traits the enemy must have. Only card conditions are
         // modelled; any other condition drops the (helpful) debuff.
@@ -1329,7 +1331,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
           [a, Object.fromEntries(Object.entries(m).map(([d, x]: [string, any]) => [d, x.damageRate]))]));
         e.lv = e.lv.map((v) => ({ ...v, value: 1 })); // no Value in Atlas: 1 = active
       }
-      const onEnemy = c.kind === 'defDown' || c.kind === 'cardResDown' || c.kind === 'enemyStatus' || c.kind === 'enemyInvincible';
+      const onEnemy = c.kind === 'defDown' || c.kind === 'cardResDown' || c.kind === 'deathResDown' || c.kind === 'enemyStatus' || c.kind === 'enemyInvincible';
       if (op.length && !onEnemy) e.opTraits = op;
       if (op.length > 1 && ALL_MATCH.has(b.script?.checkIndvType)) {
         if (onEnemy) { drop('holderTrait:' + c.kind); continue; } // all of several cards: never
@@ -1603,6 +1605,7 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
     seMult: se ? ocs.map((oc) => oc.map((v) => v.Correction)) : undefined,
     seTraits: se ? [dmg.svals[0].Target] : undefined,
     ...(phase && { phase, levels: levelsOf(np, svt.battlePoints[0].id) }), ...(sum && { sum }),
+    ...(!phase && deathsOf(np)),
     ...(rare && { rare }),
     ...(state && { state }),
     hits: np.npDistribution,
@@ -1811,6 +1814,16 @@ function fillsPoints(f: any, triggers?: TriggerLookup): boolean {
   if (addsPoints(f)) return true;
   const ids = f.funcTargetType === 'self' ? triggerSkillIds(f) : [];
   return ids.length > 0 && ids.every((id) => { const fs: any[] = triggers?.get(id)?.functions ?? []; return fs.length > 0 && fs.every(addsPoints); });
+}
+/** The instant deaths of an NP (NoblePhantasm.deaths); one under a condition we cannot read is left out. */
+function deathsOf(np: any): Pick<NoblePhantasm, 'deaths'> {
+  const deaths = (np.functions as any[]).flatMap((f) => {
+    if (f.funcType !== 'instantDeath' || (f.funcTargetType !== 'enemy' && f.funcTargetType !== 'enemyAll') || f.funcTargetTeam === 'enemy' || f.funcquestTvals?.length || f.overWriteTvalsList?.length) return [];
+    const sets: any[][] = [f.svals, ...OC_SVALS.map((k) => f[k] ?? f.svals)], traits: number[] = (f.functvals ?? []).map((t: any) => t.id);
+    if (!sets.every((s) => s?.length && s.every((v) => Object.keys(v).every((k) => k === 'Rate') && v.Rate > 0)) || (f.functvals ?? []).some((t: any) => t.negative) || Object.keys(f.script ?? {}).some((k) => k !== 'funcIndividuality')) return [];
+    return [{ rate: sets.map((s) => Math.min(...s.map((v) => v.Rate))), ...(traits.length > 0 && { traits }) }];
+  });
+  return deaths.length ? { deaths } : {};
 }
 /** What its NP does from a level of the gauge on (NoblePhantasm.levels). */
 function levelsOf(np: any, gauge: number): NoblePhantasm['levels'] {

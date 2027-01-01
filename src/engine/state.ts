@@ -11,7 +11,7 @@ import type { CompactServant, CompactCE, CompactMC, Constants, Effect, EffectKin
  * table are shared between states, so cloning is cheap for the solver.
  */
 
-export type BuffKind = Extract<EffectKind, 'atkUp' | 'cardUp' | 'npDmgUp' | 'powerUp' | 'npGainUp' | 'ocUp' | 'dmgPlus' | 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar' | 'regainNp' | 'mcValueUp' | 'mark' | 'afterNp'>;
+export type BuffKind = Extract<EffectKind, 'atkUp' | 'cardUp' | 'npDmgUp' | 'powerUp' | 'npGainUp' | 'ocUp' | 'dmgPlus' | 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar' | 'regainNp' | 'mcValueUp' | 'mark' | 'afterNp' | 'deathUp'>;
 export interface Buff {
   readonly kind: BuffKind; readonly value: number; readonly turns: number; readonly count: number;
   readonly cards?: readonly Card[]; readonly opTraits?: readonly number[];
@@ -112,10 +112,10 @@ export interface Enemy {
  * still applies to (-1 = unlimited); cards: the attacking cards it applies to.
  */
 export interface EnemyDebuff {
-  readonly kind: 'defDown' | 'cardResDown'; readonly value: number; readonly count: number;
+  readonly kind: 'defDown' | 'cardResDown' | 'deathResDown'; readonly value: number; readonly count: number;
   readonly cards?: readonly Card[];
 }
-export const isEnemyDebuff = (k: EffectKind): k is EnemyDebuff['kind'] => k === 'defDown' || k === 'cardResDown';
+export const isEnemyDebuff = (k: EffectKind): k is EnemyDebuff['kind'] => k === 'defDown' || k === 'cardResDown' || k === 'deathResDown';
 
 /** Whether a debuff lands for sure: the enemy resists none, or less than what the debuff's Rate has above 100% (Chaldea: Rate - resist >= 1000). */
 export const debuffLands = (en: Pick<Enemy, 'noDebuff' | 'resist'>, e: Pick<Effect, 'rate'>): boolean =>
@@ -398,7 +398,7 @@ export const isHarmful = (e: Effect): boolean =>
   // classRel may lower a relation (Semiramis: Assassin vs Caster x1): harmful-capable.
   // transform may be worse (an AoE NP on a single boss): never forced either.
   (e.kind === 'lossNp' && !e.deferred) || e.kind === 'lossHp' || e.kind === 'selfDeath' || e.kind === 'retreat' || e.kind === 'allyDeath' || e.kind === 'classRel' || e.kind === 'transform' || e.kind === 'clearBuffs' || e.kind === 'removeTraitBuffs' || e.kind === 'subField' || e.kind === 'enemyInvincible' || CONTROL.has(e.kind) || e.lv.some((v) => v.value < 0);
-const MOD_FIELD: Record<Exclude<BuffKind, 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar' | 'regainNp' | 'mcValueUp' | 'mark' | 'afterNp'>, keyof Mods> = {
+const MOD_FIELD: Record<Exclude<BuffKind, 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar' | 'regainNp' | 'mcValueUp' | 'mark' | 'afterNp' | 'deathUp'>, keyof Mods> = {
   atkUp: 'atkMod', cardUp: 'cardMod', npDmgUp: 'npDmgMod', powerUp: 'powerMod',
   npGainUp: 'npGainMod', ocUp: 'ocUp', dmgPlus: 'dmgPlus',
 };
@@ -409,7 +409,7 @@ export const CARD_BUFF: Record<Card, number> = { arts: 3092, buster: 3093, quick
 const cardBuffIn = (b: Buff, ts: readonly number[]) => b.kind === 'cardUp' && !b.passive && b.value > 0 && b.cards?.length === 1 && ts.includes(CARD_BUFF[b.cards[0]!]);
 export const hasTraits = (u: Unit, ts: readonly number[]): boolean =>
   u.svt.traits.some((t) => ts.includes(t)) || u.buffs.some((b) => ((b.kind === 'mark' || CONTROL.has(b.kind)) && !!b.buffTraits?.some((t) => ts.includes(t))) || cardBuffIn(b, ts));
-export const isBuffKind = (k: EffectKind): k is BuffKind => k in MOD_FIELD || k === 'buffRate' || k === 'classRel' || k === 'traitBuff' || k === 'regainStar' || k === 'regainNp' || k === 'mcValueUp' || k === 'mark' || k === 'afterNp' || CONTROL.has(k);
+export const isBuffKind = (k: EffectKind): k is BuffKind => k in MOD_FIELD || k === 'buffRate' || k === 'classRel' || k === 'traitBuff' || k === 'regainStar' || k === 'regainNp' || k === 'mcValueUp' || k === 'mark' || k === 'afterNp' || k === 'deathUp' || CONTROL.has(k);
 const NO_PENDING: readonly Pending[] = [];
 
 // --- affinity ------------------------------------------------------------
@@ -974,6 +974,8 @@ function tick(u: Unit): Unit | null {
       else { due.push(p); if (p.times > 1) left.push({ ...p, wait: 1, times: p.times - 1 }); }
     }
     out = { ...out, pending: left.length ? left : NO_PENDING };
+    // What runs at every turn end comes before what was delayed to this one (Chaldea endOfMyTurn: Oberon S2's drain, then Cú Chulainn (Caster) S3's charge).
+    due.sort((x, y) => Number(x.e.deferred?.at === 'delay') - Number(y.e.deferred?.at === 'delay'));
     for (const p of due) {
       // A deferred death: the unit leaves the field (the back line fills the slot at the next wave).
       if (p.e.kind === 'selfDeath') return null;
@@ -1069,7 +1071,7 @@ export function mods(unit: Unit, enemy: Enemy, card: Card): Mods {
   const m: Mods = { atkMod: 0, cardMod: 0, npDmgMod: 0, powerMod: 0, npGainMod: 0, ocUp: 0, dmgPlus: 0 };
   const rates = unit.buffs.filter((b) => b.kind === 'buffRate');
   for (const b of unit.buffs) {
-    if (b.kind === 'buffRate' || b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun' || b.kind === 'classRel' || b.kind === 'traitBuff' || b.kind === 'regainStar' || b.kind === 'regainNp' || b.kind === 'mcValueUp' || b.kind === 'mark' || b.kind === 'afterNp' || !buffApplies(b, enemy, card)) continue;
+    if (b.kind === 'buffRate' || b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun' || b.kind === 'classRel' || b.kind === 'traitBuff' || b.kind === 'regainStar' || b.kind === 'regainNp' || b.kind === 'mcValueUp' || b.kind === 'mark' || b.kind === 'afterNp' || b.kind === 'deathUp' || !buffApplies(b, enemy, card)) continue;
     m[MOD_FIELD[b.kind]] += rates.length ? rated(b, rates) : b.value;
   }
   return m;

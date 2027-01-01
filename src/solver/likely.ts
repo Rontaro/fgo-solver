@@ -6,6 +6,8 @@
  * Ereshkigal the cards she is dealt (solver/affection.ts) and the instant deaths of her NP count the same way.
  */
 import type { CompactMC, Constants } from '../data/types';
+import { npsOf } from '../data/np-types';
+import { canSlay } from '../engine/np';
 import type { Enemy, Quest, TeamMember } from '../engine/state';
 import { cardDeals, gaugeOf, hopedPoints } from './affection';
 import { simulate, solve, type Partial, type Solution, type SolveOptions, type SolveResult, type Step } from './solve';
@@ -68,13 +70,13 @@ function rollChance(team: readonly TeamMember[], mc: CompactMC, mcLv: number, qu
 
 /** The quest with the instant deaths of our NPs that are almost sure, for a team that has one. */
 const withDeaths = (q: Quest, team: readonly TeamMember[]): Quest =>
-  (team.some((m) => m.svt.np?.levels?.death) ? { ...q, waves: q.waves.map((w) => w.map((e) => (e.death ? { ...e, deathOdds: 1 } : e))) } : q);
+  (team.some((m) => npsOf(m.svt).some(canSlay)) ? { ...q, waves: q.waves.map((w) => w.map((e) => (e.death ? { ...e, deathOdds: 1 } : e))) } : q);
 
 /** What the second search of solveLikely sees of a quest for these members, or one team out of them (damage rolls aside). */
 export function hopeful(quest: Quest, members: readonly TeamMember[]): Quest {
   const soft = likelyQuest(quest) ?? quest, owner = gaugeOf(members);
   const cardPoints = owner && hopedPoints([owner], quest.waves.length);
-  return owner ? { ...withDeaths(soft, [owner]), ...(cardPoints && { cardPoints }) } : soft;
+  return { ...withDeaths(soft, members), ...(cardPoints && { cardPoints }) };
 }
 
 export interface Odds { chance: number; /** What it hangs on, when it is not certain. */ luck?: Solution['luck'] }
@@ -82,9 +84,10 @@ export interface Odds { chance: number; /** What it hangs on, when it is not cer
 /** How often a line clears the quest (0-1): oddsAt, over every way the cards can come when they fill a gauge. */
 export function oddsOf(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest0: Quest, constants: Constants,
   turns: readonly (readonly Step[])[]): Odds {
-  if (!gaugeOf(team)) return oddsAt(team, mc, mcLv, quest0, constants, turns);
   if (simulate(team, mc, mcLv, quest0, constants, turns).ok) return { chance: 1 };
-  const quest = withDeaths(quest0, team), deals = cardDeals(team, mc, turns).sort((a, b) => b.odds - a.odds);
+  const quest = withDeaths(quest0, team);
+  if (!gaugeOf(team)) return oddsAt(team, mc, mcLv, quest, constants, turns);
+  const deals = cardDeals(team, mc, turns).sort((a, b) => b.odds - a.odds);
   let total = 0, left = 1, top = 0, luck: Solution['luck'];
   const ups: number[] = [];
   for (const d of deals) {
@@ -161,7 +164,7 @@ export function solveLikely(team: readonly TeamMember[], mc: CompactMC, mcLv: nu
   };
   // The lines that work too rarely do not count for maxSolutions.
   const good: Solution[] = [], full = () => good.length >= (opts.maxSolutions ?? Infinity);
-  const r = run(team, mc, mcLv, { ...withDeaths(rolled(likelyQuest(quest) ?? quest, () => TOP), gaugeOf(team) ? team : []), ...(hopedPoints(team, quest.waves.length) && { cardPoints: hopedPoints(team, quest.waves.length) }) }, constants, {
+  const r = run(team, mc, mcLv, { ...withDeaths(rolled(likelyQuest(quest) ?? quest, () => TOP), team), ...(hopedPoints(team, quest.waves.length) && { cardPoints: hopedPoints(team, quest.waves.length) }) }, constants, {
     ...opts, maxSolutions: undefined, maxMs: Math.max(1, opts.maxMs - sure.stats.ms),
     cancel: { get cancelled() { return !!opts.cancel?.cancelled || full(); } },
     onSolution: (s) => {
