@@ -9,7 +9,7 @@ import { ANY_DEBUFF, GUTS, PIERCE, RANK_UP, STATUS_TRAITS, SURE } from '../data/
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
 import { givesHp, takesHp } from '../engine/low-hp';
-import { CARD_BUFF, countsDebuffs, grantUp, tolDown, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isDebuff, isEnemyDebuff, bears, soleTarget, canNp, canSkill, ranksUp, isHarmful, lacks, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
+import { CARD_BUFF, countsDebuffs, grantUp, tolDown, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isDebuff, isEnemyDebuff, bears, soleTarget, canNp, canSkill, ranksUp, copyOf, isHarmful, lacks, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
 import { canSlay, fireNp, ignoresInvincible } from '../engine/np';
 import { npGainPerHit } from '../engine/npgain';
 import { cutUntil, damageBound, dotMost, grantMost, hpMost, mcUpMost, statusMost, usesUntil, forDamage, type BoundCtx } from './bound';
@@ -1038,7 +1038,10 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       if (!u || u.cd[m.num - 1] > 0) return out;
       const sk = u.svt.skills.find((k) => k.num === m.num);
       if (!sk || lacks(s, u, sk)) return out;
-      const targets = targetsFor(s, sk, u.skillLv[m.num - 1] - 1, u.key, last);
+      const relevant = targetsFor(s, sk, u.skillLv[m.num - 1] - 1, u.key, last);
+      // One ally for each card and kind of NP to copy, and herself: her own stays.
+      const likes = s.front.flatMap((o) => { const c = o && copyOf(s.front, u.key, o.key); return c ? [{ key: o!.key, id: `${c.card}${c.does}` }] : []; });
+      const targets = relevant && sk.copies ? [u.key, ...(firesFrom(u.key, s.wave) ? likes.filter((x, i) => likes.findIndex((y) => y.id === x.id) === i).map((x) => x.key) : [])] : relevant;
       // The skill asks for the NP type: every type where it can matter, else the one it starts with.
       const types = sk.npPick ? (u.svt.npBase ?? u.svt).npTypes ?? [] : [], picks = !sk.npPick ? [undefined]
         : typesOf(u.svt).length && firesFrom(u.key, s.wave) ? types.map((x) => x.pick) : types.filter((x) => !x.np).map((x) => x.pick);

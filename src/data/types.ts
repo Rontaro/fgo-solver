@@ -224,6 +224,8 @@ export interface Effect {
   buffTraits?: number[];
   /** Only with this many states of skill rank up on the caster, which the skill takes off: what its stronger version adds (Kiara (Moon Cancer) S2, S3). */
   rank?: number;
+  /** Of a skill that copies an NP (Skill.copies): only if that NP attacks, or only if it does not. */
+  copied?: 'attack' | 'support';
   /** Only for who is at most so full (permille of Unit.fed): data/meals.ts. */
   fed?: number;
   /** Only at this use of the skill in the battle (1 = the first), then over again after the last: Beni-Enma S1's dishes. */
@@ -381,6 +383,8 @@ export interface Guard {
 
 export interface Skill {
   num: 1 | 2 | 3; cooldown: number[]; effects: Effect[];
+  /** Its caster's NP takes the card of the chosen ally's (Aozaki Touko S1, data/copied-np.ts): one of CompactServant.npTypes. */
+  copies?: true;
   /** It takes so much NP from its caster, and at 0% her NP can be fired (Aozaki Touko S3, data/at-zero.ts): one of its effects or another, not all. */
   atZero?: number;
   /** Its heals, for who gains NP from them (data/heals.ts). */

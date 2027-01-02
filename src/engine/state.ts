@@ -1033,6 +1033,11 @@ function aimAt(s: BattleState, slot: number | undefined): number | undefined {
   if (!(ei >= 0 && s.enemies[ei]!.hp > 0)) throw new Error(`enemy slot ${slot} is not alive`);
   return ei;
 }
+/** The NP a skill copies (Skill.copies) from this ally: a card its own NP has a version for; null = itself, or nothing to copy. */
+export function copyOf(front: readonly (Unit | null)[], unitKey: string, targetKey: string | undefined): { card: Card; does: 'attack' | 'support' } | null {
+  const u = front.find((x) => x?.key === unitKey), o = targetKey === unitKey ? undefined : front.find((x) => x?.key === targetKey), np = o && (o.svt.np ?? o.svt.supportNp);
+  return np && (u?.svt.npBase ?? u?.svt)?.npTypes?.some((x) => x.pick === np.card) ? { card: np.card, does: np.noDamage ? 'support' : 'attack' } : null;
+}
 /** Aozaki Touko S3 (Skill.atZero; its effects: NP damage up, her NP, the others' charge). */
 function spendAll(front: Front, i: number, skill: Skill, idx: number): void {
   const u = front[i]!, [dmg, , give] = skill.effects as [Effect, Effect, Effect], had = u.gauge, left = Math.max(0, had - skill.atZero!);
@@ -1089,9 +1094,10 @@ export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, ta
   // Its version of this rank, which takes off as many states of skill rank up (Effect.rank).
   const rank = Math.min(ranksUp(u), Math.max(0, ...skill.effects.map((e) => e.rank ?? 0)));
   if (rank) { let n = rank; d.front[ui] = { ...d.front[ui]!, buffs: d.front[ui]!.buffs.filter((b) => !(b.buffTraits?.includes(RANK_UP) && n-- > 0)) }; }
-  const dish = dishNow(u, skill);
+  const dish = dishNow(u, skill), like = skill.copies ? copyOf(d.front, unitKey, targetKey) : null;
+  if (skill.copies) pick = like?.card;
   if (skill.atZero) spendAll(d.front, ui, skill, idx);
-  else for (const e of skill.effects) if ((e.rank ?? 0) <= rank && (!e.dish || e.dish === dish)) applyEffect(d, e, e.lv[idx], unitKey, targetKey, foe);
+  else for (const e of skill.effects) if ((e.rank ?? 0) <= rank && (!e.dish || e.dish === dish) && (!e.copied || e.copied === like?.does)) applyEffect(d, e, e.lv[idx], unitKey, targetKey, foe);
   // Who else cooks (two of her) goes on from there.
   if (dish) { const next = (x: Unit | null) => (x?.served === undefined ? x : { ...x, served: x.served + 1 }); d.front = d.front.map(next); d.back = d.back.map((x) => next(x)!); }
   if (opt) for (const e of skill.starOption!.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey, foe);

@@ -1,4 +1,5 @@
 // Explicit .ts: scripts/build-data.mjs loads this file with Node directly (type stripping).
+import { copiesNp, copyKit } from './copied-np.ts';
 import { atZeroOf } from './at-zero.ts';
 import { guardsOf } from './guard.ts';
 import { healedMark, healsOf, type Healing } from './heals.ts';
@@ -1346,6 +1347,11 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
   for (const g0 of funcs) {
     const f0 = surelyFeared(inState(fieldBuff(atFullHp(g0), funcs), funcs));
     from.push(out.length);
+    if (f0.copied) {
+      prevOk = false;
+      for (const e of convertFunctions([{ ...f0, copied: undefined }], unsupported, opts)) out.push({ ...e, copied: f0.copied });
+      continue;
+    }
     const hungry = ifHungry(f0), own = (opts.start && mealEffect(f0)?.kind === 'feed' ? null : mealEffect(hungry?.f ?? f0)) ?? healedMark(f0, (id) => opts.triggers?.get(id));
     if (hungry || own) {
       prevOk = false;
@@ -1960,7 +1966,7 @@ function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
       ...(choice && { options: choice.options }),
       ...(crit.length && { crit }),
       ...(noCards && { noCards }),
-      ...(pick && { npPick: base.npTypes!.of }),
+      ...(pick && (copiesNp(pick) ? { copies: true as const } : { npPick: base.npTypes!.of })),
       ...(needs && { needs }), ...(firstCd && { firstCd }),
     };
   });
@@ -2140,7 +2146,7 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
 }
 
 const NP_CARD = 'commandTypeSelfTreasureDevice';
-const picksNp = (f: any) => f.funcTargetType === NP_CARD && f.funcTargetTeam !== 'enemy' && f.buffs?.[0]?.type === 'tdTypeChange';
+const picksNp = (f: any) => copiesNp(f) || f.funcTargetType === NP_CARD && f.funcTargetTeam !== 'enemy' && f.buffs?.[0]?.type === 'tdTypeChange';
 const CARD_ORDER: Card[] = ['quick', 'arts', 'buster'];
 /** The second of a skill's two free options changes the NP to the other one of the same card (UDK-Barghest S3: all enemies / one). */
 const swapsNp = (s: any) => (f: any) => f.funcTargetType === 'self' && ['tdTypeChangeArts', 'tdTypeChangeBuster', 'tdTypeChangeQuick'].includes(f.buffs?.[0]?.type)
@@ -2476,7 +2482,8 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
 /** What a costume may change (Look.kit). */
 const KIT_KEYS = ['skills', 'passives', 'np', 'supportNp', 'forms', 'form', 'formLocked', 'atkGrowth', 'atkMax', 'npId', 'unsupported', 'crit'];
 
-function compactKit(svt: any, triggers?: TriggerLookup, report?: PartDrops[], others?: Map<number, any>): CompactServant {
+function compactKit(svt0: any, triggers?: TriggerLookup, report?: PartDrops[], others?: Map<number, any>): CompactServant {
+  const svt = { ...svt0, skills: svt0.skills.map((s: any) => copyKit(s, (id) => triggers?.get(id))) };
   const unsupported: string[] = [];
   // appendPassive num 100..104 = append 1..5; append 2 (num 101) is "Load Magical Energy".
   const selfTraits = new Set<number>(traitsOf(svt));

@@ -4,6 +4,7 @@
 import { writeFile, readFile, mkdir, stat } from 'node:fs/promises';
 import { compactServant, compactCE, compactMC, triggerSkillIds, branchSkillIds, partUnsupported } from '../src/data/compact.ts';
 import { rankedIds } from '../src/data/costumes.ts';
+import { copyIds } from '../src/data/copied-np.ts';
 import { buildClassConstants, classGaps } from '../src/data/constants.ts';
 import { readBoardMaps, readClassBoards, readGrandGroups } from '../src/data/boards.ts';
 import { readDrops } from '../src/events/drops.ts';
@@ -56,7 +57,7 @@ async function triggerLookup(region, hash, entities) {
   let fetched = 0, missing = 0;
   let ids = new Set();
   for (const f of functionsOf(entities)) for (const id of triggerSkillIds(f)) ids.add(id);
-  for (const e of entities) for (const s of e.skills ?? []) for (const id of branchSkillIds(s)) ids.add(id);
+  for (const e of entities) for (const s of e.skills ?? []) for (const id of [...branchSkillIds(s), ...copyIds(s)]) ids.add(id);
   for (const e of entities) for (const id of rankedIds(e)) ids.add(id);
   for (let depth = 0; depth < TRIGGER_DEPTH && ids.size; depth++) {
     const next = new Set();
