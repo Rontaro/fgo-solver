@@ -498,7 +498,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     m.kind === 'mc' ? mc.skills[m.index].effects : skillOf(s.front[m.slot]?.svt.skills, m.num);
   const has = (s: BattleState, m: Move, kind: Effect['kind']) => effectsOf(s, m).some((e) => e.kind === kind);
   const moved = (s: BattleState, m: Move) => (m.kind === 'skill' ? s.front[m.slot]?.svt.skills.find((k) => k.num === m.num) : undefined);
-  const spends = (s: BattleState, m: Move) => { const k = moved(s, m); return !!k?.starOption?.effects.length || !!k?.needs?.stars; };
+  const spends = (s: BattleState, m: Move) => { const k = moved(s, m); return !!k?.starOption?.effects.length || !!k?.needs?.stars || !!k?.effects.some((e) => e.stars); };
   /** Used only with some NP charge (Skill.needs). */
   const needy = (s: BattleState, m: Move) => !!moved(s, m)?.needs?.gauge;
   const onCooldown = (s: BattleState, m: Move) => (m.kind === 'mc' ? s.mcCd[m.index] > 0 : (s.front[m.slot]?.cd[m.num - 1] ?? 0) > 0);
@@ -638,7 +638,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   // model, each used once in a turn (per servant, its costlier form): a hand
   // (or a next hand) of at least this many is as good as any larger one.
   const starNeed = team.reduce((sum, m) => sum + [m.svt, ...Object.values(m.svt.forms ?? {})].reduce((a, k) =>
-    Math.max(a, k.skills.reduce((b, x) => b + (x.starOption?.effects.length ? x.starOption.cost : 0) + (x.needs?.stars ?? 0), 0)), 0), 0);
+    Math.max(a, k.skills.reduce((b, x) => b + (x.starOption?.effects.length ? x.starOption.cost : 0) + (x.needs?.stars ?? 0) + Math.max(0, ...x.effects.map((e) => e.stars ?? 0)), 0)), 0), 0);
   // Some skill needs NP charge to be used (Skill.needs): no charge is known to be wasted (wastedCharge).
   const gaugeAsked = team.some((m) => m.svt.skills.some((k) => k.needs?.gauge || k.effects.some((e) => e.kind === 'absorbNp')));
   /** Somebody takes the charge of the others (absorbNp): the gauge of who never fires counts too. */
@@ -707,7 +707,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     let k = buffKeys[wave].get(b);
     if (k === undefined) {
       const turns = b.turns < 0 ? -1 : Math.min(b.turns, left(wave));
-      k = intern(`${b.kind},${b.value},${turns},${b.count},${b.cards?.join('') ?? ''},${b.opTraits?.join('.') ?? ''}${b.opAll ? '&' : ''},${b.rateOf ?? ''},${b.buffTraits ?? ''}${b.grow ? `~${b.grow.add}.${b.grow.max}` : ''}${b.addTraits ? `^${b.addTraits.join('.')}` : ''}${b.className ? `c${b.className}` : ''}${b.then ? `>${b.then.map((x) => `${x.e.kind}.${x.v.value}.${x.v.turns}`).join('/')}` : ''}`);
+      k = intern(`${b.kind},${b.value},${turns},${b.count},${b.cards?.join('') ?? ''},${b.opTraits?.join('.') ?? ''}${b.opAll ? '&' : ''},${b.rateOf ?? ''},${b.buffTraits ?? ''}${b.grow ? `~${b.grow.add}.${b.grow.max}` : ''}${b.scale ? `x${b.scale.own?.join('.') ?? ''}/${b.scale.foe?.join('.') ?? ''}` : ''}${b.addTraits ? `^${b.addTraits.join('.')}` : ''}${b.className ? `c${b.className}` : ''}${b.then ? `>${b.then.map((x) => `${x.e.kind}.${x.e.target}.${x.e.cards?.join('') ?? ''}.${x.e.buffTraits?.join('') ?? ''}.${x.v.value}.${x.v.turns}`).join('/')}${b.once ? '1' : ''}${b.before ? '<' : ''}` : ''}`);
       buffKeys[wave].set(b, k);
     }
     return k;
@@ -912,6 +912,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     for (const e of effects) {
       const v = e.lv[idx];
       if (e.target === 'ptOne' || branched) needTarget = true;
+      if (e.stars !== undefined && s.stars < e.stars) continue;
       if (e.kind === 'transform' && v?.value) { relevant = true; continue; } // a form change: always worth trying
       if (e.kind === 'addField') { if (v?.value && bringsField(e) && e.addTraits!.some((t) => !s.cond.fieldTraits.includes(t))) relevant = true; continue; }
       if (e.kind === 'ownClass') { if (caster !== null && firesFrom(caster, s.wave)) relevant = true; continue; }
@@ -1389,9 +1390,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     return who.length === 1 && !who[0]!.svt.forms ? who[0]!.key : null;
   });
   const soles = [...new Set(sole.filter((k) => k !== null))];
-  // Charge that depends on the moment (a multiplier, per trait buff, after an NP) is not counted: no bound then.
+  // Charge that depends on the moment (a multiplier, per trait buff, after an NP, where that gives some or a better refund) is not counted: no bound then.
   const plainCharge = !team.some((m) => m.svt.forms || m.svt.supportNp || typesOf(m.svt).length > 0 || [...m.svt.passives, ...m.svt.skills.flatMap(skillEffects), ...(m.svt.np?.extra ?? []), ...(m.svt.eventPassives ?? []).flatMap((p) => p.effects), ...(m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : [])]
-    .concat(mc.skills.flatMap((k) => k.effects)).some((e) => e.kind === 'multiplyNp' || e.kind === 'gainNpPerBuff' || e.kind === 'afterNp' || e.kind === 'npShare' || e.kind === 'absorbNp'));
+    .concat(mc.skills.flatMap((k) => k.effects)).some((e) => e.kind === 'multiplyNp' || e.kind === 'gainNpPerBuff' || (e.kind === 'afterNp' && e.then!.some((x) => ['gainNp', 'cardUp', 'cardResDown', 'npGainUp'].includes(x.kind))) || e.kind === 'npShare' || e.kind === 'absorbNp'));
   const unitsOf = (s: BattleState) => [...s.front, ...s.back].filter((u): u is Unit => u !== null);
   const reach = (e: Effect, caster: string | null, u: Unit) => e.target === 'ptAll' || e.target === 'ptOne' || (caster !== null && (e.target === 'self' ? caster === u.key : e.target === 'ptOther' && caster !== u.key));
   const top = (e: Effect, i: number) => Math.max(0, e.grow?.max ?? 0, e.lv[i]?.value ?? 0, ...(e.oc ?? []).map((r) => r[i]?.value ?? 0));

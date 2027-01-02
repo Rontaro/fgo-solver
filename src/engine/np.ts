@@ -3,7 +3,7 @@ import { PIERCE } from '../data/status';
 import type { Effect, LevelVal, NoblePhantasm } from '../data/types';
 import { npDamage } from './damage';
 import { splitHits, hitsOnEnemy, npGainPerHit } from './npgain';
-import { MAX_STARS, addPoints, phaseAt, playCards, affKey, effectActive, applyEffect, canNp, syncAuras, triangleOf, mods, buffApplies, charge, livingSlots, refillField, chooseTarget, npTarget, debuffSum, consumeDebuffs, type BattleState, type Buff, type EffectDraft, type Enemy, type Unit } from './state';
+import { MAX_STARS, addPoints, phaseAt, playCards, affKey, effectActive, applyEffect, canNp, syncAuras, hasTrait, triangleOf, mods, buffApplies, charge, livingSlots, refillField, chooseTarget, npTarget, debuffSum, consumeDebuffs, type BattleState, type Buff, type EffectDraft, type Enemy, type Unit } from './state';
 
 /** Its NP hurts invincible enemies (a pierceInvincible buff on it). */
 const fromLevel = (u: Unit, level: number | undefined): boolean => level !== undefined && phaseAt(u.svt, u.points) >= level;
@@ -154,6 +154,12 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   const pre: EffectDraft = { front, cond: state.cond, enemies: state.enemies, field: state.field, mcCd: state.mcCd };
   applyExtras(pre, np.extra, true, ocLv, npLv, unitKey, turnTarget);
 
+  // What an attack of its sets off before the damage (attackBeforeFunction): on each enemy it is about to hit.
+  for (const b of front[ui]!.buffs) if (b.kind === 'afterNp' && b.before && (!b.cards || b.cards.includes(np.card))) {
+    const on = targets.filter((ti) => !b.opTraits || hasTrait(pre.enemies![ti]!, b.opTraits));
+    for (const ti of b.once ? on.slice(0, 1) : on) for (const x of b.then ?? []) applyEffect(pre, x.e, x.v, unitKey, undefined, ti);
+  }
+
   const u = front[ui]!;
   const aff = state.aff[affKey(u)];
   if (!aff) throw new Error(`no affinity for ${unitKey}`);
@@ -207,13 +213,18 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   }
   front[ui] = { ...u, buffs, gauge };
 
+  // As the attack left them: what its own extras do comes too late for a trigger.
+  const struck = enemies;
   const post: EffectDraft = { front, cond: pre.cond, enemies, field: state.field, mcCd: pre.mcCd };
   applyExtras(post, np.extra, false, ocLv, npLv, unitKey, turnTarget);
   // After-NP triggers on the shooter (afterNp buffs it had when it fired): once
   // per target hit, while the NP spends one count of the buff, as above
   // (Chaldea damage.dart: functionAttackAfter per target; useBuffOnce per card).
   if (front.some((x) => x?.key === unitKey)) {
-    for (const b of u.buffs) if (b.kind === 'afterNp' && (!b.cards || b.cards.includes(np.card))) for (let k = 0; k < targets.length; k++) for (const x of b.then ?? []) applyEffect(post, x.e, x.v, unitKey);
+    for (const b of u.buffs) if (b.kind === 'afterNp' && !b.before && (!b.cards || b.cards.includes(np.card))) {
+      const on = targets.filter((ti) => !b.opTraits || hasTrait(struck[ti]!, b.opTraits));
+      for (const ti of b.once ? on.slice(0, 1) : on) for (const x of b.then ?? []) applyEffect(post, x.e, x.v, unitKey, undefined, ti);
+    }
   }
 
   shareSpent(front, u0);

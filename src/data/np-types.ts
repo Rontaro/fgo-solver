@@ -18,7 +18,10 @@ export function withNp(svt: CompactServant, pick: string | null): CompactServant
   let m = views.get(base);
   if (!m) views.set(base, m = new Map());
   let v = m.get(pick!);
-  if (!v) m.set(pick!, v = { ...base, np, npBase: base });
+  if (!v) {
+    const on = base.npTypes!.find((x) => x.pick === pick)!.state, off = base.npTypes!.find((x) => !x.np)?.state;
+    m.set(pick!, v = { ...base, np, npBase: base, ...(on !== undefined && { traits: [...base.traits.filter((t) => t !== off), on] }) });
+  }
   return v;
 }
 
