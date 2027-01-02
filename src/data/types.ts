@@ -53,6 +53,8 @@ export type EffectKind =
   | 'npShare'
   // Our debuffs on our own side go (only the traitBuffs of status.ts DEBUFF: Typhon's NP counts them).
   | 'cleanse'
+  // HP taken from enemies, which never kills them (Atlas lossHpSafe: Baobhan Sith S3, Carmilla (Rider) S3).
+  | 'enemyHp'
   // NP charge of value per buff of the target carrying one of Effect.buffTraits
   // (Atlas gainNpBuffIndividualSum, Chloe (Summer) S3; traitBuffs only).
   | 'gainNpPerBuff'
@@ -188,6 +190,8 @@ export interface Effect {
   noGuts?: true;
   /** A buff that counts only while its holder has at most this much of its HP (permille, Atlas HP_LOWER: Aesc S2). */
   hpBelow?: number;
+  /** gainNp: by the critical stars on hand, all of them spent, up to this many (Atlas gainNpCriticalstarSum: Mash); the value is for that many. */
+  byStars?: number;
   /** Only with at least this many critical stars, which stay (Atlas StarHigher: Calamity Jane S3). */
   stars?: number;
   /** A passive that counts only while its holder is in the state its NP type goes with (Jade Rabbit: npTypes). */
@@ -263,6 +267,8 @@ export interface Effect {
    * lasts (Atlas donotReplace given with it, e.g. Oberon S3, Lord Logres S3).
    */
   noSwap?: true;
+  /** A seal or stun on our side that a cleanse takes away (it has the trait of debuffs, 3005). */
+  debuff?: true;
   /**
    * CE / event passive effects only (applied at battle start). full: the
    * party target includes the back line (Atlas ptFull / ptOtherFull; plain
@@ -340,7 +346,8 @@ export interface Points { /** Atlas battlePointId. */ id: number; bond: number; 
  * Traits a servant has only in some of its arts (Atlas ascensionAdd.individuality), on top of CompactServant.traits.
  * ids: the ascensions (limitCount: 0 first art, 1-2 second, 3 third, 4 last) or the costume they come with. See engine/looks.ts.
  */
-export interface Look { ids: number[]; costume?: true; traits: number[] }
+/** name, kit: of a costume with its own skills and NP (Mash, data/costumes.ts); the kit is what differs from the servant's own. */
+export interface Look { ids: number[]; costume?: true; traits: number[]; name?: string; kit?: Partial<CompactServant> }
 
 /** Event bonus passive (Atlas extraPassive): active only in quests of these events. */
 export interface EventPassive { eventIds: number[]; effects: Effect[]; }

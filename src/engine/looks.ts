@@ -46,7 +46,8 @@ export function lookFor(m: TeamMember, team: readonly TeamMember[], mc: CompactM
   const blocked = team.flatMap((g) => g.svt.castBlockTraits ?? []);
   let best: Look | null = null, top = 0;
   for (const l of looks) {
-    if (l.costume || l.traits.some((t) => blocked.includes(t))) continue;
+    // One that changes the kit is a choice of its own.
+    if (l.costume || l.kit || l.traits.some((t) => blocked.includes(t))) continue;
     const n = score(l.traits);
     // The last art, as most play, when several are as good.
     if (n > top || (best && n === top)) { best = l; top = n; }

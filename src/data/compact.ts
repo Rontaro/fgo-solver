@@ -1,5 +1,6 @@
 // Explicit .ts: scripts/build-data.mjs loads this file with Node directly (type stripping).
 import { guardsOf } from './guard.ts';
+import { costumed, RANKED, undressed } from './costumes.ts';
 import { FORM_HIDES, formOfLimit, type FormHides } from './forms.ts';
 import { hpChanges } from './low-hp.ts';
 import { ANY_DEBUFF, GUTS, PIERCE, STATUS_TRAITS, SURE } from './status.ts';
@@ -389,6 +390,31 @@ function classifyTrigger(f: any, t: string, side: Side, ctx: Ctx): Class {
 // Debuffs on enemies we model (EffectKind defDown / cardResDown), when cast
 // directly by our skills / NPs (not from inside trigger buffs).
 const statusTraitsOf = (f: any): number[] => (f.buffs?.[0]?.vals ?? []).map((t: any) => t.id).filter((id: number) => STATUS_TRAITS.has(id));
+/** NP by the critical stars it spends (gainNpCriticalstarSum: Mash's S2 with the sword, 4% a star up to 50). */
+function byStarsOf(f: any, all: readonly any[]): Effect | null {
+  const svals: any[] = f.svals ?? [], n = svals[0]?.Value2;
+  if (f.funcType !== 'gainNpCriticalstarSum' || f.funcTargetType !== 'self' || f.funcTargetTeam === 'enemy' || f.functvals?.length || f.funcquestTvals?.length || !(n > 0)
+    || !svals.every((v) => v.Value2 === n && (v.Rate ?? 1000) >= 1000 && !isChancy(v)) || !all.some((g) => g.funcType === 'lossStar' && g.svals.every((v: any) => v.Value === n))) return null;
+  return { kind: 'gainNp', target: 'self', lv: svals.map((v) => ({ value: v.Value * n, turns: -1, count: -1 })), byStars: n };
+}
+/** HP taken from enemies and given to the caster (gainHpFromTargets on a lossHpSafe): it leaves them at 1 at least. */
+function enemyHpOf(f: any): Effect | null {
+  const d = f.svals?.[0]?.DependFunc;
+  if (f.funcType !== 'gainHpFromTargets' || f.funcTargetType !== 'self' || f.funcTargetTeam === 'enemy' || d?.funcType !== 'lossHpSafe' || !d.funcTargetType?.startsWith('enemy') || !TARGET[d.funcTargetType]
+    || d.funcTargetTeam === 'enemy' || [f, d].some((x) => x.functvals?.length || x.funcquestTvals?.length)) return null;
+  const on = (v: any) => v.DependFuncVals ?? {};
+  if (!f.svals.every((v: any) => [v, on(v)].every((x) => (x.Rate ?? 1000) >= 1000 && !isChancy(x)) && on(v).Value > 0)) return null;
+  return { kind: 'enemyHp', target: TARGET[d.funcTargetType]!, lv: f.svals.map((v: any) => ({ value: on(v).Value, turns: -1, count: -1 })) };
+}
+/**
+ * Terror, charm of fear...: a state on enemies that may stop them at the end of their turn. UseRate is the odds of that
+ * (Atlas buff selfturnendFunction), not of the state, which lands with its Rate. Once it has gone off it is over (Count).
+ */
+function surelyFeared(f: any): any {
+  if (f.buffs?.[0]?.type !== 'selfturnendFunction' || !f.funcTargetType?.startsWith('enemy') || f.funcTargetTeam === 'enemy') return f;
+  const strip = ({ UseRate: _u, Value2: _l, ...v }: any) => ({ ...v, Turn: 1 });
+  return { ...f, ...Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map(strip)])) };
+}
 /** Curse, burn, poison: the kinds of damage over time. */
 const DOT_TRAITS = [3026, 3015, 3011];
 function dotKind(f: any): Effect['dot'] {
@@ -479,7 +505,11 @@ function classify(f: any, ctx: Ctx = { depth: 0, flip: false }): Class {
       const all = c?.convertType === 'buff' ? [...types(c.targetBuffs), ...types(c.convertBuffs)] : [];
       return all.length && all.every((x) => IGNORED_BUFFS_ALLY.has(x)) ? { cls: 'ignore' } : { cls: 'unsupported', reason: 'buff:buffConvert' };
     }
-    if (TRIGGER_BUFFS.has(t)) return classifyTrigger(f, t, side, ctx);
+    if (TRIGGER_BUFFS.has(t)) {
+      const c = classifyTrigger(f, t, side, ctx);
+      // Terror on enemies: what it sets off is their loss, the state itself may be asked for (surelyFeared).
+      return c.cls === 'ignore' && side === 'enemy' && t === 'selfturnendFunction' && statusTraitsOf(f).length && ctx.depth === 0 && !ctx.flip ? { cls: 'apply', kind: 'enemyStatus' } : c;
+    }
     return { cls: 'unsupported', reason: 'buff:' + t + at };
   }
   if (side === 'ally' && FUNC_KIND[f.funcType]) return { cls: 'apply', kind: FUNC_KIND[f.funcType] };
@@ -632,6 +662,8 @@ interface ConvOpts {
   crossTo?: number;
   /** Field traits the servant's own skills / NP add (addFieldChangeToField): see Effect.whenField. */
   ownFields?: Set<number>;
+  /** Its NP turns into an attack for some turns, and the servant into its 'high' form with it (Mash). */
+  swords?: true;
   /** The NP types a skill of the servant picks among (npTypesOf). */
   npTypes?: { of: number; list: NonNullable<CompactServant['npTypes']> };
   /** State traits the servant gives itself or its allies and asks for in another skill (ownStatesOf): Draco's Holy Grail. */
@@ -1276,7 +1308,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
   // Where the effects of each function start: the ones for the first other ally only are marked at the end.
   const from: number[] = [];
   for (const g0 of funcs) {
-    const f0 = inState(fieldBuff(g0, funcs), funcs);
+    const f0 = surelyFeared(inState(fieldBuff(g0, funcs), funcs));
     from.push(out.length);
     const pt: number[] = (f0.traitVals ?? []).map((t: any) => t.id);
     if (pulled.size && f0.funcTargetType === 'self' && pt.length === 1 && pulled.has(pt[0])) {
@@ -1291,6 +1323,10 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     }
     if (f0.funcType === 'moveState' && pulled.has(f0.svals?.[0]?.DependFunc?.traitVals?.[0]?.id)) { prevOk = false; continue; }
     if (opts.npDamage && f0 === opts.npDamage) { prevOk = true; afterDamage = true; continue; }
+    const starred = opts.start ? null : byStarsOf(f0, funcs);
+    if (starred) { prevOk = false; out.push(starred); continue; }
+    const bled = opts.start || opts.npExtras ? null : enemyHpOf(f0);
+    if (bled) { prevOk = false; out.push(bled); continue; }
     const given = opts.start ? null : givenTrait(f0);
     if (given) { prevOk = false; if (opts.npDamage && !afterDamage) given.pre = true; out.push(given); continue; }
     const per = opts.start ? null : perTarget(f0);
@@ -1483,8 +1519,8 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
       out.push({ kind: 'traitBuff', target: TARGET[f.funcTargetType]!, lv: svals.map((v: any) => ({ value: 1, turns: v.Turn ?? -1, count: v.Count ?? -1 })), buffTraits: [ANY_DEBUFF], ...(opts.npDamage && !afterDamage && { pre: true as const }) });
       continue;
     }
-    // Debuffs removed on our side (one ally picked: not counted on, it can be somebody else).
-    if (f.funcType === 'subState' && SIDE[f.funcTargetType] === 'ally' && TARGET[f.funcTargetType] && f.funcTargetType !== 'ptOne' && f.funcTargetTeam !== 'enemy' && f.traitVals?.some((t: any) => t.id === ANY_DEBUFF) && f.traitVals.every((t: any) => t.id !== 3004)) {
+    // Debuffs removed on our side.
+    if (f.funcType === 'subState' && SIDE[f.funcTargetType] === 'ally' && TARGET[f.funcTargetType] && f.funcTargetTeam !== 'enemy' && f.traitVals?.some((t: any) => t.id === ANY_DEBUFF) && f.traitVals.every((t: any) => t.id !== 3004)) {
       out.push({ kind: 'cleanse', target: TARGET[f.funcTargetType]!, lv: svals.map(() => ({ value: 1, turns: -1, count: -1 })), ...(opts.npDamage && !afterDamage && { pre: true as const }) });
       continue;
     }
@@ -1494,6 +1530,8 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     }
     // Its NP becomes another one for some turns (Mash, from a shield to an attack): not modelled, she fires none until then.
     if (opts.npExtras && !opts.npDamage && changesNp(f)) {
+      // Modelled: her other form (swordOf).
+      if (opts.swords) { out.push({ kind: 'transform', target: 'self', lv: svals.map((v: any) => ({ value: 1, turns: v.Turn ?? -1, count: -1 })), toForm: 'high' }); continue; }
       out.push({ kind: 'sealNp', target: 'self', lv: svals.map((v: any) => ({ value: 1, turns: v.Turn ?? -1, count: -1 })) });
       continue;
     }
@@ -1542,6 +1580,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
       // A seal / stun that gives a state trait (My Fair Soldier): conditions read it (hasTraits).
       const st = CONTROL_KINDS.has(c.kind) ? stateTraitsOf(f) : [];
       if (st.length) e.buffTraits = st;
+      if (CONTROL_KINDS.has(c.kind) && !sets.flat().some((v) => v.UnSubState) && f.buffs[0].vals?.some((t: any) => t.id === ANY_DEBUFF)) e.debuff = true;
       if (opts.npExtras && sets.length === 5 && sets.some((s) => JSON.stringify(s) !== JSON.stringify(svals))) e.oc = sets.map(lvAll);
       if (c.kind === 'removeTraitBuffs') {
         // How many it removes (Value): without one we cannot tell.
@@ -1883,6 +1922,12 @@ function typedNp(svt: any, np: any, f: any): any {
   return svt.noblePhantasms.find((n: any) => n.id === id) ?? null;
 }
 
+/** The attack an NP without damage leaves in its place for some turns (Mash (Paladin): shield, then sword). */
+function swordOf(svt: any): any {
+  const np = currentNp(svt), f = np && !np.functions.some(isDamage) && np.functions.find((x: any) => changesNp(x) && !setsNp(x)), to = f && typedNp(svt, np, f);
+  return to && to !== np && to.functions.some(isDamage) ? to : null;
+}
+
 /** The current NP when it deals no damage (Castoria, Oberon...): CompactServant.supportNp. */
 function supportNpOf(svt: any, base: ConvOpts, report?: PartDrops[]): NoblePhantasm | undefined {
   const np = currentNp(svt);
@@ -1898,7 +1943,7 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
   // that transforms the servant (Aoko) is fired for that (noDamage).
   const dmg = np.functions.find(isDamage);
   const transforms = !!base.crossTo && np.functions.some((f: any) => f.funcType === 'transformServant' && f.svals?.some((v: any) => v.Value === base.crossTo));
-  if (!dmg && !transforms) return null;
+  if (!dmg && !transforms && !base.swords) return null;
   const card = CARD_BY_ID[String(np.card)];
   if (!card) { servantLevel.push('np:card:' + np.card); return null; }
   if (!dmg) return effectsOnlyNp(np, card, base, report);
@@ -2327,6 +2372,21 @@ const passivesOf = (svt: any, opts: ConvOpts, unsupported: string[], drops: stri
  * servant a transformation leads to (crossTarget).
  */
 export function compactServant(svt: any, triggers?: TriggerLookup, report?: PartDrops[], others?: Map<number, any>): CompactServant {
+  const own = compactKit(undressed(svt), triggers, report, others), kits = costumed(svt, others?.values());
+  if (!kits.length) return own;
+  const looks = own.looks ?? [];
+  for (const { look, raw } of kits) {
+    const c = compactKit(raw, triggers, undefined, others) as unknown as Record<string, unknown>, kit: Record<string, unknown> = {};
+    for (const k of KIT_KEYS) if (JSON.stringify(c[k]) !== JSON.stringify((own as unknown as Record<string, unknown>)[k]) || k === 'np' || k === 'supportNp') if (c[k] !== undefined) kit[k] = c[k];
+    const had = looks.find((l) => l.ids.includes(look.ids[0]!));
+    if (had) Object.assign(had, look, { kit }); else looks.push({ ...look, traits: [], kit });
+  }
+  return { ...own, looks: looks.sort((a, b) => Number(!!a.costume) - Number(!!b.costume) || a.ids[0]! - b.ids[0]!) };
+}
+/** What a costume may change (Look.kit). */
+const KIT_KEYS = ['skills', 'passives', 'np', 'supportNp', 'forms', 'form', 'formLocked', 'atkGrowth', 'atkMax', 'npId', 'unsupported', 'crit'];
+
+function compactKit(svt: any, triggers?: TriggerLookup, report?: PartDrops[], others?: Map<number, any>): CompactServant {
   const unsupported: string[] = [];
   // appendPassive num 100..104 = append 1..5; append 2 (num 101) is "Load Magical Energy".
   const selfTraits = new Set<number>(traitsOf(svt));
@@ -2370,6 +2430,8 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     return { skills: skillsOf(raw.skills, { ...base, svtId: svt.id }, rep), np: npOf(raw, unsupported, { ...base, svtId: svt.id }, rep) };
   };
   if (types) base.npTypes = types;
+  const sword = hides || cross || types ? null : swordOf(svt);
+  if (sword) base.swords = true;
   const high = kit(hides?.high, report);
   const skills = high.skills;
   const np = high.np;
@@ -2393,6 +2455,14 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
         },
       };
     }
+  }
+  if (sword) {
+    const ranked = high.skills.map((k) => {
+      const id = RANKED[svt.skills.filter((s: any) => s.num === k.num).sort((a: any, b: any) => b.priority - a.priority)[0]?.id], s = id ? triggers?.get(id) : undefined;
+      if (!s) return k;
+      return skillsOf([{ ...s, num: k.num, priority: 1, coolDown: k.cooldown }], { ...base, svtId: svt.id })[0]!;
+    });
+    forms = { low: high, high: { skills: ranked, np: npOf(svt, unsupported, { ...base, svtId: svt.id, swords: undefined }, undefined, sword) } };
   }
   // A support NP (no damage, not a form change): fired for its effects. Not on servants with forms.
   const supportNp = !np && !forms ? supportNpOf(svt, { ...base, svtId: svt.id }, report) : undefined;
@@ -2428,7 +2498,7 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     ...((b) => (b.length ? { eventBonus: b } : {}))(servantBonusesOf(svt)),
     ...(losesHp && Array.isArray(svt.hpGrowth) && { hp: svt.hpGrowth }),
     ...(forms ? { forms } : ((looks) => looks.length > 0 && { looks })(looksOf(svt))),
-    ...(cross && forms && { form: 'low' as const, formLocked: true as const }),
+    ...((cross || sword) && forms && { form: 'low' as const, formLocked: true as const }),
   };
 }
 

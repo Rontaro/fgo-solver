@@ -5,6 +5,7 @@
  * to the skill and NP versions the team used (Chaldea simulates on JP data).
  */
 import { compactServant, type PartDrops, type TriggerLookup } from '../data/compact';
+import { atkOf } from '../data/costumes';
 import { FORM_HIDES, formOfLimit, inForm } from '../data/forms';
 import type { CompactCE, CompactMC, CompactServant, Constants, Effect } from '../data/types';
 import { fireNp } from '../engine/np';
@@ -75,7 +76,15 @@ function pin(raw: any, s: CorpusSvt): any {
   const mine = s.tdId ? raw.noblePhantasms.find((n: any) => n.id === s.tdId) : undefined;
   const types: number[] = mine?.script?.tdTypeChangeIDs ?? [];
   const nps = mine ? [{ ...mine, priority: 999 }, ...raw.noblePhantasms.filter((n: any) => n !== mine && types.includes(n.id))] : raw.noblePhantasms;
-  return { ...lookOf(raw, s), skills, noblePhantasms: nps };
+  // The ids are those of what it wore: nothing left to choose by costume (data/costumes.ts).
+  const free = (x: any) => ({ ...x, skillSvts: undefined, npSvts: undefined });
+  return { ...lookOf(raw, s), skills: skills.map(free), noblePhantasms: nps.map(free) };
+}
+
+/** The servant its NP turns it into (Aozaki Aoko), when cached. */
+function turnsInto(raw: any, l: Lookup): Map<number, any> {
+  const ids: number[] = raw.noblePhantasms.flatMap((n: any) => n.functions).filter((f: any) => f.funcType === 'transformServant').map((f: any) => f.svals[0].Value);
+  return new Map(ids.filter((id) => id !== raw.id).flatMap((id) => { const x = l.rawServant(id); return x ? [[id, x] as const] : []; }));
 }
 
 /** Our team, Mystic Code and quest for a corpus team, or the reason it cannot be built. */
@@ -103,11 +112,12 @@ export function build(t: CorpusTeam, l: Lookup): Built | { skip: string } {
     if (!s) return;
     const raw = l.rawServant(s.svtId);
     if (!raw) throw new Error(`servant ${s.svtId} not cached`);
-    const pinned = pin(raw, s);
+    // Artoria is there for her growth curve (the Paladin's).
+    const pinned = pin(atkOf(raw, s.limitCount, [l.rawServant(100100)].filter((x) => x)), s);
     const key = `${i < 3 ? 'f' : 'b'}${i < 3 ? i : i - 3}`;
     selectSkills.set(key, new Set(pinned.skills.filter((k: any) => k.script?.SelectAddInfo?.length).map((k: any) => k.num)));
     const parts: PartDrops[] = [];
-    const svt0: CompactServant = compactServant(pinned, l.triggers, parts);
+    const svt0: CompactServant = compactServant(pinned, l.triggers, parts, turnsInto(pinned, l));
     // Stars its NP gives at a gauge level are modelled on their own (NoblePhantasm.levels).
     drops.set(key, svt0.np?.levels?.stars ? parts.map((p) => (p.part === 'np' ? { ...p, drops: p.drops.filter((d) => d !== 'cond:gainStar') } : p)).filter((p) => p.drops.length) : parts);
     const svt = svt0.forms && !svt0.formLocked ? inForm(svt0, FORM_HIDES[s.svtId]?.low.tds.includes(s.tdId!) ? 'high' : FORM_HIDES[s.svtId] ? 'low' : formOfLimit(s.limitCount)) : svt0;

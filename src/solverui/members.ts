@@ -1,3 +1,4 @@
+import { inCostume } from '../data/costumes';
 import { DEFAULT_FORM, inForm, type FormName } from '../data/forms';
 import { getSettings } from '../app/settings';
 import type { CompactCE, CompactMC, CompactServant } from '../data/types';
@@ -17,7 +18,7 @@ const NO_CE: CeChoice = { ce: null, lv: 1, mlb: false };
 export function ownedToMember(o: OwnedServant, svt0: CompactServant, key: string, ce: CeChoice = NO_CE, form?: FormName, look?: number): TeamMember {
   // A servant with forms starts in the chosen form (default DEFAULT_FORM);
   // a locked one (Aoko) always in its top-level form.
-  const svt = svt0.forms && !svt0.formLocked ? inForm(svt0, form ?? DEFAULT_FORM) : svt0;
+  const worn = inCostume(svt0, look), svt = worn.forms && !worn.formLocked ? inForm(worn, form ?? DEFAULT_FORM) : worn;
   return {
     svt, lv: clampLv(svt, o.lv), npLv: o.npLv, skillLv: o.skillLv,
     append2Lv: Math.min(o.append2Lv, svt.append2.length), fou: o.fou,

@@ -36,6 +36,8 @@ export interface Buff {
   readonly passive?: true;
   /** stun: Effect.noSwap (the holder cannot be swapped out). */
   readonly noSwap?: true;
+  /** Effect.debuff. */
+  readonly debuff?: true;
   /** Effect.fieldTraits of the effect that gave it: a subField that removes them all removes it. */
   readonly field?: readonly number[];
   /** Field traits there while its holder is on the front line (Effect.held). */
@@ -78,6 +80,8 @@ export interface Unit {
    */
   readonly reload?: number; readonly reloaded?: number;
   /** The NP type picked with a skill (data/np-types.ts), while it lasts: svt is the view with that NP. */
+  /** Turns left in its other form, for one that goes back (Mash's sword). */
+  readonly formLeft?: number;
   readonly npPick?: { readonly pick: string; readonly turns: number };
   /** Points of its own gauge (CompactServant.points), up to what the top level asks. Omitted without one (a friend's support too). */
   readonly points?: number;
@@ -513,7 +517,8 @@ const sub3 = (cd: readonly [number, number, number], n: number): [number, number
 
 /** Its NP hits harder for each debuff on itself (Typhon Ephemeros). */
 export const countsDebuffs = (svt: CompactServant): boolean => !!svt.np?.sum?.buffs && svt.np.sum.traits.includes(ANY_DEBUFF);
-const isDebuff = (b: Buff) => b.kind === 'traitBuff' && !!b.buffTraits?.includes(ANY_DEBUFF);
+/** What a cleanse takes away. */
+export const isDebuff = (b: Buff) => !!b.debuff || b.kind === 'traitBuff' && !!b.buffTraits?.includes(ANY_DEBUFF);
 /** A debuff on our own side: only kept where somebody counts it. */
 const keeps = (svt: CompactServant, e: Effect) => !e.buffTraits?.includes(ANY_DEBUFF) || countsDebuffs(svt);
 function toBuff(e: Effect, kind: BuffKind, v: LevelVal): Buff {
@@ -534,6 +539,7 @@ function toBuff(e: Effect, kind: BuffKind, v: LevelVal): Buff {
   if (e.opAll) b.opAll = true;
   if (e.notTraits) b.notTraits = e.notTraits;
   if (e.noSwap) b.noSwap = true;
+  if (e.debuff) b.debuff = true;
   if (e.fieldTraits) b.field = e.fieldTraits;
   if (e.whenField) b.whenField = e.whenField;
   if (e.asClass) b.asClass = e.asClass;
@@ -567,7 +573,7 @@ function effectOn(u: Unit, e: Effect, v: LevelVal): Unit {
     const next = usableServant(inForm(u.svt, e.toForm));
     if (next === u.svt) return u;
     // What it held for the whole field goes (Aoko's NP takes S2 away).
-    return { ...u, ...(u.pending.some((p) => p.e.deferred?.aura) && { pending: u.pending.filter((p) => !p.e.deferred?.aura) }), svt: next, atk: u.atk + next.atkGrowth[u.lv - 1] - u.svt.atkGrowth[u.lv - 1] };
+    return { ...u, ...(v.turns > 0 && { formLeft: v.turns }), ...(u.pending.some((p) => p.e.deferred?.aura) && { pending: u.pending.filter((p) => !p.e.deferred?.aura) }), svt: next, atk: u.atk + next.atkGrowth[u.lv - 1] - u.svt.atkGrowth[u.lv - 1] };
   }
   if (e.kind === 'afterNp') {
     // Its effects at the same level index as this LevelVal (passed as e.lv[i]: NO_VALUE_UP).
@@ -675,6 +681,11 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     if (e.allies.none ? who > 0 || foe : !who) return;
   }
   if (e.stars !== undefined && (d.stars ?? 0) < e.stars) return;
+  if (e.byStars) {
+    const n = Math.min(d.stars ?? 0, e.byStars);
+    if (d.stars !== undefined) d.stars -= n;
+    v = { ...v, value: Math.floor(v.value * n / e.byStars) };
+  }
   // One for each enemy on the field (and ally) with a trait, as it is now (John's NP, Habetrot's).
   if (e.per && e.kind !== 'gainNpPerEnemy') {
     const { traits, all } = e.per, n = (d.field && d.enemies ? d.field.filter((ei) => ei >= 0 && d.enemies![ei].hp > 0 && hasTrait(d.enemies![ei], traits)).length : 0) + (all ? d.front.filter((u) => u && hasTraits(u, traits)).length : 0);
@@ -696,7 +707,7 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     if (d.stars !== undefined && !e.deferred) d.stars = Math.min(MAX_STARS, d.stars + v.value);
     return;
   }
-  if (!e.deferred && (isEnemyDebuff(e.kind) || e.kind === 'enemyStatus') || e.kind === 'enemyInvincible') {
+  if (!e.deferred && (isEnemyDebuff(e.kind) || e.kind === 'enemyStatus') || e.kind === 'enemyInvincible' || e.kind === 'enemyHp') {
     if ((e.target !== 'enemy' && e.target !== 'enemyAll') || !d.enemies || !d.field) return;
     const es = d.enemies.slice();
     const living = d.field.filter((ei) => ei >= 0 && es[ei].hp > 0);
@@ -704,6 +715,11 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
       : [enemyTarget ?? soleTarget({ enemies: es, field: d.field, target: d.target ?? -1, npsFired: d.npsFired ?? 0 })].filter((ei) => living.includes(ei));
     if (e.kind === 'enemyInvincible') {
       for (const ei of hit) es[ei] = { ...es[ei], invincible: true };
+      d.enemies = es;
+      return;
+    }
+    if (e.kind === 'enemyHp') {
+      for (const ei of hit) es[ei] = { ...es[ei], hp: Math.max(1, es[ei].hp - v.value) };
       d.enemies = es;
       return;
     }
@@ -1112,6 +1128,10 @@ function tick(u: Unit, track = false): Unit | null {
   // A skill seal / stun active this turn stops the cooldowns (Chaldea
   // canSkillCoolDown; checked before the buffs tick: the conservative side).
   let out: Unit = changed ? { ...u, buffs, cd: canSkill(u) ? sub3(u.cd, 1) : u.cd } : u;
+  if (u.formLeft) {
+    const { formLeft, ...rest } = out, svt = formLeft! > 1 ? u.svt : usableServant(inForm(u.svt, 'low'));
+    out = formLeft! > 1 ? { ...rest, formLeft: formLeft! - 1 } : { ...rest, svt, atk: u.atk + svt.atkGrowth[u.lv - 1]! - u.svt.atkGrowth[u.lv - 1]! };
+  }
   if (u.npPick && u.npPick.turns > 0) {
     const { npPick, ...rest } = out;
     out = npPick!.turns > 1 ? { ...rest, npPick: { ...npPick!, turns: npPick!.turns - 1 } } : { ...rest, svt: usableServant(withNp(u.svt, null)) };

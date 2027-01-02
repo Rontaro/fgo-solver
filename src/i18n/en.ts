@@ -258,6 +258,7 @@ export const en = {
     lookArt: (n: string) => `Ascension art ${n}`,
     lookCostume: (n: number) => `Costume ${n}`,
     lookAbout: 'Some skills only work on a servant shown in a certain art or costume.',
+    lookKit: 'For this servant they also change skills, NP or ATK: pick the one you use.',
     lookUse: (name: string, look: string) => `Show ${name} in: ${look}. The bonuses counted here need it.`,
     frontLine: 'Front line',
     backLine: 'Back line',
