@@ -2,7 +2,8 @@ import { scoreKey } from '../data/boards';
 import type { Card, CompactMC, Constants, Effect, Skill } from '../data/types';
 import { inForm } from '../data/forms';
 import { npsOf, typesOf } from '../data/np-types';
-import { withHeals } from '../engine/heals';
+import { MORE_HP } from '../data/heals';
+import { countsHp, withHeals } from '../engine/heals';
 import { cooks, dishNow } from '../engine/meals';
 import { BIG_EATER } from '../data/meals';
 import { ANY_DEBUFF, GUTS, PIERCE, RANK_UP, STATUS_TRAITS, SURE } from '../data/status';
@@ -742,7 +743,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     let k = buffKeys[wave].get(b);
     if (k === undefined) {
       const turns = b.turns < 0 ? -1 : Math.min(b.turns, left(wave));
-      k = intern(`${b.kind},${b.value},${turns},${b.count},${b.cards?.join('') ?? ''},${b.opTraits?.join('.') ?? ''}${b.opAll ? '&' : ''},${b.rateOf ?? ''},${b.buffTraits ?? ''}${b.hpBelow ? `h${b.hpBelow}` : ''}${b.hp ? `g${b.hp}` : ''}${b.grow ? `~${b.grow.add}.${b.grow.max}` : ''}${b.scale ? `x${b.scale.own?.join('.') ?? ''}/${b.scale.foe?.join('.') ?? ''}` : ''}${b.addTraits ? `^${b.addTraits.join('.')}` : ''}${b.className ? `c${b.className}` : ''}${b.then ? `>${b.then.map((x) => `${x.e.kind}.${x.e.target}.${x.e.cards?.join('') ?? ''}.${x.e.buffTraits?.join('') ?? ''}.${x.v.value}.${x.v.turns}`).join('/')}${b.once ? '1' : ''}${b.before ? '<' : ''}` : ''}`);
+      k = intern(`${b.kind},${b.value},${turns},${b.count},${b.cards?.join('') ?? ''},${b.opTraits?.join('.') ?? ''}${b.opAll ? '&' : ''},${b.rateOf ?? ''},${b.buffTraits ?? ''}${b.hpBelow ? `h${b.hpBelow}` : ''}${b.near ? `n${b.near}` : ''}${b.hp ? `g${b.hp}` : ''}${b.grow ? `~${b.grow.add}.${b.grow.max}` : ''}${b.scale ? `x${b.scale.own?.join('.') ?? ''}/${b.scale.foe?.join('.') ?? ''}` : ''}${b.addTraits ? `^${b.addTraits.join('.')}` : ''}${b.className ? `c${b.className}` : ''}${b.then ? `>${b.then.map((x) => `${x.e.kind}.${x.e.target}.${x.e.cards?.join('') ?? ''}.${x.e.buffTraits?.join('') ?? ''}.${x.v.value}.${x.v.turns}`).join('/')}${b.once ? '1' : ''}${b.before ? '<' : ''}` : ''}`);
       buffKeys[wave].set(b, k);
     }
     return k;
@@ -927,7 +928,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     // A unit with forms: either kit's NP (it may transform before firing).
     (u.svt.forms ? [u.svt.np, inForm(u.svt, u.svt.form === 'low' ? 'high' : 'low').np] : npsOf(u.svt)).some((np) => {
       if (!np || np.noDamage) return false;
-      if (e.kind === 'debuffUp' || e.kind === 'cleanse' || (e.kind === 'traitBuff' && e.buffTraits?.includes(ANY_DEBUFF) && !countsDebuffs(u.svt))) return false;
+      if (e.kind === 'debuffUp' || e.kind === 'cleanse' || (e.kind === 'traitBuff' && e.buffTraits?.includes(ANY_DEBUFF) && !countsDebuffs(u.svt)) || (e.kind === 'traitBuff' && e.buffTraits?.includes(MORE_HP) && !countsHp(u.svt))) return false;
       if (e.kind === 'deathUp') return mortal && canSlay(np);
       if (e.cards && !e.cards.includes(np.card) && !cardAsked(e)) return false;
       if (e.kind === 'npGainUp' && np.card === 'buster') return false;

@@ -224,6 +224,8 @@ export interface Effect {
   buffTraits?: number[];
   /** Only with this many states of skill rank up on the caster, which the skill takes off: what its stronger version adds (Kiara (Moon Cancer) S2, S3). */
   rank?: number;
+  /** Only while a single enemy is on the field. */
+  onlyFoe?: true;
   /** Of a skill that copies an NP (Skill.copies): only if that NP attacks, or only if it does not. */
   copied?: 'attack' | 'support';
   /** Only for who is at most so full (permille of Unit.fed): data/meals.ts. */

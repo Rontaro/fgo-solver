@@ -73,7 +73,7 @@ export const phaseRate = (np: NoblePhantasm, level: number, pick: (t: number[][]
  */
 function applyExtras(d: EffectDraft, extras: readonly Effect[], pre: boolean, ocLv: number, npLv: number, key: string, target: number) {
   for (const e of extras) {
-    if (!!e.pre !== pre || e.target === 'ptOne') continue;
+    if (!!e.pre !== pre || e.target === 'ptOne' || (e.onlyFoe && livingSlots({ enemies: d.enemies ?? [], field: d.field ?? [] }).length !== 1)) continue;
     applyEffect(d, e, extraVal(e, ocLv, npLv), key, undefined, target);
   }
 }

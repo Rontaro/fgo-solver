@@ -7,6 +7,8 @@ import type { Effect, TargetKind } from './types';
 
 /** Traits of ours for the two marks: the passive's and the skill's. */
 export const HEALED = 990600, HEALED_NOW = 990601;
+/** Trait of a maximum HP up (buffMaxHpUp), counted by Habetrot S3 (+10% NP damage for each on her, 5 at most): a buff to us only in a party with who counts it. */
+export const MORE_HP = 3043;
 /** What one heal gives (gainNp of both skills). */
 export const HEAL_GAIN = 1000;
 /** The heals and maximum HP up in a skill or NP: how many, by target. */

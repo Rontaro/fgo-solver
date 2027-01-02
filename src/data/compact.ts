@@ -2,7 +2,7 @@
 import { copiesNp, copyKit } from './copied-np.ts';
 import { atZeroOf } from './at-zero.ts';
 import { guardsOf } from './guard.ts';
-import { healedMark, healsOf, type Healing } from './heals.ts';
+import { MORE_HP, healedMark, healsOf, type Healing } from './heals.ts';
 import { dishOf, ifHungry, mealEffect, serves } from './meals.ts';
 import { costumed, ranksOf, undressed } from './costumes.ts';
 import { FORM_HIDES, formOfLimit, type FormHides } from './forms.ts';
@@ -956,6 +956,8 @@ function scaleKeys(f: any): { f: any; scale?: Effect['scale']; per?: Effect['per
   const b = f.buffs[0], { INDIVIDUALITIE: state, ...script } = b.script ?? {};
   const out = (extra: object, buff: any = b) => ({ f: { ...f, buffs: [buff, ...f.buffs.slice(1)], ...Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map((v: any) => ({ ...plainOnes, Value: v.ParamAddValue }))])) }, ...extra });
   const max = Math.min(most ?? 10, cap ? Math.floor(cap / Math.max(...all.map((v) => v.ParamAddValue))) : 10);
+  // Maximum HP up: 3043, and 3041 by a share, which no buff carries.
+  if (!side && !group && !mine && own?.includes(MORE_HP) && !foe && !state && own.every((t: number) => t === MORE_HP || t === 3041)) return out({ scale: { own: [MORE_HP], max } });
   if (!side && !group && !mine && own?.length && !foe && own.every((t: number) => SUM_BUFF_TRAITS.has(t)) && (!state || own.includes(state.id))) return out({ scale: { own, max } }, { ...b, script });
   if (!side && !group && !mine && foe?.length && !own && foe.every((t: number) => STATUS_TRAITS.has(t)) && !state) return out({ scale: { foe, max } });
   const one = (g: any) => Array.isArray(g) && g.length === 1 && g[0].length === 1 && g[0][0] > 0;
@@ -970,6 +972,12 @@ function starKeys(f: any): { f: any; stars?: number } {
   return { f: { ...f, ...Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map(({ StarHigher: _, ...v }: any) => v)])) }, stars: n };
 }
 
+/** A buff of an NP for when a single enemy is on the field (King Ashoka's: "when there is 1 enemy", TriggeredFieldCountTarget 1 and the range "<1"), without the condition. */
+function onlyFoe(f: any): any {
+  const all = svalSets(f).flat();
+  if (f.funcTargetType !== 'self' || f.funcTargetTeam === 'enemy' || !all.length || !all.every((v) => v.TriggeredFieldCountTarget === 1 && v.TriggeredFieldCountRange === '<1')) return null;
+  return { ...f, ...Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map(({ TriggeredFieldCountTarget: _a, TriggeredFieldCountRange: _b, ...v }: any) => v)])) };
+}
 const HP_KINDS: Partial<Record<EffectKind, true>> = { atkUp: true, cardUp: true, npDmgUp: true, powerUp: true, npGainUp: true };
 /** ATK up that grows as HP go down, from a value it has at full HP (Cú Chulainn S1: 20%, up to 30% more): that value. */
 function atFullHp(f: any): any {
@@ -1350,6 +1358,12 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     if (f0.copied) {
       prevOk = false;
       for (const e of convertFunctions([{ ...f0, copied: undefined }], unsupported, opts)) out.push({ ...e, copied: f0.copied });
+      continue;
+    }
+    const lone = onlyFoe(f0);
+    if (lone) {
+      prevOk = false;
+      for (const e of convertFunctions([lone], unsupported, opts)) out.push({ ...e, onlyFoe: true });
       continue;
     }
     const hungry = ifHungry(f0), own = (opts.start && mealEffect(f0)?.kind === 'feed' ? null : mealEffect(hungry?.f ?? f0)) ?? healedMark(f0, (id) => opts.triggers?.get(id));
