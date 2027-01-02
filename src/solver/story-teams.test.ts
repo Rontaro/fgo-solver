@@ -25,6 +25,13 @@ describe('the teams of a long battle', () => {
     expect(teams.every((t) => t[0]!.key.split('@')[0] === 'r1' && t.filter((m) => m.ce).length <= 1)).toBe(true);
     expect(teams.some((t) => t.some((m) => /@k0$/.test(m.key)))).toBe(true);
   });
+  it('a friend who helps wears what charges, never a damage CE; one who attacks may', () => {
+    const grail = { ce: { ...kaleidoscope, id: 48, collectionNo: 48, effects: [{ kind: 'npDmgUp' as const, target: 'self' as const, lv: [{ value: 800, turns: -1, count: -1 }] }], effectsMlb: [{ kind: 'npDmgUp' as const, target: 'self' as const, lv: [{ value: 800, turns: -1, count: -1 }] }] }, lv: 100, mlb: true };
+    const worn = (friendCes: (typeof ks)[], pool = supportPool.slice(0, 1)) => storyTeams({ ...req, supportPool: pool, friendCes, slots: [free, free, { support: true }] }).flatMap((t) => t.filter((m) => m.key.startsWith('p')).map((m) => m.ce?.collectionNo));
+    expect(new Set(worn([grail, ks]))).toEqual(new Set([ks.ce.collectionNo]));
+    expect(new Set(worn([grail]))).toEqual(new Set([undefined]));
+    expect(worn([grail], supportPool.slice(1))).toContain(48);
+  });
   it('a team chosen whole is tried as it is first, and nobody is twice in a team', () => {
     expect(keys(storyTeams({ ...req, usual: [ks], slots: roster.map((locked) => ({ locked })) }))[0]).toEqual(['r1', 'r2', 'r3']);
     for (const t of storyTeams({ ...req, slots: [{ pool: roster.slice(0, 2) }, free, free, free] })) expect(new Set(t.map((m) => m.svt.collectionNo)).size).toBe(t.length);

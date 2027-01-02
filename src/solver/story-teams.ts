@@ -154,19 +154,22 @@ function fill({ slots, roster, supportPool, ownKeys = [], usual = [], friendCes 
     if (!team.some((m) => can(m) || lent(m))) return [team];
     const charge = (c: CeFillChoice) => (c.mlb ? c.ce.effectsMlb : c.ce.effects).reduce((a, e) => a + (e.kind === 'gainNp' && e.target === 'self' && !e.deferred ? e.lv[0]?.value ?? 0 : 0), 0);
     const byCharge = usual.map((c, i) => ({ i, v: charge(c) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v).map((x) => x.i);
+    // Without charge to give, what keeps a helper alive: HP (The Black Grail, with none, last).
+    const byHp = usual.map((c, i) => ({ i, v: c.ce.hp?.[1] ?? 0 })).sort((a, b) => b.v - a.v).map((x) => x.i);
     const bestFor = (m: TeamMember, list: readonly CeFillChoice[]) => ceRank(m, list);
-    const variants = (hit && can(hit) ? bestFor(hit, usual).slice(0, 2) : [-1]).map((first) => {
+    const firsts = hit && can(hit) ? bestFor(hit, usual).slice(0, 2) : [];
+    const variants = (firsts.length ? firsts : [-1]).map((first) => {
       const used = new Set<number>([first]);
       return team.map((m) => {
-        if (lent(m)) { const i = m === hit || attacks(m) ? bestFor(m, friendCes)[0] : friendCes.map((c, k) => ({ k, v: charge(c) })).sort((a, b) => b.v - a.v)[0]?.k; return i === undefined || !friendCes[i] ? m : withCe(m, friendCes[i]!, `f${i}`); }
+        if (lent(m)) { const i = m === hit || attacks(m) ? bestFor(m, friendCes)[0] : friendCes.map((c, k) => ({ k, v: charge(c) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v)[0]?.k; return i === undefined || !friendCes[i] ? m : withCe(m, friendCes[i]!, `f${i}`); }
         if (!can(m)) return m;
-        const i = m === hit ? first : [...byCharge, ...usual.keys()].find((x) => !used.has(x));
+        const i = m === hit ? first : [...byCharge, ...byHp].find((x) => !used.has(x));
         if (i === undefined || i < 0 || !usual[i]) return m;
         used.add(i);
         return withCe(m, usual[i]!, `k${i}`);
       });
     });
-    return variants.length ? variants : [team];
+    return variants;
   }
   /** CEs by what they give this servant's NP. */
   function ceRank(m: TeamMember, list: readonly CeFillChoice[]): number[] {

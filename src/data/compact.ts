@@ -16,6 +16,8 @@ const CARD_BY_ID: Record<string, Card> = { '1': 'arts', '2': 'buster', '3': 'qui
 const CARD_BY_TRAIT: Record<number, Card> = { 4001: 'arts', 4002: 'buster', 4003: 'quick' };
 const EXTRA_TRAIT = 4004; // cardExtra: never an NP card
 // Kinds whose value the engine reads as a plain sum (Effect.grow can change it each turn).
+/** What the engine puts on enemies only when they have a trait (Effect.opTraits on a debuff). */
+const isFoeKind = (k: EffectKind) => ['defDown', 'cardResDown', 'deathResDown', 'npResDown', 'enemyStatus'].includes(k);
 const isGrowKind = (k: EffectKind) => ['atkUp', 'cardUp', 'npDmgUp', 'powerUp', 'npGainUp', 'dmgPlus'].includes(k);
 const ALL_CARDS: Card[] = ['arts', 'buster', 'quick'];
 
@@ -249,6 +251,8 @@ const SVAL_KEYS = new Set([
   // (ActSelectIndex): the effect is not guaranteed, so isChancy() turns it into
   // a failed chance (value 0) like Rate < 1000.
   'ActSet', 'ActSetWeight', 'ActSelectIndex',
+  // Labels: extra traits on the buff itself (Mash's NP), its look, and "traits that are normally not counted count too" (damage up vs poisoned).
+  'AddIndividualty', 'AddIndividualtyList', 'AuraEffectId', 'IncludeIgnoreIndividuality',
 ]);
 const CHANCE_KEYS = ['ActSet', 'ActSelectIndex'];
 // ProgressSelfTurn: the buff's turns tick on its holder's turn (standard for
@@ -610,6 +614,9 @@ interface ConvOpts {
   ownStates?: Set<number>;
 }
 
+/** A trait no servant has (JP, checked over all of them). */
+const NOBODYS_TRAIT = 10000;
+
 /**
  * Battle-start effects (opts.start): a condition on the target unit's fixed
  * traits, removed from the function so plain() accepts it, and returned as the
@@ -620,6 +627,12 @@ interface ConvOpts {
 function holderCond(f: any): { f: any; holderTraits?: number[] } {
   const tv: number[] = (f.functvals ?? []).map((t: any) => t.id);
   const b = f.buffs?.[0];
+  // Or the buff asks its holder for one of some traits, and for not having another nobody has (CE "Fill the Earth": beasts).
+  const own: number[] = (b?.ckSelfIndv ?? []).map((t: any) => (t.negative ? -t.id : t.id)), has = own.filter((t) => t > 0 && !CARD_BY_TRAIT[t] && t < 3000);
+  if (!tv.length && b?.script?.checkIndvType === 2 && has.length && own.every((t) => has.includes(t) || t === -NOBODYS_TRAIT) && Object.entries(b.script ?? {}).every(([k, v]) => k === 'ProgressSelfTurn' || (k === 'checkIndvType' && v === 2))) {
+    const { checkIndvType: _c, ...script } = b.script ?? {};
+    return { f: { ...f, buffs: [{ ...b, ckSelfIndv: [], script }, ...f.buffs.slice(1)] }, holderTraits: has };
+  }
   // INDIVIDUALITIE: one trait; INDIVIDUALITIE_OR: any of a list (Hometown: female or unknown).
   const key = b?.script?.INDIVIDUALITIE ? 'INDIVIDUALITIE' : b?.script?.INDIVIDUALITIE_OR ? 'INDIVIDUALITIE_OR' : null;
   const ids: number[] = key ? [b.script[key]].flat().map((t: any) => t?.id) : [];
@@ -764,7 +777,9 @@ function ownStatesOf(parts: any[], selfTraits: Set<number>): Set<number> {
  * trait only a buff grants is never met there, so the effect is skipped, as
  * when it was dropped (conservative). Positive ids only.
  */
-function allyCond(f: any, ownStates?: Set<number>): { f: any; holderTraits?: number[] } {
+function allyCond(f: any, ownStates?: Set<number>): { f: any; holderTraits?: number[]; foe?: number[] } {
+  // A debuff on the enemies with some trait (Moriarty (Ruler) S1: evil ones).
+  if (SIDE[f.funcTargetType] === 'enemy' && f.functvals?.length && f.functvals.every((t: any) => t.id > 0 && !t.negative)) return { f: { ...f, functvals: [] }, foe: f.functvals.map((t: any) => t.id) };
   const tv: number[] = (f.functvals ?? []).map((t: any) => t.id);
   if (!tv.length || !tv.every((t) => t > 0) || f.funcTargetTeam === 'enemy' || !ALLY_TARGETS.has(f.funcTargetType)) return { f };
   // On the caster itself: only a trait a mark carries (fixed traits are checked by plain()).
@@ -823,7 +838,7 @@ function allyTrigger(f: any, funcs: any[]): { f: any; allies?: Effect['allies'] 
   return { f: out, allies: tag ? { traits: tv } : { traits: g.traitVals.map((t: any) => t.id), others: true, none: true } };
 }
 
-/** A charge per target with some trait, for the caster; sval Value2 says who counts: 2 the enemies, 4 everybody else on the field. */
+/** A charge per target with some trait, for the caster; sval Value2 says who counts: 2 the enemies, 3 everybody on the field, 4 everybody else. */
 function perTarget(f: any): Effect | null {
   const all: any[] = f.svals ?? [], tv: number[] = (f.traitVals ?? []).map((t: any) => t.id), v2 = all[0]?.Value2;
   if (f.funcTargetType !== 'self' || f.funcTargetTeam === 'enemy' || !tv.length || f.functvals?.length || f.funcquestTvals?.length
@@ -834,6 +849,8 @@ function perTarget(f: any): Effect | null {
   if (f.funcType === 'gainNpIndividualSum' && v2 === 2 && (f.traitVals ?? []).some((t: any) => t.name === 'canBeInBattle')) return e;
   // Everybody else with the trait: enemies with it are not counted (conservative).
   if (f.funcType === 'gainNpTargetSum' && v2 === 4) return { ...e, allies: { traits: tv, others: true } };
+  // Each enemy with the trait (Koji S3: stunned ones), or each of anybody on the field (Kurohime S3, Elisabeth S2), the caster too.
+  if (v2 === 2 || v2 === 3) return { ...e, per: { traits: tv, ...(v2 === 3 && { all: true as const }) } };
   return null;
 }
 
@@ -861,20 +878,38 @@ function traitBuffKeys(f: any): { f: any; stackMax?: number } {
 }
 
 /**
- * Battle-start buffs whose value grows each turn (Atlas ParamAdd / ParamMax:
- * Purely Bloom, The Crimson Land of Shadows): on the holder, permanent, the
- * same step and cap everywhere. Returns the function without those keys
+ * Buffs whose value grows each turn (Atlas ParamAdd / ParamMax: Purely Bloom,
+ * The Crimson Land of Shadows; Demon King Nobunaga S1): on the holder,
+ * permanent at battle start, for some turns when a skill gives them, with the
+ * step and cap of each level. Returns the function without those keys
  * (Effect.grow), else as is (plain() then rejects it: the buff is dropped).
  */
-function growKeys(f: any): { f: any; grow?: { add: number; max: number } } {
+function growKeys(f: any, start: boolean): { f: any; grow?: { add: number; max: number }[] } {
   const all = svalSets(f).flat();
   const v0 = all[0];
+  // On an enemy (Chacha S3): what it is worth when it lands, no more.
+  if (v0 && 'ParamAdd' in v0 && SIDE[f.funcTargetType] === 'enemy' && all.every((v) => v.ParamAdd > 0 && v.Value > 0)) return { f: { ...f, ...Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map(({ ParamAdd: _a, ParamMax: _m, ...v }: any) => v)])) } };
   if (!v0 || !('ParamAdd' in v0) || f.funcTargetType !== 'self' || !(f.funcType === 'addState' || f.funcType === 'addStateShort')) return { f };
-  const ok = all.every((v) => v.ParamAdd === v0.ParamAdd && v.ParamMax === v0.ParamMax && (v.Turn ?? -1) === -1 && (v.Count ?? -1) === -1 && (v.Value ?? 0) >= 0)
-    && v0.ParamAdd > 0 && v0.ParamMax > 0;
+  const ok = all.every((v) => v.ParamAdd > 0 && v.ParamMax > 0 && (start ? (v.Turn ?? -1) === -1 : v.Turn > 0) && (v.Count ?? -1) === -1 && (v.Value ?? 0) >= 0);
   if (!ok) return { f };
   const strip = ({ ParamAdd: _a, ParamMax: _m, ...v }: any) => v;
-  return { f: { ...f, ...Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map(strip)])) }, grow: { add: v0.ParamAdd, max: v0.ParamMax } };
+  return { f: { ...f, ...Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map(strip)])) }, grow: f.svals.map((v: any) => ({ add: v.ParamAdd, max: v.ParamMax })) };
+}
+
+/** One skill out of several that differ only in their values: level i is what the i-th of them does at the level beside it. */
+function mergedSkill(from: [any, number][]): any | null {
+  const first = from[0]![0], shape = (k: any) => JSON.stringify(k?.functions?.map((g: any) => [g.funcType, g.funcTargetType, g.funcTargetTeam, g.buffs?.[0]?.type, g.functvals, g.script]));
+  if (!first || from.some(([k]) => shape(k) !== shape(first))) return null;
+  return { ...first, functions: first.functions.map((g: any, j: number) => ({ ...g, svals: from.map(([k, lv]) => k.functions[j].svals?.[lv] ?? k.functions[j].svals?.[0]) })) };
+}
+
+/** Charge taken from each other ally on the field, at most Value, for the caster (Lambda S3): EffectKind absorbNp. */
+function absorbOf(f: any): Effect | null {
+  const svals: any[] = f.svals ?? [], of = (v: any) => v.DependFuncVals ?? {};
+  if (f.funcType !== 'gainNpFromTargets' || f.funcTargetType !== 'self' || f.funcTargetTeam === 'enemy' || f.functvals?.length || f.funcquestTvals?.length || !svals.length) return null;
+  if (!svals.every((v) => v.DependFunc?.funcType === 'lossNp' && v.DependFunc.funcTargetType === 'ptOther' && of(v).Value > 0)) return null;
+  // Taken as certain: what the others lose is.
+  return { kind: 'absorbNp', target: 'self', lv: svals.map((v) => ({ value: of(v).Value, turns: -1, count: -1 })) };
 }
 
 /** End-of-turn trigger buffs that can become deferred effects (Effect.deferred). */
@@ -904,10 +939,12 @@ function deferredOf(f: any, at: Deferred['at'], opts: ConvOpts): Effect[] | stri
   const svals: any[] = f.svals ?? [];
   // Value2 = the triggered skill's level: part of the trigger, not a condition.
   const noLevel = (v: any) => { const o = { ...v }; delete o.Value2; return o; };
-  if (!plain({ ...f, svals: svals.map(noLevel) }, opts.selfTraits)) return 'cond';
+  if (!plain({ ...f, ...Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map(noLevel)])) }, opts.selfTraits)) return 'cond';
   if (!svals.length) return 'noSkill';
-  const ids = new Set(svals.map((v) => v.Value));
-  if (ids.size !== 1) return 'skillPerLevel';
+  const levelOf = (v: any) => (v.Value2 ?? 1) - 1, one = new Set(svals.map((v) => v.Value)).size === 1;
+  // Another skill at each level (Miyu's NP): one with the values of each.
+  const perLevel = one ? null : mergedSkill(svals.map((v) => [opts.triggers!.get(v.Value), levelOf(v)]));
+  if (!one && !perLevel) return 'skillPerLevel';
   if (svals.some((v) => isChancy(v) || (v.Rate ?? 1000) < 1000)) return 'rate';
   const turnSet = new Set(svals.map((v) => `${v.Turn ?? -1},${v.Count ?? -1}`));
   if (turnSet.size !== 1) return 'turnsPerLevel';
@@ -920,17 +957,20 @@ function deferredOf(f: any, at: Deferred['at'], opts: ConvOpts): Effect[] | stri
     turns = count > 0 && turn > 0 ? Math.min(count, turn) : count > 0 ? count : turn;
     if (!(turns > 0)) return 'unbounded';
   }
-  const id = [...ids][0];
-  const skill = opts.triggers.get(id);
-  if (!skill) return 'missing:' + id;
-  const levelOf = (v: any) => (v.Value2 ?? 1) - 1;
-  const lvs = svals.map(levelOf), inner: any[] = (skill.functions ?? []).filter((g: any) => g.funcTargetTeam !== 'enemy');
-  // NP charge for the whole field.
-  if (at === 'turnEnd' && f.funcTargetType === 'self' && inner.length === 1 && inner[0].funcType === 'gainNp' && inner[0].funcTargetType === 'ptAll') {
-    const vs = lvs.map((i) => inner[0].svals?.[i] ?? inner[0].svals?.[0]);
-    if (vs.every((v) => v && v.Value > 0 && (v.Rate ?? 1000) >= 1000 && !isChancy(v)) && plain(inner[0], new Set())) {
-      return [{ kind: 'gainNp', target: 'ptAll', lv: vs.map((v) => ({ value: v.Value, turns: -1, count: -1 })), deferred: { at, turns, aura: true } }];
-    }
+  const skill = perLevel ?? opts.triggers.get(svals[0].Value);
+  if (!skill) return 'missing:' + svals[0].Value;
+  const lvs = svals.map((v, i) => (perLevel ? i : levelOf(v))), inner: any[] = (skill.functions ?? []).filter((g: any) => g.funcTargetTeam !== 'enemy');
+  const atLv = (g: any) => ({ ...g, svals: lvs.map((i) => g.svals?.[i] ?? g.svals?.[0]) });
+  // Charge taken from the others at each turn end (Amor S1).
+  if (at === 'turnEnd' && f.funcTargetType === 'self' && inner.length === 1) {
+    const e = absorbOf(atLv(inner[0]));
+    if (e) return [{ ...e, deferred: { at, turns, aura: true } }];
+  }
+  // NP charge (and buffs, Miyu's NP) for the whole field; what else it does must be nothing we count (Amakusa (Santa) S1 removes debuffs).
+  if (f.funcTargetType === 'self' && inner.some((g) => g.funcTargetType === 'ptAll' && g.funcType === 'gainNp')) {
+    const rest = inner.filter((g) => g.funcType !== 'gainStar' && classify(g, { triggers: opts.triggers, depth: 1, flip: false }).cls !== 'ignore'), none: string[] = [];
+    const es = rest.every((g) => g.funcTargetType === 'ptAll' && atLv(g).svals.every((v: any) => v && v.Value > 0 && (v.Rate ?? 1000) >= 1000 && !isChancy(v))) ? convertFunctions(rest.map(atLv), none, { selfTraits: new Set() }) : [];
+    if (es.length === rest.length && !none.length && es.every((e) => ['gainNp', 'atkUp', 'cardUp', 'npDmgUp', 'npGainUp'].includes(e.kind) && !e.holderTraits && !e.allies)) return es.map((e) => ({ ...e, deferred: { at, turns, aura: true as const } }));
   }
   const out = innerOf(skill, lvs, opts, 0);
   if (typeof out === 'string') return out;
@@ -1178,12 +1218,13 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     // by the engine on each target when the effect lands (allyCond).
     const { f: fw, whenField, asClass } = fieldCond(markNorm(anyTraitOf(stripped.f)), opts.ownFields);
     const gc = opts.start ? { f: fw } : grantedCond(fw, granted);
-    const { f: f1, holderTraits } = opts.start ? holderCond(fw) : gc.holderTraits ? gc : allyCond(fw, opts.ownStates);
+    const { f: f1, holderTraits, foe }: ReturnType<typeof allyCond> = opts.start ? holderCond(fw) : gc.holderTraits ? gc : allyCond(fw, opts.ownStates);
     if ((fw.funcType === 'addState' || fw.funcType === 'addStateShort') && fw.funcTargetTeam !== 'enemy') {
-      for (const t of stateTraitsOf(fw)) granted.set(t, { type: fw.funcTargetType, turns: (fw.svals ?? []).map((v: any) => v.Turn ?? -1) });
+      const guts = ['guts', 'gutsRatio'].includes(fw.buffs?.[0]?.type) && (fw.svals ?? []).every((v: any) => (v.Rate ?? 1000) >= 1000 && !isChancy(v)) ? markTraitsOf(fw) : [];
+      for (const t of [...stateTraitsOf(fw), ...guts]) granted.set(t, { type: fw.funcTargetType, turns: (fw.svals ?? []).map((v: any) => v.Turn ?? -1) });
     }
     const { f: f2, stackMax } = traitBuffKeys(f1);
-    const { f: f3, grow } = opts.start ? growKeys(f2) : { f: f2, grow: undefined };
+    const { f: f3, grow } = growKeys(f2, !!opts.start);
     const { f, skill: only } = oneSkill(f3);
     // A state of its own another skill asks for: a mark that lasts as long (never spent).
     if (opts.ownStates && givesState(f) && opts.ownStates.has(f.svals[0].Value) && plain(f, opts.selfTraits)) {
@@ -1242,6 +1283,8 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
       out.push(e);
       continue;
     }
+    const taken = opts.start ? null : absorbOf(f);
+    if (taken) { prevOk = false; if (opts.npDamage && !afterDamage) taken.pre = true; out.push(taken); continue; }
     const odd = oddOf(f, opts);
     if (odd) { prevOk = false; if (opts.npDamage && !afterDamage) odd.pre = true; out.push(odd); continue; }
     // Form change (Melusine, Ptolemaios): transformServant into the servant
@@ -1312,6 +1355,11 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
       if (d) { out.push(...d); continue; }
     }
     const at = isState && bt ? DEFER[bt] : undefined;
+    if (at && opts.npExtras && f.funcTargetType === 'self') {
+      // Miyu's NP: charge for the party at the end of three turns (as much as at 100% overcharge).
+      const d = deferredOf(f, at, opts);
+      if (typeof d !== 'string' && d.every((e) => e.deferred?.aura && e.kind !== 'absorbNp')) { out.push(...d.map((e) => (opts.npDamage && !afterDamage ? { ...e, pre: true as const } : e))); continue; }
+    }
     if (at && opts.restrict && SIDE[f.funcTargetType] === 'ally') {
       const d = deferredOf(f, at, opts);
       if (typeof d !== 'string') { out.push(...d); continue; }
@@ -1428,6 +1476,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     if (asClass) e.asClass = asClass;
     if (f0.beside) e.beside = f0.beside;
     if (byAllies.allies) e.allies = byAllies.allies;
+    if (foe) { if (!isFoeKind(c.kind)) { drop('cond:' + c.kind); continue; } e.opTraits = foe; }
     if (opts.npExtras && sets.length === 5 && sets.some((s) => JSON.stringify(s) !== JSON.stringify(svals))) {
       e.oc = sets.map((s, i) => lvOf(s, setOk[i]));
     }
@@ -1479,7 +1528,9 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     }
     if (grow) {
       if (!isGrowKind(c.kind)) { drop('grow:' + c.kind); continue; }
-      e.grow = grow;
+      e.grow = { add: Math.max(...grow.map((g) => g.add)), max: Math.max(...grow.map((g) => g.max)) };
+      // By skill level (Demon King Nobunaga S1).
+      if (grow.some((g) => g.add !== e.grow!.add || g.max !== e.grow!.max)) e.lv = e.lv.map((v, i) => ({ ...v, grow: grow[i] ?? grow[0]! }));
     }
     if (c.kind === 'mark') {
       // Count -1: a guts is spent on death, never by our attacks.
@@ -1983,7 +2034,9 @@ function eventPassivesOf(svt: any, unsupported: string[], base: ConvOpts): Event
     if (!g.ok) continue;
     let best: any = null;
     for (const sk of g.skills) if (!best || (sk.extraPassive[0].priority ?? 0) > (best.extraPassive[0].priority ?? 0)) best = sk;
-    const effects = convertFunctions(best.functions, unsupported, { ...base, start: true });
+    // OnlyMaxFuncGroupId: of the bonuses of one event, the biggest alone. A servant has one damage bonus per event, so it is that one.
+    const fs = (best.functions as any[]).map((f) => ({ ...f, svals: f.svals?.map(({ OnlyMaxFuncGroupId: _g, ...v }: any) => v) }));
+    const effects = convertFunctions(fs, unsupported, { ...base, start: true });
     if (!effects.length) continue;
     const eventIds = [...new Set<number>(best.extraPassive.flatMap((ep: any) => [ep.eventId, ep.script?.otherValidEventId ?? 0]).filter(Boolean))];
     out.push({ eventIds, effects });

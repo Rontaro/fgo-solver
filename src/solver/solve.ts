@@ -536,7 +536,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const kits = team.flatMap(kitsOf);
   // Enemy statuses some buff of the team checks (Effect.opTraits), wherever it comes from.
   const statusChecked = new Set(team.flatMap((m) => [...kitsOf(m).flatMap((v) => [...v.skills.flatMap(skillEffects), ...(v.np?.extra ?? []), ...(v.supportNp?.extra ?? []), ...v.passives]),
-    ...(m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : [])]).concat(mc.skills.flatMap((k) => k.effects)).flatMap((e) => e.opTraits ?? [])
+    ...(m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : [])]).concat(mc.skills.flatMap((k) => k.effects)).flatMap((e) => [...(e.opTraits ?? []), ...(e.per?.traits ?? [])])
     // ... or some NP hits harder for (Locusta: each poison).
     .concat(kits.flatMap((v) => npsOf(v)).flatMap((np) => [...(np.state ? [np.state.trait] : []), ...(np.sum?.onEnemy ? np.sum.traits : [])]))
     .filter((t) => STATUS_TRAITS.has(t)));
@@ -640,7 +640,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const starNeed = team.reduce((sum, m) => sum + [m.svt, ...Object.values(m.svt.forms ?? {})].reduce((a, k) =>
     Math.max(a, k.skills.reduce((b, x) => b + (x.starOption?.effects.length ? x.starOption.cost : 0) + (x.needs?.stars ?? 0), 0)), 0), 0);
   // Some skill needs NP charge to be used (Skill.needs): no charge is known to be wasted (wastedCharge).
-  const gaugeAsked = team.some((m) => m.svt.skills.some((k) => k.needs?.gauge));
+  const gaugeAsked = team.some((m) => m.svt.skills.some((k) => k.needs?.gauge || k.effects.some((e) => e.kind === 'absorbNp')));
+  /** Somebody takes the charge of the others (absorbNp): the gauge of who never fires counts too. */
+  const gaugeTaken = team.some((m) => m.svt.skills.some((k) => k.effects.some((e) => e.kind === 'absorbNp')));
   // Stars only matter when such an option exists.
   const starsMatter = starNeed > 0;
   /** The plan, where there is one: may this unit fire on this wave, and on this one or a later one. */
@@ -705,7 +707,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     let k = buffKeys[wave].get(b);
     if (k === undefined) {
       const turns = b.turns < 0 ? -1 : Math.min(b.turns, left(wave));
-      k = intern(`${b.kind},${b.value},${turns},${b.count},${b.cards?.join('') ?? ''},${b.opTraits?.join('.') ?? ''}${b.opAll ? '&' : ''},${b.rateOf ?? ''},${b.buffTraits ?? ''}${b.grow ? `~${b.grow.add}` : ''}${b.addTraits ? `^${b.addTraits.join('.')}` : ''}${b.className ? `c${b.className}` : ''}${b.then ? `>${b.then.map((x) => `${x.e.kind}.${x.v.value}.${x.v.turns}`).join('/')}` : ''}`);
+      k = intern(`${b.kind},${b.value},${turns},${b.count},${b.cards?.join('') ?? ''},${b.opTraits?.join('.') ?? ''}${b.opAll ? '&' : ''},${b.rateOf ?? ''},${b.buffTraits ?? ''}${b.grow ? `~${b.grow.add}.${b.grow.max}` : ''}${b.addTraits ? `^${b.addTraits.join('.')}` : ''}${b.className ? `c${b.className}` : ''}${b.then ? `>${b.then.map((x) => `${x.e.kind}.${x.v.value}.${x.v.turns}`).join('/')}` : ''}`);
       buffKeys[wave].set(b, k);
     }
     return k;
@@ -743,6 +745,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     if (h === undefined) {
       h = `${buildOf.get(u.key)}${u.svt.form === 'low' ? 'L' : ''}:${capCd(u.cd[0], wave, cut)},${capCd(u.cd[1], wave, cut)},${capCd(u.cd[2], wave, cut)}`;
       if ((u.svt.np || u.svt.supportNp) && firesFrom(u.key, wave)) h += `:${u.gauge}:${buffsHash(u, wave)}`;
+      else if (gaugeTaken) h += `:${u.gauge}`;
       if (u.npPick) h += `:n${u.npPick.pick}${u.npPick.turns < 0 ? -1 : Math.min(u.npPick.turns, left(wave))}`;
       // Seals / stuns and HP matter on any unit (they block its skills / NP).
       const ctl = u.buffs.filter((b) => b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun');
@@ -920,6 +923,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       }
       // A seal or stun that gives a trait another effect asks for (Cnoc na Riabh S2).
       if (v?.value && isHarmful(e) && e.target !== 'enemy' && e.target !== 'enemyAll' && e.buffTraits?.some((t) => markChecked.has(t))) relevant = true;
+      if (e.kind === 'absorbNp' && v?.value && caster !== null && firesFrom(caster, s.wave)) { relevant = true; continue; }
       if (!v || v.value === 0 || e.kind === 'orderChange' || e.kind === 'lossNp' || isHarmful(e)) continue;
       // Stars: for a star option this turn when the hand is short (gainStar),
       // or a later turn (regainStar).
@@ -1387,10 +1391,10 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const soles = [...new Set(sole.filter((k) => k !== null))];
   // Charge that depends on the moment (a multiplier, per trait buff, after an NP) is not counted: no bound then.
   const plainCharge = !team.some((m) => m.svt.forms || m.svt.supportNp || typesOf(m.svt).length > 0 || [...m.svt.passives, ...m.svt.skills.flatMap(skillEffects), ...(m.svt.np?.extra ?? []), ...(m.svt.eventPassives ?? []).flatMap((p) => p.effects), ...(m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : [])]
-    .concat(mc.skills.flatMap((k) => k.effects)).some((e) => e.kind === 'multiplyNp' || e.kind === 'gainNpPerBuff' || e.kind === 'afterNp' || e.kind === 'npShare'));
+    .concat(mc.skills.flatMap((k) => k.effects)).some((e) => e.kind === 'multiplyNp' || e.kind === 'gainNpPerBuff' || e.kind === 'afterNp' || e.kind === 'npShare' || e.kind === 'absorbNp'));
   const unitsOf = (s: BattleState) => [...s.front, ...s.back].filter((u): u is Unit => u !== null);
   const reach = (e: Effect, caster: string | null, u: Unit) => e.target === 'ptAll' || e.target === 'ptOne' || (caster !== null && (e.target === 'self' ? caster === u.key : e.target === 'ptOther' && caster !== u.key));
-  const top = (e: Effect, i: number) => Math.max(0, e.lv[i]?.value ?? 0, ...(e.oc ?? []).map((r) => r[i]?.value ?? 0));
+  const top = (e: Effect, i: number) => Math.max(0, e.grow?.max ?? 0, e.lv[i]?.value ?? 0, ...(e.oc ?? []).map((r) => r[i]?.value ?? 0));
   /** The most NP charge u can get back from its own NP on wave W, whatever is still cast from the start of turn s.wave on. */
   const refunds = new WeakMap<BattleState, Map<string, number>>();
   function refundMost(s: BattleState, u: Unit, W: number): number {
@@ -1481,9 +1485,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         n += (e.lv[idx]?.value ?? 0) * (u.buffs.filter((b) => b.kind === 'traitBuff' && b.buffTraits?.some((t) => e.buffTraits?.includes(t))).length + 5);
         continue;
       }
-      if (e.kind !== 'gainNp' && e.kind !== 'gainNpPerEnemy') continue;
-      // Per enemy: at most three on the field.
-      const v = (e.lv[idx]?.value ?? 0) * (e.kind === 'gainNpPerEnemy' ? 3 : 1);
+      if (e.kind !== 'gainNp' && e.kind !== 'gainNpPerEnemy' && e.kind !== 'absorbNp') continue;
+      // Per enemy: at most three on the field. Taken from the others: two of them.
+      const v = (e.lv[idx]?.value ?? 0) * (e.kind === 'gainNpPerEnemy' ? (e.per?.all ? 6 : 3) : e.kind === 'absorbNp' ? 2 : 1);
       const hits = e.target === 'ptAll' || e.target === 'ptOne' ||
         (caster !== null && (e.target === 'self' ? caster === u.key : e.target === 'ptOther' && caster !== u.key));
       if (v > 0 && hits) n += v;
@@ -1645,7 +1649,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   };
   // Gauge of units with a damaging NP (the others are not hashed either).
   const sameGauges = (a: BattleState, b: BattleState) =>
-    a.front.every((u, i) => (!u?.svt.np && !u?.svt.supportNp) || !firesFrom(u.key, a.wave) || u.gauge === b.front[i]?.gauge);
+    a.front.every((u, i) => !u || (!gaugeTaken && !u.svt.np && !u.svt.supportNp) || !firesFrom(u.key, a.wave) || u.gauge === b.front[i]?.gauge);
   /** Whether the skill a step used has a deferred effect. */
   // Also true for a skill with a demerit (isHarmful): using it a turn later is
   // not "at least as good" (the demerit lasts into later turns).

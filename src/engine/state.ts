@@ -421,7 +421,7 @@ export const canSkill = (u: Unit): boolean => !u.buffs.some((b) => b.kind === 's
 export const isHarmful = (e: Effect): boolean =>
   // classRel may lower a relation (Semiramis: Assassin vs Caster x1): harmful-capable.
   // transform may be worse (an AoE NP on a single boss): never forced either.
-  (e.kind === 'lossNp' && !e.deferred) || e.kind === 'lossHp' || e.kind === 'selfDeath' || e.kind === 'retreat' || e.kind === 'allyDeath' || e.kind === 'classRel' || e.kind === 'transform' || e.kind === 'clearBuffs' || e.kind === 'removeTraitBuffs' || e.kind === 'subField' || e.kind === 'enemyInvincible' || e.kind === 'hpDown' || e.kind === 'ownClass' || e.kind === 'mcDelay' || CONTROL.has(e.kind) || e.lv.some((v) => v.value < 0);
+  (e.kind === 'lossNp' && !e.deferred) || e.kind === 'absorbNp' || e.kind === 'lossHp' || e.kind === 'selfDeath' || e.kind === 'retreat' || e.kind === 'allyDeath' || e.kind === 'classRel' || e.kind === 'transform' || e.kind === 'clearBuffs' || e.kind === 'removeTraitBuffs' || e.kind === 'subField' || e.kind === 'enemyInvincible' || e.kind === 'hpDown' || e.kind === 'ownClass' || e.kind === 'mcDelay' || CONTROL.has(e.kind) || e.lv.some((v) => v.value < 0);
 const MOD_FIELD: Record<Exclude<BuffKind, 'buffRate' | 'sealNp' | 'sealSkill' | 'stun' | 'classRel' | 'traitBuff' | 'regainStar' | 'regainNp' | 'mcValueUp' | 'mark' | 'afterNp' | 'deathUp' | 'npShare' | 'debuffUp' | 'ownClass'>, keyof Mods> = {
   atkUp: 'atkMod', cardUp: 'cardMod', npDmgUp: 'npDmgMod', powerUp: 'powerMod',
   npGainUp: 'npGainMod', ocUp: 'ocUp', dmgPlus: 'dmgPlus',
@@ -497,7 +497,7 @@ function toBuff(e: Effect, kind: BuffKind, v: LevelVal): Buff {
   if (e.group) b.group = e.group;
   if (e.buffTraits) b.buffTraits = e.buffTraits;
   if (e.classRel) b.classRel = e.classRel;
-  if (e.grow) b.grow = e.grow;
+  if (e.grow) b.grow = v.grow ?? e.grow;
   if (e.opAll) b.opAll = true;
   if (e.notTraits) b.notTraits = e.notTraits;
   if (e.noSwap) b.noSwap = true;
@@ -628,10 +628,13 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
   if (e.kind === 'mcDelay') { if (d.mcCd) d.mcCd = d.mcCd.map((c) => (c <= 0 ? v.value : c)); return; }
   if (e.kind === 'points') return; // at battle start (initBattle)
   if (e.kind === 'gainNpPerEnemy') {
-    const n = e.allies ? who : d.field && d.enemies ? d.field.filter((ei) => ei >= 0 && d.enemies![ei].hp > 0).length : 0;
-    if (n) applyEffect(d, { ...e, kind: 'gainNp', allies: undefined }, { ...v, value: v.value * n }, casterKey, targetKey, enemyTarget);
+    const per = e.per?.traits;
+    const n = e.allies ? who : (d.field && d.enemies ? d.field.filter((ei) => ei >= 0 && d.enemies![ei].hp > 0 && (!per || hasTrait(d.enemies![ei], per))).length : 0)
+      + (e.per?.all ? d.front.filter((u) => u?.svt.traits.some((t) => per!.includes(t))).length : 0);
+    if (n) applyEffect(d, { ...e, kind: 'gainNp', allies: undefined, per: undefined }, { ...v, value: v.value * n }, casterKey, targetKey, enemyTarget);
     return;
   }
+  if (e.kind === 'absorbNp' && !e.deferred) { if (casterKey !== null) absorbNp(d.front, casterKey, v.value); return; }
   if (e.kind === 'gainStar') {
     if (d.stars !== undefined && !e.deferred) d.stars = Math.min(MAX_STARS, d.stars + v.value);
     return;
@@ -649,6 +652,7 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     }
     const caster = casterKey === null ? null : d.front.find((u) => u?.key === casterKey);
     const lands = (ei: number): boolean => {
+      if (e.opTraits && !hasTrait(es[ei], e.opTraits)) return false;
       const up = caster ? grantUp(caster, es[ei]) : 0;
       const { tries, fails = 0 } = es[ei];
       if (tries === undefined) return debuffLands(es[ei], e, up);
@@ -1090,7 +1094,11 @@ export function endTurn(state: BattleState): BattleState {
   // Star regeneration of the units on the field this turn (before buffs tick).
   let stars = state.starsNext;
   for (const u of state.front) for (const b of u?.buffs ?? []) if (b.kind === 'regainStar') stars += b.value;
-  const front = state.front.map((u) => (u ? tick(regainNp(u)) : null));
+  const front: Front = state.front.map((u) => (u ? tick(regainNp(u)) : null));
+  // Charge taken from the others (Amor S1), before any charge for the party: the least is left.
+  for (const u of state.front) for (const p of u?.pending ?? []) if (p.e.deferred?.aura && p.e.kind === 'absorbNp' && p.wait <= 1) absorbNp(front, u!.key, p.v.value);
+  // Buffs for everybody on the field (Miyu's NP).
+  for (const u of state.front) for (const p of u?.pending ?? []) if (p.e.deferred?.aura && isBuffKind(p.e.kind) && p.wait <= 1) front.forEach((x, i) => { if (x) front[i] = effectOn(x, { ...p.e, deferred: undefined }, p.v); });
   // Charge at the turn end for everybody on the field (Deferred.aura).
   const all = state.front.reduce((n, u) => n + (u?.pending ?? []).reduce((a, p) => a + (p.e.deferred?.aura && p.e.kind === 'gainNp' && p.wait <= 1 ? p.v.value : 0), 0), 0);
   // Debuffs for the enemies of the next turn (Kazuradrop S1): nextWave puts them.
@@ -1136,11 +1144,26 @@ export function nextWave(state: BattleState, quest: Quest, constants: Constants)
   return { ...next, enemies: d.enemies! };
 }
 
+/** An enemy's traits plus our statuses on it (Chaldea: its buff traits too). */
+function hasTrait(enemy: Enemy, ts: readonly number[]): boolean {
+  return ts.some((t) => enemy.traits.includes(t) || !!enemy.status?.includes(t) || (t === ANY_DEBUFF && !!enemy.debuffs?.length));
+}
+
+/** Up to `most` of each other unit's gauge goes to the caster (Chaldea GainNpFromTargets: what they really lose). */
+function absorbNp(front: Front, casterKey: string, most: number): void {
+  let sum = 0;
+  front.forEach((u, i) => {
+    const n = u && u.key !== casterKey ? Math.min(u.gauge, most) : 0;
+    if (n > 0) { sum += n; front[i] = { ...u!, gauge: u!.gauge - n }; }
+  });
+  const i = front.findIndex((u) => u?.key === casterKey);
+  if (i >= 0 && sum) front[i] = { ...front[i]!, gauge: charge(front[i]!.npLv, front[i]!.gauge, sum) };
+}
+
 /** True when the buff counts for this card against this enemy. */
 export function buffApplies(b: Buff, enemy: Enemy, card: Card): boolean {
   if (b.cards && !b.cards.includes(card)) return false;
-  // The enemy's traits plus our statuses on it (Chaldea: its buff traits too).
-  const has = (t: number) => enemy.traits.includes(t) || !!enemy.status?.includes(t) || (t === ANY_DEBUFF && !!enemy.debuffs?.length);
+  const has = (t: number) => hasTrait(enemy, [t]);
   if (b.opTraits && !(b.opAll ? b.opTraits.every(has) : b.opTraits.some(has))) return false;
   return true;
 }

@@ -67,6 +67,9 @@ export function withFriendCes(fill: CeFill, ces: readonly CompactCE[]): CeFill {
   return { ...fill, support: fill.support ?? usual[0] ?? null, friend: fill.support ? usual : usual.slice(1) };
 }
 
+/** For long battles, where the friend's CE depends on what the friend does there: every usual one to choose from. */
+export const friendChoice = (fill: CeFill): CeFill => ({ ...fill, support: null, friend: [...(fill.support ? [fill.support] : []), ...(fill.friend ?? [])] });
+
 /** The user's copies of these CEs, minus the ones the team's own slots already wear (usedByRoster: their CE numbers). */
 function freeCopies(ces: readonly CompactCE[], owned: readonly OwnedCE[], usedByRoster: readonly number[]): CeFillChoice[] {
   const used = [...usedByRoster];
