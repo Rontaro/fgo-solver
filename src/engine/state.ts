@@ -255,6 +255,9 @@ export const MAX_STARS = 99;
 /** A skill's effects plus those of its star option and of every choice (Skill.starOption, options): what it can do at best. */
 export const skillEffects = (k: Skill): readonly Effect[] => (k.starOption ? [...k.effects, ...k.starOption.effects]
   : k.options ? [...k.effects, ...k.options.flatMap((o) => o.effects)] : k.effects);
+/** What a skill does as it was used: with its star option (opt) or its choice (pick). */
+export const effectsUsed = (k: Skill, x: { opt?: boolean; pick?: string }): readonly Effect[] =>
+  (x.opt && k.starOption ? [...k.effects, ...k.starOption.effects] : k.options && x.pick !== undefined ? [...k.effects, ...(k.options.find((o) => o.pick === x.pick)?.effects ?? [])] : k.effects);
 /** base: the field traits without the ones held by a unit (Buff.addTraits), kept only while one is. */
 export interface QuestCond { readonly fieldTraits: readonly number[]; readonly eventId: number; readonly base?: readonly number[]; }
 export interface TeamMember {
