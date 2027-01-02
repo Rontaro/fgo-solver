@@ -73,7 +73,7 @@ export const phaseRate = (np: NoblePhantasm, level: number, pick: (t: number[][]
  */
 function applyExtras(d: EffectDraft, extras: readonly Effect[], pre: boolean, ocLv: number, npLv: number, key: string, target: number) {
   for (const e of extras) {
-    if (!!e.pre !== pre || e.target === 'ptOne') continue;
+    if (!!e.pre !== pre || e.target === 'ptOne' || (e.onlyFoe && livingSlots({ enemies: d.enemies ?? [], field: d.field ?? [] }).length !== 1)) continue;
     applyEffect(d, e, extraVal(e, ocLv, npLv), key, undefined, target);
   }
 }
@@ -122,7 +122,9 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   const front = state.front.slice();
   const ui = front.findIndex((x) => x?.key === unitKey);
   if (ui < 0) throw new Error(`unit ${unitKey} is not on the front line`);
-  const u0 = front[ui]!;
+  // Fired at 0% (Skill.atZero): a full gauge of the first level, as it is kept.
+  const { atZero: _, ...u0 }: Unit = front[ui]!;
+  front[ui] = u0;
   const np = u0.svt.np ?? u0.svt.supportNp;
   if (!np) throw new Error(`${unitKey} has no NP we model`);
   if (u0.gauge < 10000) throw new Error(`${unitKey} NP gauge below 100%`);

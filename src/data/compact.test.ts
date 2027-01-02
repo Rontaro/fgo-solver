@@ -200,7 +200,8 @@ describe('convertFunctions', () => {
     ignored(func('displayBuffstring', 'enemy'));
     ignored(buff('upFuncHpReduce', 'self')); // DoT received: cannot kill at a cleared turn end
     for (const t of ['downCriticaldamage', 'downCriticalpoint']) ignored(buff(t, 'self')); // crit demerits
-    expect(run([buff('downTolerance', 'enemy')])).toEqual({ out: [], unsupported: [] });
+    // On an enemy it makes our debuffs land more often (engine/conditions.test.ts).
+    expect(run([buff('downTolerance', 'enemy')]).out.map((e) => e.kind)).toEqual(['tolDown']);
   });
   it('without a lookup, skill-triggering buffs stay unsupported (old behaviour)', () => {
     for (const t of ['attackAfterFunction', 'skillBeforeFunction', 'selfturnendFunction', 'delayFunction']) {

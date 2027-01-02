@@ -268,3 +268,37 @@ describe('conditions on the card and on lists of traits', () => {
     expect(e.map((x) => [x.kind, x.target, x.holderTraits])).toEqual([['npDmgUp', 'ptAll', [200]]]);
   });
 });
+
+/* Aozaki Touko S1 2746650 (Atlas JP): her script sends an ally whose NP attacks to 2746675 (ATK +20%), one whose NP does not to 2746700 (overcharge +2, once); both +50% NP. */
+describe('an NP of the type of an ally\'s (Aozaki Touko S1)', () => {
+  const type = f('addStateShort', 'self', { Turn: 3, Count: -1 }, { funcId: 1, buffs: [buff('tdTypeChange')] }), np = f('gainNp', 'self', { Value: 5000 }, { funcId: 2 });
+  const branch = (id: number, more: object) => [id, { id, functions: [type, more, np] }] as [number, any];
+  const kits = new Map([branch(75, f('addStateShort', 'self', { Turn: 3, Count: -1, Value: 200 }, { funcId: 3, buffs: [buff('upAtk')] })), branch(70, f('addStateShort', 'self', { Turn: 3, Count: 1, Value: 2 }, { funcId: 4, buffs: [buff('upChagetd')] }))]);
+  const info = [{ condType: 'condType3', condValue: [1], skillId: 75 }, { condType: 'condType3', condValue: [0], skillId: 70 }, { condType: 'none', skillId: 72 }];
+  const touko = compactServant({
+    ...(castoriaRaw as any), id: 9922, collectionNo: 9922, classPassive: [], appendPassive: [], noblePhantasms: [td(901, '1', 3000), td(997, '2', 3000), td(998, '3', 3000)],
+    skills: [{ id: 1, num: 1, priority: 1, coolDown: Array(10).fill(6), functions: [np], script: { condBranchSkillInfo: info } }],
+  }, kits) as CompactServant;
+  const buster = full, support = { ...full, np: { ...full.np!, card: 'quick', noDamage: true } } as CompactServant;
+  const team = () => [m(touko), m(buster, 'b'), m(support, 's')];
+  const look = (target?: string) => { const u = castSkill(initBattle(team(), mcCombat, 10, waves(1000), constants), 'me', 1, target).front[0]!; return [u.svt.np!.card, u.gauge, u.buffs.map((b) => `${b.kind} ${b.value}`)]; };
+  it('reads both branches, with what they share once', () => {
+    expect(touko.skills[0]).toMatchObject({ copies: true, effects: [{ kind: 'atkUp', copied: 'attack' }, { kind: 'ocUp', copied: 'support' }, { kind: 'gainNp' }, { kind: 'npType' }] });
+    expect(touko.skills[0]!.effects).toHaveLength(4);
+    expect(touko.skills[0]!.npPick).toBeUndefined();
+  });
+  it('takes the card, and the bonus for that kind of NP', () => {
+    expect(look('b')).toEqual(['buster', 5000, ['atkUp 200']]);
+    expect(look('s')).toEqual(['quick', 5000, ['ocUp 2']]);
+    expect(look('me')).toEqual(['arts', 5000, []]);
+  });
+  it('the solver chooses whose: the weak card does not kill', () => {
+    const dmg = (target: string) => { const s = castSkill(initBattle(team(), mcCombat, 10, waves(1e9), constants), 'me', 1, target); return 1e9 - fireNp({ ...s, front: s.front.map((u) => u && { ...u, gauge: 10_000 }) }, 'me').state.enemies[0]!.hp; };
+    const d = { b: dmg('b'), s: dmg('s'), me: dmg('me') };
+    expect(d.b).toBeGreaterThan(Math.max(d.s, d.me));
+    const half = { ...touko, skills: [touko.skills[0]!, { ...touko.skills[0]!, num: 2, copies: undefined, effects: [touko.skills[0]!.effects[2]!] }] } as CompactServant;
+    const weak = { ...buster, np: { ...buster.np!, mult: buster.np!.mult.map((r) => r.map(() => 1)) }, skills: [] } as CompactServant;
+    const r = solve([m(half), m(weak, 'b'), m({ ...support, skills: [] }, 's')], { ...mcCombat, skills: [] }, 10, waves(Math.floor((d.b + Math.max(d.s, d.me)) / 2)), constants, { maxMs: 5000 });
+    expect(r.solutions[0]?.turns[0]!.find((x) => x.kind === 'skill' && x.num === 1)).toMatchObject({ target: 'b' });
+  });
+});

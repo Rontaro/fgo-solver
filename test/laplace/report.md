@@ -8,16 +8,16 @@ Every team cleared its quest in Laplace at the 0.9 damage roll, NP only, one tur
 |---|---|---|
 | run | 2000 | 1806 |
 | built (servants, CEs, quest supported) | 1987 | 1793 |
-| **replay clears in our engine** | 1953 / 1987 (98.3%) | 1761 / 1793 (98.2%) |
-| **clears among the teams within the model** (clear, or short with nothing known missing) | 1953 / 1968 (99.2%) | 1761 / 1776 (99.2%) |
+| **replay clears in our engine** | 1954 / 1987 (98.3%) | 1762 / 1793 (98.3%) |
+| **clears among the teams within the model** (clear, or short with nothing known missing) | 1954 / 1968 (99.3%) | 1762 / 1776 (99.2%) |
 | **solver finds a clear on the same team** (0 s) | - | - |
 
 ## Outcomes
 
 | outcome | teams |
 |---|---|
-| clears | 1953 |
-| damage short | 22 |
+| clears | 1954 |
+| damage short | 21 |
 | NP gauge short | 9 |
 | not built: quest: unsupported quest: wave 3: transform deck (ブリテン最つよ妖精騎士) | 8 |
 | not built: quest: unsupported quest: wave 3 清少納言 passive: buff wavestartFunction | 2 |
@@ -28,9 +28,9 @@ Every team cleared its quest in Laplace at the 0.9 damage roll, NP only, one tur
 | not built: quest: unsupported quest: wave 3 アナスタシア＆ヴィイ passive: buff wavestartFunction | 1 |
 | not built: quest: unsupported quest: wave 3 マーリン passive: buff wavestartFunction | 1 |
 
-Damage short: median 9.8% of an enemy's HP left, max 100.0%.
+Damage short: median 9.2% of an enemy's HP left, max 100.0%.
 Clears: smallest margin over the waves, median 2.5% overkill.
-Short of damage or gauge with no dropped effect on the parts used (unexplained): 15 (teams 49949, 53764, 63087, 20399, 57312, 25111, 65016, 23592, 22262, 53838, 20453, 21783, 19609, 88856, 62447).
+Short of damage or gauge with no dropped effect on the parts used (unexplained): 14 (teams 49949, 53764, 63087, 20399, 57312, 25111, 65016, 23592, 22262, 53838, 20453, 21783, 19609, 62447).
 
 ## Dropped effects on teams short of damage or gauge
 
@@ -498,7 +498,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 30179 | 93020403/3 | Aesc the Rain Witch, Altria Pendragon (Santa Alter), Koyanskaya of Dark | clears (min 103.5%) |  | Aesc the Rain Witch s2: cond:gainStar |
 | 32512 | 93030603/3 | Cú Chulainn, Koyanskaya of Light, William Shakespeare | clears (min 108.1%) |  |  |
 | 47122 | 93030813/3 | Thrúd, Altria Caster, Xu Fu | clears (min 106.1%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
-| 20921 | 93031003/3 | Tezcatlipoca, Cú Chulainn, Tezcatlipoca | clears (min 104.2%) |  | Cú Chulainn s1: cond:atkUp |
+| 20921 | 93031003/3 | Tezcatlipoca, Cú Chulainn, Tezcatlipoca | clears (min 111.5%) |  |  |
 | 30677 | 93031210/3 | Habetrot, Morgan, Oberon | clears (min 100.1%) |  |  |
 | 48449 | 93031203/3 | Cú Chulainn, Koyanskaya of Light, William Shakespeare | clears (min 100.8%) |  |  |
 | 35611 | 93040101/1 | Medea, Nitocris, Ashiya Douman | clears (min 100.0%) |  |  |
@@ -1654,7 +1654,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 21920 | 93020204/3 | Oberon, Archetype: EARTH, Penthesilea | clears (min 105.1%) |  | Archetype: EARTH np: held:gainNp |
 | 27000 | 93020110/3 | Oberon, Cú Chulainn, Sakata Kintoki | clears (min 104.1%) |  |  |
 | 30093 | 93020110/3 | Mélusine, Jeanne d'Arc (Alter), Oberon | clears (min 109.1%) |  |  |
-| 31434 | 93020110/3 | Cú Chulainn, Morgan, Scáthach-Skadi, Oberon | clears (min 103.9%) |  | Cú Chulainn s1: cond:atkUp |
+| 31434 | 93020110/3 | Cú Chulainn, Morgan, Scáthach-Skadi, Oberon | clears (min 103.9%) |  |  |
 | 31661 | 93020110/3 | Archetype: EARTH, Sakata Kintoki, Oberon | clears (min 117.9%) |  | Archetype: EARTH np: held:gainNp |
 | 31740 | 93020110/3 | Scáthach-Skadi (Ruler), Pārvatī, Scáthach-Skadi | clears (min 116.3%) |  |  |
 | 11419 | 93020103/3 | Ereshkigal, Koyanskaya of Light, Koyanskaya of Light | clears (min 326.1%) |  |  |
@@ -1664,7 +1664,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 62852 | 93020104/3 | Paracelsus von Hohenheim, Jeanne d'Arc (Alter), Oberon | clears (min 100.2%) |  |  |
 | 88077 | 93020104/3 | William Shakespeare, Solomon, Oberon | clears (min 100.5%) |  |  |
 | 88299 | 93020104/3 | Lord Logres, Oberon, Charles-Henri Sanson | clears (min 100.4%) |  |  |
-| 88856 | 93020104/3 | Habetrot, Kama, Oberon | wave 3: wave not cleared, 13.5% HP left |  |  |
+| 88856 | 93020104/3 | Habetrot, Kama, Oberon | clears (min 129.8%) |  |  |
 | 21937 | 93020106/3 | Altria Caster, Ibuki-Douji (Berserker), Altria Caster | clears (min 103.9%) |  |  |
 | 32424 | 93020106/3 | Aesc the Rain Witch, Koyanskaya of Dark, Oberon | clears (min 100.4%) |  | Aesc the Rain Witch s2: cond:gainStar |
 | 32425 | 93020106/3 | Cú Chulainn, Koyanskaya of Light, Oberon | clears (min 122.9%) |  |  |

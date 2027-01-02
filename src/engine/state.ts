@@ -4,6 +4,8 @@ import { formOf, inForm } from '../data/forms';
 import { dressed } from './looks';
 import { typesOf, withNp } from '../data/np-types';
 import type { Dot } from './dots';
+import { fromHeal, withHeals } from './heals';
+import { cooks, dishNow, feed, fullness } from './meals';
 import { backWith, changeHp, tickHp, tracksHp } from './low-hp';
 import type { CompactServant, CompactCE, CompactMC, Constants, Effect, EffectKind, LevelVal, Card, Skill } from '../data/types';
 
@@ -42,6 +44,8 @@ export interface Buff {
   readonly field?: readonly number[];
   /** Field traits there while its holder is on the front line (Effect.held). */
   readonly addTraits?: readonly number[];
+  /** Effect.near: the ally it needs on the field; gone with it. */
+  readonly near?: string;
   /** Effect.whenField: kept in Unit.dormant while the field lacks all of them (syncAuras). */
   readonly whenField?: readonly number[];
   /** Effect.asClass. */
@@ -85,6 +89,11 @@ export interface Unit {
   readonly npPick?: { readonly pick: string; readonly turns: number };
   /** Points of its own gauge (CompactServant.points), up to what the top level asks. Omitted without one (a friend's support too). */
   readonly points?: number;
+  /** Its NP can be fired though its gauge is at 0% (Skill.atZero): kept as a full gauge nothing adds to, until it fires or the turn ends. */
+  readonly atZero?: true;
+  /** How much it has eaten (data/meals.ts), only in a party with somebody who cooks; served: how many dishes she made, on herself. */
+  readonly fed?: number;
+  readonly served?: number;
   /** HP left, tracked only for servants with lossHp effects (CompactServant.hp, no HP fou). */
   readonly hp?: number;
   /**
@@ -148,20 +157,26 @@ export interface Enemy {
  * still applies to (-1 = unlimited); cards: the attacking cards it applies to.
  */
 export interface EnemyDebuff {
-  readonly kind: 'defDown' | 'cardResDown' | 'deathResDown' | 'npResDown'; readonly value: number; readonly count: number;
+  readonly kind: 'defDown' | 'cardResDown' | 'deathResDown' | 'npResDown' | 'tolDown'; readonly value: number; readonly count: number;
   readonly cards?: readonly Card[];
+  /** tolDown: Effect.against. Its count is of debuffs, not of attacks. */
+  readonly against?: number;
 }
-export const isEnemyDebuff = (k: EffectKind): k is EnemyDebuff['kind'] => k === 'defDown' || k === 'cardResDown' || k === 'deathResDown' || k === 'npResDown';
+export const isEnemyDebuff = (k: EffectKind): k is EnemyDebuff['kind'] => k === 'defDown' || k === 'cardResDown' || k === 'deathResDown' || k === 'npResDown' || k === 'tolDown';
 
 /** What a unit's debuffs have on top of their Rate against an enemy (debuffUp, permille). */
 export const grantUp = (u: Pick<Unit, 'buffs'> | null | undefined, en: Pick<Enemy, 'traits'>, e?: Pick<Effect, 'buffTraits'>): number =>
   u ? u.buffs.reduce((a, b) => a + (b.kind === 'debuffUp' && !b.notTraits?.some((t) => en.traits.includes(t)) && (!b.buffTraits || b.buffTraits.some((t) => e?.buffTraits?.includes(t))) ? b.value : 0), 0) : 0;
+const weakens = (d: EnemyDebuff, e: Pick<Effect, 'buffTraits'>) => d.kind === 'tolDown' && d.count !== 0 && (d.against === undefined || !!e.buffTraits?.includes(d.against));
+/** What we took off an enemy's resistance to this debuff (permille): it can go below 0 and make up for a low Rate (Kama's NP, 80%). */
+export const tolDown = (en: Pick<Enemy, 'debuffs'>, e: Pick<Effect, 'buffTraits'>): number => en.debuffs?.reduce((a, d) => a + (weakens(d, e) ? d.value : 0), 0) ?? 0;
 /**
  * Whether a debuff lands for sure: its Rate (the one of its level, when that is below 100%) and the caster's success
- * rate up (grantUp) make at least 100% on top of what the enemy resists (Chaldea: Rate + up - resist >= 1000).
+ * rate up (grantUp) make at least 100% on top of what the enemy resists, less what we took off it (tolDown) (Chaldea:
+ * Rate + up - resist >= 1000).
  */
-export const debuffLands = (en: Pick<Enemy, 'noDebuff' | 'resist' | 'immune'>, e: Pick<Effect, 'rate' | 'beside'>, up = 0, rate = e.rate ?? 1000): boolean =>
-  !en.immune?.some((t) => e.beside?.includes(t)) && rate + up - (en.noDebuff ? en.resist ?? Infinity : 0) >= 1000;
+export const debuffLands = (en: Pick<Enemy, 'noDebuff' | 'resist' | 'immune' | 'debuffs'>, e: Pick<Effect, 'rate' | 'beside' | 'buffTraits'>, up = 0, rate = e.rate ?? 1000): boolean =>
+  !en.immune?.some((t) => e.beside?.includes(t)) && rate + up + tolDown(en, e) - (en.noDebuff ? en.resist ?? Infinity : 0) >= 1000;
 
 /** Sum of the enemy's debuffs of this kind that apply to an attack with this card. */
 export function debuffSum(e: Enemy, kind: EnemyDebuff['kind'], card: Card): number {
@@ -172,10 +187,10 @@ export function debuffSum(e: Enemy, kind: EnemyDebuff['kind'], card: Card): numb
 
 /** The enemy's debuffs after one attack with this card: count-limited ones that applied lose a use. */
 export function consumeDebuffs(e: Enemy, card: Card): Enemy {
-  if (!e.debuffs?.some((d) => d.count > 0 && (!d.cards || d.cards.includes(card)))) return e;
+  if (!e.debuffs?.some((d) => d.count > 0 && d.kind !== 'tolDown' && (!d.cards || d.cards.includes(card)))) return e;
   const debuffs: EnemyDebuff[] = [];
   for (const d of e.debuffs) {
-    if (d.count > 0 && (!d.cards || d.cards.includes(card))) { if (d.count > 1) debuffs.push({ ...d, count: d.count - 1 }); }
+    if (d.count > 0 && d.kind !== 'tolDown' && (!d.cards || d.cards.includes(card))) { if (d.count > 1) debuffs.push({ ...d, count: d.count - 1 }); }
     else debuffs.push(d);
   }
   return { ...e, debuffs };
@@ -467,7 +482,7 @@ const cardBuffIn = (b: Buff, ts: readonly number[]) => b.kind === 'cardUp' && !b
 export const hasTraits = (u: Unit, ts: readonly number[]): boolean =>
   u.svt.traits.some((t) => ts.includes(t)) || u.buffs.some((b) => ((b.kind === 'mark' || b.kind === 'traitBuff' || CONTROL.has(b.kind)) && !!b.buffTraits?.some((t) => ts.includes(t))) || cardBuffIn(b, ts));
 /** It is one of those the effect is for (Effect.holderTraits, unlike). */
-export const bears = (u: Unit, e: Effect): boolean => (!e.holderTraits || hasTraits(u, e.holderTraits)) && (!e.unlike || !hasTraits(u, e.unlike));
+export const bears = (u: Unit, e: Effect): boolean => (!e.holderTraits || hasTraits(u, e.holderTraits)) && (!e.unlike || !hasTraits(u, e.unlike)) && (e.fed === undefined || fullness(u) <= e.fed);
 export const isBuffKind = (k: EffectKind): k is BuffKind => k in MOD_FIELD || k === 'buffRate' || k === 'classRel' || k === 'traitBuff' || k === 'regainStar' || k === 'regainNp' || k === 'mcValueUp' || k === 'mark' || k === 'afterNp' || k === 'deathUp' || k === 'npShare' || k === 'debuffUp' || k === 'ownClass' || CONTROL.has(k);
 const NO_PENDING: readonly Pending[] = [];
 
@@ -561,7 +576,9 @@ function effectOn(u: Unit, e: Effect, v: LevelVal): Unit {
     const p: Pending = { e, v, wait: delay ? e.deferred.turns : 1, times: delay ? 1 : e.deferred.turns };
     return { ...u, pending: [...u.pending, p] };
   }
+  if (u.atZero && (e.kind === 'gainNp' || e.kind === 'multiplyNp' || e.kind === 'lossNp')) return u;
   if (e.kind === 'gainNp') return { ...u, gauge: charge(u.npLv, u.gauge, v.value) };
+  if (e.kind === 'feed') return feed(u, v.value);
   if (e.kind === 'multiplyNp') return { ...u, gauge: charge(u.npLv, u.gauge, Math.trunc(u.gauge * v.value / 1000)) };
   if (e.kind === 'lossNp') return { ...u, gauge: Math.max(0, u.gauge - v.value) };
   if (e.kind === 'clearBuffs') {
@@ -731,15 +748,20 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     }
     const caster = casterKey === null ? null : d.front.find((u) => u?.key === casterKey);
     const lands = (ei: number): boolean => {
+      const ok = tries(ei), { debuffs } = es[ei];
+      if (debuffs?.some((b) => b.count > 0 && weakens(b, e))) es[ei] = { ...es[ei], debuffs: debuffs.map((b) => (b.count > 0 && weakens(b, e) ? { ...b, count: b.count - 1 } : b)).filter((b) => b.count !== 0) };
+      return ok;
+    };
+    const tries = (ei: number): boolean => {
       if (e.opTraits && !hasTrait(es[ei], e.opTraits)) return false;
       const up = caster ? grantUp(caster, es[ei], e) : 0, rate = v.rate ?? e.rate;
-      const { tries, fails = 0 } = es[ei];
-      if (tries === undefined) return debuffLands(es[ei], e, up, rate);
+      const { tries: n, fails = 0 } = es[ei];
+      if (n === undefined) return debuffLands(es[ei], e, up, rate);
       // Weighing a line (solver/likely.ts): one that beats the resistance is no try.
       if (debuffLands({ ...es[ei], noDebuff: true }, e, up, rate)) return true;
       if (v.rate !== undefined) return false;
-      es[ei] = { ...es[ei], tries: tries + 1 };
-      return tries < 31 && !((fails >> tries) & 1);
+      es[ei] = { ...es[ei], tries: n + 1 };
+      return n < 31 && !((fails >> n) & 1);
     };
     if (e.kind === 'enemyStatus') {
       // A trait that is no debuff is resisted by nobody.
@@ -751,7 +773,7 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
       d.enemies = es;
       return;
     }
-    const deb: EnemyDebuff = { kind: e.kind, value: v.value, count: v.count, ...(e.cards && { cards: e.cards }) };
+    const deb: EnemyDebuff = { kind: e.kind, value: v.value, count: v.count, ...(e.cards && { cards: e.cards }), ...(e.against !== undefined && { against: e.against }) };
     for (const ei of hit) if (lands(ei)) es[ei] = { ...es[ei], debuffs: [...(es[ei].debuffs ?? []), deb] };
     d.enemies = es;
     return;
@@ -762,7 +784,7 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     if (i >= 0 && !castBlocked(d.front, d.front[i])) d.front[i] = effectOn(d.front[i]!, e, v);
     return;
   }
-  const f = d.front;
+  const f = d.front, ally = e.near && e.allies ? f.find((u) => u && u.key !== casterKey && u.svt.traits.some((t) => e.allies!.traits.includes(t)))?.key : undefined;
   // A caster whose buffs fail (castBlocked): its buffs, and the trigger buffs
   // behind deferred effects, are dropped; a deferred NP drain is kept (conservative).
   if (casterKey !== null && (isBuffKind(e.kind) || (e.deferred && e.kind !== 'lossNp')) && castBlocked(f, f.find((x) => x?.key === casterKey))) return;
@@ -770,6 +792,7 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
   const on = (i: number) => {
     if (!bears(f[i]!, e)) return;
     f[i] = effectOn(f[i]!, e, v);
+    if (ally) { const b = f[i]!.buffs; f[i] = { ...f[i]!, buffs: [...b.slice(0, -1), { ...b.at(-1)!, near: ally }] }; }
   };
   if (e.kind === 'subField') {
     // The quest loses these field traits; buffs that needed one of them go
@@ -844,7 +867,8 @@ const inRange = (v: number, lo: number, hi: number, what: string) => {
   if (!Number.isInteger(v) || v < lo || v > hi) throw new Error(`${what} out of range: ${v} (expected ${lo}..${hi})`);
 };
 
-export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants): BattleState {
+export function initBattle(party0: readonly TeamMember[], mc0: CompactMC, mcLv: number, quest: Quest, constants: Constants): BattleState {
+  const { team: members, mc } = withHeals(party0, mc0);
   inRange(mcLv, 1, 10, 'mcLv');
   if (quest.waves.length === 0) throw new Error('quest has no waves');
   const keys = new Set<string>();
@@ -952,6 +976,7 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
     });
   }
   const enemies = quest.waves[0];
+  if (members.some((m) => cooks(m.svt))) members.forEach((m, i) => { units[i] = { ...units[i]!, fed: 0, ...(cooks(m.svt) && { served: 0 }) }; });
   const lay = layoutOf(quest, 0), lowHp = tracksHp(members, mc);
   if (lowHp) members.forEach((m, i) => { if (m.ce?.bleeds) units[i] = { ...units[i]!, bleeds: [{ hp: m.ce.bleeds, wait: -1 }] }; });
   return syncAuras({
@@ -980,14 +1005,14 @@ function heldField<S extends { front: readonly (Unit | null)[]; cond?: QuestCond
 export function syncAuras<S extends { front: readonly (Unit | null)[]; back: readonly Unit[]; cond?: QuestCond }>(s0: S): S {
   const s = heldField(s0);
   const all = [...s.front, ...s.back];
-  const sleeps = (b: Buff) => !!b.src || !!b.whenField;
+  const sleeps = (b: Buff) => !!b.src || !!b.whenField || !!b.near;
   if (!all.some((u) => u && (u.dormant?.length || u.buffs.some(sleeps)))) return s;
   const onField = new Set(s.front.filter((u): u is Unit => u !== null).map((u) => u.key));
   const field = s.cond?.fieldTraits ?? NO_TRAITS;
   const awake = (b: Buff) => (!b.src || onField.has(b.src)) && (!b.whenField || b.whenField.some((t) => field.includes(t)));
   const fix = (u: Unit): Unit => {
     if (!u.dormant?.length && !u.buffs.some(sleeps)) return u;
-    const pool = [...u.buffs, ...(u.dormant ?? [])];
+    const pool = [...u.buffs, ...(u.dormant ?? [])].filter((b) => !b.near || onField.has(b.near));
     const buffs = pool.filter(awake);
     const dormant = pool.filter((b) => !awake(b));
     const { dormant: _old, ...rest } = u;
@@ -1008,6 +1033,25 @@ function aimAt(s: BattleState, slot: number | undefined): number | undefined {
   if (!(ei >= 0 && s.enemies[ei]!.hp > 0)) throw new Error(`enemy slot ${slot} is not alive`);
   return ei;
 }
+/** The NP a skill copies (Skill.copies) from this ally: a card its own NP has a version for; null = itself, or nothing to copy. */
+export function copyOf(front: readonly (Unit | null)[], unitKey: string, targetKey: string | undefined): { card: Card; does: 'attack' | 'support' } | null {
+  const u = front.find((x) => x?.key === unitKey), o = targetKey === unitKey ? undefined : front.find((x) => x?.key === targetKey), np = o && (o.svt.np ?? o.svt.supportNp);
+  return np && (u?.svt.npBase ?? u?.svt)?.npTypes?.some((x) => x.pick === np.card) ? { card: np.card, does: np.noDamage ? 'support' : 'attack' } : null;
+}
+/** Aozaki Touko S3 (Skill.atZero; its effects: NP damage up, her NP, the others' charge). */
+function spendAll(front: Front, i: number, skill: Skill, idx: number): void {
+  const u = front[i]!, [dmg, , give] = skill.effects as [Effect, Effect, Effect], had = u.gauge, left = Math.max(0, had - skill.atZero!);
+  let x = had >= skill.atZero! ? effectOn(u, dmg, dmg.lv[idx]) : u;
+  // Between 0% and 1%: neither is sure.
+  if (left === 0) x = { ...x, gauge: 10_000, atZero: true };
+  else {
+    x = { ...x, gauge: 0 };
+    if (left >= 100) front.forEach((o, j) => { if (o && j !== i) front[j] = effectOn(o, give, give.lv[idx]); });
+  }
+  front[i] = x;
+}
+/** The unit once its NP at 0% is gone: fired, or the turn is over. */
+export const backToZero = (u: Unit): Unit => { if (!u.atZero) return u; const { atZero: _, ...rest } = u; return { ...rest, gauge: 0 }; };
 /** States of skill rank up it holds. */
 export const ranksUp = (u: Unit): number => u.buffs.reduce((n, b) => n + (b.kind === 'mark' && b.buffTraits?.includes(RANK_UP) ? 1 : 0), 0);
 /** What a skill needs (Skill.needs) and is not there. */
@@ -1050,7 +1094,12 @@ export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, ta
   // Its version of this rank, which takes off as many states of skill rank up (Effect.rank).
   const rank = Math.min(ranksUp(u), Math.max(0, ...skill.effects.map((e) => e.rank ?? 0)));
   if (rank) { let n = rank; d.front[ui] = { ...d.front[ui]!, buffs: d.front[ui]!.buffs.filter((b) => !(b.buffTraits?.includes(RANK_UP) && n-- > 0)) }; }
-  for (const e of skill.effects) if ((e.rank ?? 0) <= rank) applyEffect(d, e, e.lv[idx], unitKey, targetKey, foe);
+  const dish = dishNow(u, skill), like = skill.copies ? copyOf(d.front, unitKey, targetKey) : null;
+  if (skill.copies) pick = like?.card;
+  if (skill.atZero) spendAll(d.front, ui, skill, idx);
+  else for (const e of skill.effects) if ((e.rank ?? 0) <= rank && (!e.dish || e.dish === dish) && (!e.copied || e.copied === like?.does)) applyEffect(d, e, e.lv[idx], unitKey, targetKey, foe);
+  // Who else cooks (two of her) goes on from there.
+  if (dish) { const next = (x: Unit | null) => (x?.served === undefined ? x : { ...x, served: x.served + 1 }); d.front = d.front.map(next); d.back = d.back.map((x) => next(x)!); }
   if (opt) for (const e of skill.starOption!.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey, foe);
   if (skill.options && pick !== undefined) {
     const choice = skill.options.find((o) => o.pick === pick);
@@ -1083,7 +1132,7 @@ export const mcValueUp = (s: BattleState): number => {
 // (force)instantDeath, replaceMember; buff types upChagetd, donotAct,
 // donotSkill, donotNoble. And our kinds whose value is a flag (1 = applied).
 const NO_VALUE_UP = new Set<EffectKind>(['ocUp', 'stun', 'sealSkill', 'sealNp', 'shortenSkill', 'clearBuffs', 'removeTraitBuffs',
-  'selfDeath', 'retreat', 'allyDeath', 'orderChange', 'transform', 'classRel', 'traitBuff', 'enemyStatus', 'enemyInvincible', 'subField', 'addField', 'mark', 'afterNp', 'ownClass', 'mcDelay']);
+  'selfDeath', 'retreat', 'allyDeath', 'orderChange', 'transform', 'classRel', 'traitBuff', 'enemyStatus', 'enemyInvincible', 'subField', 'addField', 'mark', 'feed', 'afterNp', 'ownClass', 'mcDelay']);
 
 /** index is 0-based (mc.skills[index], mcCd[index]). swap = [frontIdx, backIdx] for order change. */
 export function useMc(state: BattleState, index: number, mc: CompactMC, mcLv: number, targetKey?: string, swap?: [number, number], aim?: number): BattleState {
@@ -1098,7 +1147,7 @@ export function useMc(state: BattleState, index: number, mc: CompactMC, mcLv: nu
   const all = skill.effects.some((e) => e.target === 'ptAll');
   d.front.forEach((u, i) => { if (u?.svt.points && (all || u.key === targetKey)) d.front[i] = addPoints(u, u.svt.points.mc); });
   for (const e of skill.effects) {
-    if (e.kind !== 'orderChange') { applyEffect(d, e, up === 1000 || NO_VALUE_UP.has(e.kind) ? e.lv[idx] : { ...e.lv[idx], value: Math.trunc(e.lv[idx].value * up / 1000) }, null, targetKey, foe); continue; }
+    if (e.kind !== 'orderChange') { applyEffect(d, e, up === 1000 || NO_VALUE_UP.has(e.kind) || fromHeal(e) ? e.lv[idx] : { ...e.lv[idx], value: Math.trunc(e.lv[idx].value * up / 1000) }, null, targetKey, foe); continue; }
     if (e.lv[idx].value === 0) throw new Error('order change not available at this level');
     if (d.swapped) throw new Error('order change already used');
     if (!swap) throw new Error('order change needs a swap');
@@ -1193,7 +1242,7 @@ export function endTurn(state: BattleState): BattleState {
   // Star regeneration of the units on the field this turn (before buffs tick).
   let stars = state.starsNext;
   for (const u of state.front) for (const b of u?.buffs ?? []) if (b.kind === 'regainStar') stars += b.value;
-  const front: Front = state.front.map((u) => (u ? tick(regainNp(state.lowHp ? tickHp(u) : u), state.lowHp) : null));
+  const front: Front = state.front.map((u0) => { const u = u0 && backToZero(u0); return u ? tick(regainNp(state.lowHp ? tickHp(u) : u), state.lowHp) : null; });
   // Charge taken from the others (Amor S1), before any charge for the party: the least is left.
   for (const u of state.front) for (const p of u?.pending ?? []) if (p.e.deferred?.aura && p.e.kind === 'absorbNp' && p.wait <= 1) absorbNp(front, u!.key, p.v.value);
   // Buffs for everybody on the field (Miyu's NP).
@@ -1252,7 +1301,7 @@ export function hasTrait(enemy: Enemy, ts: readonly number[]): boolean {
 function absorbNp(front: Front, casterKey: string, most: number): void {
   let sum = 0;
   front.forEach((u, i) => {
-    const n = u && u.key !== casterKey ? Math.min(u.gauge, most) : 0;
+    const n = u && !u.atZero && u.key !== casterKey ? Math.min(u.gauge, most) : 0;
     if (n > 0) { sum += n; front[i] = { ...u!, gauge: u!.gauge - n }; }
   });
   const i = front.findIndex((u) => u?.key === casterKey);

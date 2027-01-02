@@ -1,5 +1,9 @@
 // Explicit .ts: scripts/build-data.mjs loads this file with Node directly (type stripping).
+import { copiesNp, copyKit } from './copied-np.ts';
+import { atZeroOf } from './at-zero.ts';
 import { guardsOf } from './guard.ts';
+import { MORE_HP, healedMark, healsOf, type Healing } from './heals.ts';
+import { dishOf, ifHungry, mealEffect, serves } from './meals.ts';
 import { costumed, ranksOf, undressed } from './costumes.ts';
 import { FORM_HIDES, formOfLimit, type FormHides } from './forms.ts';
 import { hpChanges } from './low-hp.ts';
@@ -19,7 +23,7 @@ const CARD_BY_TRAIT: Record<number, Card> = { 4001: 'arts', 4002: 'buster', 4003
 const EXTRA_TRAIT = 4004; // cardExtra: never an NP card
 // Kinds whose value the engine reads as a plain sum (Effect.grow can change it each turn).
 /** What the engine puts on enemies only when they have a trait (Effect.opTraits on a debuff). */
-const isFoeKind = (k: EffectKind) => ['defDown', 'cardResDown', 'deathResDown', 'npResDown', 'enemyStatus'].includes(k);
+const isFoeKind = (k: EffectKind) => ['defDown', 'cardResDown', 'deathResDown', 'npResDown', 'tolDown', 'enemyStatus'].includes(k);
 const isGrowKind = (k: EffectKind) => ['atkUp', 'cardUp', 'npDmgUp', 'powerUp', 'npGainUp', 'dmgPlus'].includes(k);
 const ALL_CARDS: Card[] = ['arts', 'buster', 'quick'];
 
@@ -436,7 +440,7 @@ function givenTrait(f: any): Effect | null {
   const rate = Math.min(...all.map((v) => v.Rate ?? 1000));
   return { kind: 'enemyStatus', target: TARGET[f.funcTargetType]!, lv: svals.map((v) => ({ value: 1, turns: v.Turn ?? -1, count: v.Count ?? -1 })), buffTraits: [trait, ...((b.vals ?? []).some((t: any) => t.id === ANY_DEBUFF) ? [ANY_DEBUFF] : [])], ...(rate > 1000 && { rate }) };
 }
-const ENEMY_DEBUFF_KIND: Record<string, EffectKind> = { downDefence: 'defDown', downDefencecommandall: 'cardResDown', upNonresistInstantdeath: 'deathResDown', downDefenceNpdamage: 'npResDown' };
+const ENEMY_DEBUFF_KIND: Record<string, EffectKind> = { downDefence: 'defDown', downDefencecommandall: 'cardResDown', upNonresistInstantdeath: 'deathResDown', downDefenceNpdamage: 'npResDown', downTolerance: 'tolDown' };
 
 function classify(f: any, ctx: Ctx = { depth: 0, flip: false }): Class {
   const side = sideOf(f, ctx);
@@ -874,6 +878,23 @@ function stripOnField(f: any): { f: any; onField: boolean } {
 }
 
 /**
+ * A buff of its caster while somebody with some traits is on the field (Nemo/Noah S3: Arts up with animals). Atlas puts an
+ * empty state on the caster for each trait (INDIVIDUALITIE_AND, without 10000, which nobody has), and the buff asks for one of
+ * them. Counted for allies only: an enemy with one may be gone.
+ */
+function nearBy(f: any, funcs: any[]): { f: any; allies: Effect['allies']; near: true } | null {
+  const b = f.buffs?.[0], any: any[] | undefined = b?.script?.INDIVIDUALITIE_OR;
+  if (!any?.length || f.funcTargetType !== 'self') return null;
+  const traits = any.map((t) => {
+    const g = funcs.find((x) => x.funcTargetType === 'self' && x.buffs?.[0]?.type === 'addIndividuality' && x.svals?.every((v: any) => v.Value === t.id && (v.Rate ?? 1000) >= 1000));
+    const on = (g?.buffs[0].script?.INDIVIDUALITIE_AND ?? []).filter((x: any) => !(x.negative && x.id === NOBODYS_TRAIT));
+    return on.length === 1 && !on[0].negative ? on[0].id as number : 0;
+  });
+  if (!traits.every((t) => t > 0)) return null;
+  const { INDIVIDUALITIE_OR: _, ...script } = b.script, drop = ({ AddIndividualty: _a, AddIndividualtyList: _l, AddLinkageTargetIndividualty: _t, ...v }: any) => v;
+  return { f: { ...f, buffs: [{ ...b, script }, ...f.buffs.slice(1)], ...Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map(drop)])) }, allies: { traits, others: true }, near: true };
+}
+/**
  * Sval keys of the trait buffs (SUM_BUFF_TRAITS) that are part of the model,
  * not conditions: on their addIndividuality, the stack limit
  * (SameBuffLimitTargetIndividuality = one of its traits, SameBuffLimitNum =
@@ -887,7 +908,9 @@ function stripOnField(f: any): { f: any; onField: boolean } {
  * allies with some traits (UDK-Barghest S1, Gilles S1), or a charge per ally
  * with a trait (Kazuradrop S2). Returned without the keys, so plain() takes it.
  */
-function allyTrigger(f: any, funcs: any[]): { f: any; allies?: Effect['allies'] } {
+function allyTrigger(f: any, funcs: any[]): { f: any; allies?: Effect['allies']; near?: true } {
+  const beasts = nearBy(f, funcs);
+  if (beasts) return beasts;
   const all = svalSets(f).flat(), pos = all[0]?.TriggeredFuncPosition;
   if (!pos || f.funcTargetTeam === 'enemy' || !all.every((v) => v.TriggeredFuncPosition === pos)) return { f };
   const g = funcs[Math.abs(pos) - 1];
@@ -933,6 +956,8 @@ function scaleKeys(f: any): { f: any; scale?: Effect['scale']; per?: Effect['per
   const b = f.buffs[0], { INDIVIDUALITIE: state, ...script } = b.script ?? {};
   const out = (extra: object, buff: any = b) => ({ f: { ...f, buffs: [buff, ...f.buffs.slice(1)], ...Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map((v: any) => ({ ...plainOnes, Value: v.ParamAddValue }))])) }, ...extra });
   const max = Math.min(most ?? 10, cap ? Math.floor(cap / Math.max(...all.map((v) => v.ParamAddValue))) : 10);
+  // Maximum HP up: 3043, and 3041 by a share, which no buff carries.
+  if (!side && !group && !mine && own?.includes(MORE_HP) && !foe && !state && own.every((t: number) => t === MORE_HP || t === 3041)) return out({ scale: { own: [MORE_HP], max } });
   if (!side && !group && !mine && own?.length && !foe && own.every((t: number) => SUM_BUFF_TRAITS.has(t)) && (!state || own.includes(state.id))) return out({ scale: { own, max } }, { ...b, script });
   if (!side && !group && !mine && foe?.length && !own && foe.every((t: number) => STATUS_TRAITS.has(t)) && !state) return out({ scale: { foe, max } });
   const one = (g: any) => Array.isArray(g) && g.length === 1 && g[0].length === 1 && g[0][0] > 0;
@@ -947,7 +972,19 @@ function starKeys(f: any): { f: any; stars?: number } {
   return { f: { ...f, ...Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map(({ StarHigher: _, ...v }: any) => v)])) }, stars: n };
 }
 
+/** A buff of an NP for when a single enemy is on the field (King Ashoka's: "when there is 1 enemy", TriggeredFieldCountTarget 1 and the range "<1"), without the condition. */
+function onlyFoe(f: any): any {
+  const all = svalSets(f).flat();
+  if (f.funcTargetType !== 'self' || f.funcTargetTeam === 'enemy' || !all.length || !all.every((v) => v.TriggeredFieldCountTarget === 1 && v.TriggeredFieldCountRange === '<1')) return null;
+  return { ...f, ...Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map(({ TriggeredFieldCountTarget: _a, TriggeredFieldCountRange: _b, ...v }: any) => v)])) };
+}
 const HP_KINDS: Partial<Record<EffectKind, true>> = { atkUp: true, cardUp: true, npDmgUp: true, powerUp: true, npGainUp: true };
+/** ATK up that grows as HP go down, from a value it has at full HP (Cú Chulainn S1: 20%, up to 30% more): that value. */
+function atFullHp(f: any): any {
+  const all = svalSets(f).flat();
+  if (f.buffs?.[0]?.type !== 'upAtk' || !all.length || !all.every((v) => v.Value > 0 && v.RatioHPLow > 0 && v.RatioHPRangeHigh === undefined)) return f;
+  return { ...f, ...Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map(({ RatioHPLow: _, ...v }: any) => v)])) };
+}
 /** A buff of ours that asks for little HP, and nothing else (Aesc S2): EffectKind as usual, with Effect.hpBelow. */
 function hpKeys(f: any): { f: any; hpBelow?: number } {
   const b = f.buffs?.[0], n = b?.script?.HP_LOWER;
@@ -1316,8 +1353,25 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
   // Where the effects of each function start: the ones for the first other ally only are marked at the end.
   const from: number[] = [];
   for (const g0 of funcs) {
-    const f0 = surelyFeared(inState(fieldBuff(g0, funcs), funcs));
+    const f0 = surelyFeared(inState(fieldBuff(atFullHp(g0), funcs), funcs));
     from.push(out.length);
+    if (f0.copied) {
+      prevOk = false;
+      for (const e of convertFunctions([{ ...f0, copied: undefined }], unsupported, opts)) out.push({ ...e, copied: f0.copied });
+      continue;
+    }
+    const lone = onlyFoe(f0);
+    if (lone) {
+      prevOk = false;
+      for (const e of convertFunctions([lone], unsupported, opts)) out.push({ ...e, onlyFoe: true });
+      continue;
+    }
+    const hungry = ifHungry(f0), own = (opts.start && mealEffect(f0)?.kind === 'feed' ? null : mealEffect(hungry?.f ?? f0)) ?? healedMark(f0, (id) => opts.triggers?.get(id));
+    if (hungry || own) {
+      prevOk = false;
+      for (const e of own ? [own] : convertFunctions([hungry!.f], unsupported, { ...opts, npDamage: undefined })) out.push({ ...e, ...(hungry && { fed: hungry.fed }), ...(opts.npDamage && !afterDamage && { pre: true as const }) });
+      continue;
+    }
     const pt: number[] = (f0.traitVals ?? []).map((t: any) => t.id);
     if (pulled.size && f0.funcTargetType === 'self' && pt.length === 1 && pulled.has(pt[0])) {
       prevOk = false;
@@ -1625,6 +1679,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     if (whenState !== undefined) e.whenState = whenState;
     if (f0.beside) e.beside = f0.beside;
     if (byAllies.allies) e.allies = byAllies.allies;
+    if (byAllies.near) e.near = true;
     if (foe) { if (!isFoeKind(c.kind)) { drop('cond:' + c.kind); continue; } e.opTraits = foe; }
     if (opts.npExtras && sets.length === 5 && sets.some((s) => JSON.stringify(s) !== JSON.stringify(svals))) {
       e.oc = sets.map((s, i) => lvOf(s, setOk[i]));
@@ -1641,6 +1696,11 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
         if ((self.length && !dot?.up) || op.length) { drop('holderTrait:' + c.kind); continue; }
         e.buffTraits = statusTraitsOf(f);
         if (dot) e.dot = dot;
+        if (sureRate > 1000) e.rate = sureRate;
+      } else if (c.kind === 'tolDown') {
+        // ckOpIndv: the debuffs it is for (charm, mental ones), or all of them.
+        if (self.length || op.length > 1 || op[0]! < 0) { drop('holderTrait:' + c.kind); continue; }
+        if (op.length && op[0] !== ANY_DEBUFF) e.against = op[0]!;
         if (sureRate > 1000) e.rate = sureRate;
       } else if (c.kind === 'defDown' || c.kind === 'cardResDown' || c.kind === 'deathResDown' || c.kind === 'npResDown') {
         // On the enemy: ckOpIndv = the attacking card (or attacker traits),
@@ -1665,7 +1725,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
           [a, Object.fromEntries(Object.entries(m).map(([d, x]: [string, any]) => [d, x.damageRate]))]));
         e.lv = e.lv.map((v) => ({ ...v, value: 1 })); // no Value in Atlas: 1 = active
       }
-      const onEnemy = c.kind === 'defDown' || c.kind === 'cardResDown' || c.kind === 'deathResDown' || c.kind === 'npResDown' || c.kind === 'enemyStatus' || c.kind === 'enemyInvincible';
+      const onEnemy = c.kind === 'defDown' || c.kind === 'cardResDown' || c.kind === 'deathResDown' || c.kind === 'npResDown' || c.kind === 'tolDown' || c.kind === 'enemyStatus' || c.kind === 'enemyInvincible';
       if (op.length && !onEnemy) e.opTraits = op;
       if (op.length > 1 && ALL_MATCH.has(b.script?.checkIndvType)) {
         if (onEnemy) { drop('holderTrait:' + c.kind); continue; } // all of several cards: never
@@ -1843,6 +1903,8 @@ function needsOf(s: any): Skill['needs'] {
   const spend = Math.max(0, ...(s.functions as any[]).filter((f) => f.funcType === 'lossStar' && f.funcTargetTeam !== 'enemy').flatMap((f) => f.svals.map((v: any) => v.Value ?? 0)));
   return { ...(gauge && { gauge }), ...(stars && { stars }), ...(spend && { spend }) };
 }
+/** Its heals (data/heals.ts). */
+const healing = (functions: any[]): { heals?: Healing[] } => { const heals = healsOf(functions); return heals.length ? { heals } : {}; };
 /** What it does to keep the party alive, for long battles (data/guard.ts). */
 const guarded = (functions: any[]): { guard?: Guard[] } => { const guard = guardsOf(functions); return guard.length ? { guard } : {}; };
 /** Hits of each face card (Atlas hitsDistribution, by card id). */
@@ -1882,6 +1944,8 @@ function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
   const byNum = new Map<number, any>();
   for (const s of raw) if (!byNum.has(s.num) || s.priority > byNum.get(s.num).priority) byNum.set(s.num, s);
   return [...byNum.values()].sort((a, b) => a.num - b.num).map((s) => {
+    const zero = atZeroOf(s);
+    if (zero) return { num: s.num, cooldown: s.coolDown, ...zero };
     // Per skill: what it cannot model makes only this skill unavailable.
     const unsupported: string[] = [], restrict: string[] = [], drops: string[] = [];
     const pick = base.npTypes && npPicker(s);
@@ -1894,7 +1958,10 @@ function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
       for (const e of convertFunctions(b.functions, unsupported, { ...base, restrict, drops })) effects.push({ ...e, branch: i ? 'self' : 'other' });
     });
     const ids = base.ranks?.(s.id);
-    if (ids?.length && !unsupported.length) effects.push(...rankSteps(effects, ids, s.coolDown, base));
+    if (ids?.length && serves(s.functions)) {
+      const dishes = ids.map((id) => base.triggers?.get(id));
+      if (dishes.every(Boolean)) effects.splice(0, effects.length, ...dishes.flatMap((x, i) => convertFunctions(dishOf(x!.functions), unsupported, { ...base, restrict, drops }).map((e) => ({ ...e, dish: i + 1 }))));
+    } else if (ids?.length && !unsupported.length) effects.push(...rankSteps(effects, ids, s.coolDown, base));
     // Only at half HP or less: when it gets there is not known.
     if (s.script?.HP_PER_LOWER) unsupported.push('script:HP_PER_LOWER');
     const needs = needsOf(s), firstCd = s.script?.battleStartRemainingTurn;
@@ -1905,7 +1972,7 @@ function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
     const crit = critsOf(choice?.own ?? s.functions, base.selfTraits, base.triggers), noCards = noCardsOf(s.functions);
     return {
       num: s.num, cooldown: s.coolDown, effects,
-      ...((h) => h.length > 0 && { hp: h })(hpChanges(s.functions, base.triggers)),
+      ...((h) => h.length > 0 && { hp: h })(hpChanges(s.functions, base.triggers)), ...healing(s.functions),
       ...guarded(s.functions),
       ...(unsupported.length && { unsupported: uniq(unsupported) }),
       ...(restrict.length && { lastTurnOnly: uniq(restrict) }),
@@ -1913,7 +1980,7 @@ function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
       ...(choice && { options: choice.options }),
       ...(crit.length && { crit }),
       ...(noCards && { noCards }),
-      ...(pick && { npPick: base.npTypes!.of }),
+      ...(pick && (copiesNp(pick) ? { copies: true as const } : { npPick: base.npTypes!.of })),
       ...(needs && { needs }), ...(firstCd && { firstCd }),
     };
   });
@@ -1930,7 +1997,7 @@ function effectsOnlyNp(np: any, card: Card, base: ConvOpts, report?: PartDrops[]
   return {
     card, aoe: true, mult: zero, hits: [], npRate: np.npGain.np, extra, noDamage: true,
     ...((h) => h.length > 0 && { hp: h })(hpChanges(np.functions, base.triggers)),
-    ...guarded(np.functions),
+    ...guarded(np.functions), ...healing(np.functions),
     ...(unsupported.length && { unsupported: uniq(unsupported) }),
   };
 }
@@ -2074,7 +2141,7 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
   return {
     card,
     aoe: dmg.funcTargetType === 'enemyAll',
-    ...guarded(np.functions),
+    ...guarded(np.functions), ...healing(np.functions),
     mult: ocs.map((oc, o) => oc.map((v, l) => v.Value + plus(o, l))),
     ...(joined.length === 1 && { again: ocs.map((oc, o) => oc.map((_, l) => plus(o, l))) }),
     ...(joined.length === 1 && OC_SVALS.every((k) => joined[0][k].every((v: any) => v.CheckDead)) && { againDead: true as const }),
@@ -2093,7 +2160,7 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
 }
 
 const NP_CARD = 'commandTypeSelfTreasureDevice';
-const picksNp = (f: any) => f.funcTargetType === NP_CARD && f.funcTargetTeam !== 'enemy' && f.buffs?.[0]?.type === 'tdTypeChange';
+const picksNp = (f: any) => copiesNp(f) || f.funcTargetType === NP_CARD && f.funcTargetTeam !== 'enemy' && f.buffs?.[0]?.type === 'tdTypeChange';
 const CARD_ORDER: Card[] = ['quick', 'arts', 'buster'];
 /** The second of a skill's two free options changes the NP to the other one of the same card (UDK-Barghest S3: all enemies / one). */
 const swapsNp = (s: any) => (f: any) => f.funcTargetType === 'self' && ['tdTypeChangeArts', 'tdTypeChangeBuster', 'tdTypeChangeQuick'].includes(f.buffs?.[0]?.type)
@@ -2429,7 +2496,8 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
 /** What a costume may change (Look.kit). */
 const KIT_KEYS = ['skills', 'passives', 'np', 'supportNp', 'forms', 'form', 'formLocked', 'atkGrowth', 'atkMax', 'npId', 'unsupported', 'crit'];
 
-function compactKit(svt: any, triggers?: TriggerLookup, report?: PartDrops[], others?: Map<number, any>): CompactServant {
+function compactKit(svt0: any, triggers?: TriggerLookup, report?: PartDrops[], others?: Map<number, any>): CompactServant {
+  const svt = { ...svt0, skills: svt0.skills.map((s: any) => copyKit(s, (id) => triggers?.get(id))) };
   const unsupported: string[] = [];
   // appendPassive num 100..104 = append 1..5; append 2 (num 101) is "Load Magical Energy".
   const selfTraits = new Set<number>(traitsOf(svt));
@@ -2473,7 +2541,7 @@ function compactKit(svt: any, triggers?: TriggerLookup, report?: PartDrops[], ot
     return { skills: skillsOf(raw.skills, { ...base, svtId: svt.id }, rep), np: npOf(raw, unsupported, { ...base, svtId: svt.id }, rep) };
   };
   if (types) base.npTypes = types;
-  if ((svt.skills ?? []).some((s: any) => s.functions.some((f: any) => f.buffs?.[0]?.type === 'selfturnendFunction' && triggers?.get(f.svals?.[0]?.Value)?.functions.some((g: any) => g.buffs?.[0]?.type === 'skillRankUp')))) base.ranks = (id) => ranksOf(svt, id);
+  if ((svt.skills ?? []).some((s: any) => serves(s.functions) || s.functions.some((f: any) => f.buffs?.[0]?.type === 'selfturnendFunction' && triggers?.get(f.svals?.[0]?.Value)?.functions.some((g: any) => g.buffs?.[0]?.type === 'skillRankUp')))) base.ranks = (id) => ranksOf(svt, id);
   const sword = hides || cross || types ? null : swordOf(svt);
   if (sword) base.swords = true;
   const high = kit(hides?.high, report);
@@ -2637,7 +2705,7 @@ export function compactMC(mc: any, triggers?: TriggerLookup): CompactMC {
   // MC skills all have num 0 in Atlas: order in the array is the in-game order.
   const skills: Skill[] = mc.skills.map((s: any, i: number) => ({
     num: (i + 1) as Skill['num'], cooldown: s.coolDown, effects: convertFunctions(s.functions, unsupported, { triggers }), ...guarded(s.functions),
-    ...((h) => h.length > 0 && { hp: h })(hpChanges(s.functions, triggers)),
+    ...((h) => h.length > 0 && { hp: h })(hpChanges(s.functions, triggers)), ...healing(s.functions),
     ...((c) => c.length && { crit: c })(critsOf(s.functions)),
   }));
   return { id: mc.id, name: mc.name, skills, unsupported: [...new Set(unsupported)] };
