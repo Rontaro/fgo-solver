@@ -599,14 +599,15 @@ function critsOf(funcs: any[], selfTraits?: Set<number>, triggers?: TriggerLooku
     if (f.funcTargetTeam === 'enemy' || !(f.funcType === 'addState' || f.funcType === 'addStateShort') || !(down || b?.type === 'upCriticaldamage')) return [];
     const target = ({ ptFull: 'ptAll', ptOtherFull: 'ptOther' } as Record<string, string>)[f.funcTargetType] ?? f.funcTargetType;
     if (!['self', 'ptOne', 'ptAll', 'ptOther'].includes(target)) return [];
+    const to = allyCond(f);
     const { HP_HIGHER: hp = 0, ...script } = b.script ?? {}, self: number[] = (b.ckSelfIndv ?? []).map((t: any) => t.id);
     const cards = self.flatMap((id) => CARD_BY_TRAIT[id] ?? []);
-    if (!down && (hp > CRIT_HP || b.ckOpIndv?.length || cards.length !== self.length || !plain({ ...f, buffs: [{ ...b, script }] }, selfTraits))) return [];
+    if (!down && (hp > CRIT_HP || b.ckOpIndv?.length || cards.length !== self.length || !plain({ ...to.f, buffs: [{ ...b, script }] }, selfTraits))) return [];
     // A bonus for one or two attacks may be gone before the card that needs it.
     const lv = (f.svals as any[]).map((v) => ({
       value: down ? -Math.abs(v.Value ?? 0) : (v.Rate ?? 1000) < 1000 || isChancy(v) || (v.Count > 0 && v.Count < 3) ? 0 : v.Value ?? 0, turns: v.Turn ?? -1, count: v.Count ?? -1,
     }));
-    return lv.some((v) => v.value) ? [{ target: target as CritUp['target'], lv, ...(!down && cards.length && { cards }) }] : [];
+    return lv.some((v) => v.value) ? [{ target: target as CritUp['target'], lv, ...(!down && cards.length && { cards }), ...(!down && to.holderTraits && { holderTraits: to.holderTraits }), ...(!down && to.unlike && { unlike: to.unlike }) }] : [];
   });
 }
 function noCardsOf(funcs: any[]): Skill['noCards'] {
@@ -1618,7 +1619,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     // A demerit that does nothing we count (a curse), but is a debuff all the same. Its Rate (500%) beats any resistance.
     if (isState && bt && SIDE[f.funcTargetType] === 'ally' && TARGET[f.funcTargetType] && f.funcTargetTeam !== 'enemy' && f.buffs[0].vals?.some((t: any) => t.id === ANY_DEBUFF) && IGNORED_BUFFS_ALLY.has(bt)
       && !f.functvals?.length && !f.funcquestTvals?.length && svals.length && sets.flat().every((v: any) => v.Rate >= 5000 && !v.UnSubState && !isChancy(v))) {
-      out.push({ kind: 'traitBuff', target: TARGET[f.funcTargetType]!, lv: svals.map((v: any) => ({ value: 1, turns: v.Turn ?? -1, count: v.Count ?? -1 })), buffTraits: [ANY_DEBUFF], ...(opts.npDamage && !afterDamage && { pre: true as const }) });
+      out.push({ kind: 'traitBuff', target: TARGET[f.funcTargetType]!, lv: svals.map((v: any) => ({ value: 1, turns: v.Turn ?? -1, count: v.Count ?? -1 })), buffTraits: [ANY_DEBUFF], ...(opts.start && f.funcTargetType.endsWith('Full') && { full: true as const }), ...(opts.npDamage && !afterDamage && { pre: true as const }) });
       continue;
     }
     // Debuffs removed on our side.

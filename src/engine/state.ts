@@ -161,6 +161,8 @@ export interface EnemyDebuff {
   readonly cards?: readonly Card[];
   /** tolDown: Effect.against. Its count is of debuffs, not of attacks. */
   readonly against?: number;
+  /** Long battles only: turns it lasts, this one too (-1: for good). In a 3T a wave is gone before it matters. */
+  readonly turns?: number;
 }
 export const isEnemyDebuff = (k: EffectKind): k is EnemyDebuff['kind'] => k === 'defDown' || k === 'cardResDown' || k === 'deathResDown' || k === 'npResDown' || k === 'tolDown';
 
@@ -235,7 +237,7 @@ export interface BattleState {
   readonly aff: Readonly<Record<string, readonly Affinity[]>>;
   /** The quest's field traits and event, for quest-conditioned effects (effectActive). */
   readonly cond: QuestCond;
-  /** Damage over time finishes nobody (long battles: they act before). */
+  /** A long battle: damage over time finishes nobody (they act before), and what we put on the enemies keeps its turns. */
   readonly noDots?: true;
   /** Somebody gives a buff for low HP: what is left of it is followed (engine/low-hp.ts). */
   readonly lowHp?: true;
@@ -543,7 +545,7 @@ const sub3 = (cd: readonly [number, number, number], n: number): [number, number
   [Math.max(0, cd[0] - n), Math.max(0, cd[1] - n), Math.max(0, cd[2] - n)];
 
 /** Its NP hits harder for each debuff on itself (Typhon Ephemeros). */
-export const countsDebuffs = (svt: CompactServant): boolean => !!svt.np?.sum?.buffs && svt.np.sum.traits.includes(ANY_DEBUFF);
+export const countsDebuffs = (svt: CompactServant): boolean => !!svt.np?.sum?.buffs && svt.np.sum.traits.includes(ANY_DEBUFF) || svt.passives.some((e) => e.whenState === ANY_DEBUFF);
 /** What a cleanse takes away. */
 /** It holds a debuff we follow, or what will put it to sleep at the turn end (Oberon S3: a debuff from the moment it is cast). */
 const debuffed = (u: Unit): boolean => u.buffs.some(isDebuff) || u.pending.some((p) => p.e.kind === 'stun' && p.e.target === 'ptOne');
@@ -671,8 +673,8 @@ export function soleTarget(s: Pick<BattleState, 'enemies' | 'field' | 'target' |
 /** Shell an effect writes to: the front line, plus the enemies for our debuffs (replaced, never mutated). */
 export interface EffectDraft {
   front: Front; cond: QuestCond;
-  /** BattleState.lowHp. */
-  lowHp?: true;
+  /** BattleState.lowHp, noDots. */
+  lowHp?: true; noDots?: true;
   /** Stars on hand (skills): gainStar adds to it. Absent: gainStar is a no-op here (NPs count theirs apart, npStars). */
   stars?: number;
   enemies?: readonly Enemy[]; field?: readonly number[]; target?: number; npsFired?: number;
@@ -777,12 +779,12 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
       const add = e.buffTraits ?? [], mark = add.length > 0 && !add.some((t) => STATUS_TRAITS.has(t));
       for (const ei of hit) {
         if (es[ei].immune?.some((t) => add.includes(t)) || !(mark ? !es[ei].noDebuff || es[ei].resist !== undefined : lands(ei))) continue;
-        es[ei] = { ...es[ei], status: [...(es[ei].status ?? []), ...add].sort((a, b) => a - b), ...(e.dot && v.dot && { dots: [...(es[ei].dots ?? []), { ...e.dot, value: v.dot }] }) };
+        es[ei] = { ...es[ei], status: [...(es[ei].status ?? []), ...add].sort((a, b) => a - b), ...(e.dot && v.dot && { dots: [...(es[ei].dots ?? []), { ...e.dot, value: v.dot, ...(d.noDots && { turns: v.turns }) }] }) };
       }
       d.enemies = es;
       return;
     }
-    const deb: EnemyDebuff = { kind: e.kind, value: v.value, count: v.count, ...(e.cards && { cards: e.cards }), ...(e.against !== undefined && { against: e.against }) };
+    const deb: EnemyDebuff = { kind: e.kind, value: v.value, count: v.count, ...(e.cards && { cards: e.cards }), ...(e.against !== undefined && { against: e.against }), ...(d.noDots && { turns: v.turns }) };
     for (const ei of hit) if (lands(ei)) es[ei] = { ...es[ei], debuffs: [...(es[ei].debuffs ?? []), deb] };
     d.enemies = es;
     return;

@@ -33,8 +33,8 @@ The [About page](https://fgo.rontaro.com/about) explains the rules of the calcul
 
 | Check | Result |
 |---|---|
-| Our engine also clears the node | 1,954 of 1,987 teams it could load (98%) |
-| Same, leaving out teams that fail and use something we know is not modelled | 1,954 of 1,968 (99%) |
+| Our engine also clears the node | 1,956 of 1,987 teams it could load (98%) |
+| Same, leaving out teams that fail and use something we know is not modelled | 1,956 of 1,968 (99%) |
 | On 1,940 of the teams our engine clears (all but 14), the solver finds a 3T by itself in 10 seconds | 1,910 (98%) |
 
 So the solver misses some clears that exist. This comparison does not measure the opposite mistake, a 3T shown here that fails in game: if you find one, please report it. The [full report](test/laplace/report.md) lists the causes.

@@ -105,6 +105,16 @@ describe('stars and critical hits', () => {
     expect(half / base).toBeCloseTo((three * 1.5 + ex) / (three + ex), 3);
     expect(up / base).toBeCloseTo((three * 2 * 1.5 + ex) / (three + ex), 3);
   });
+  // Atlas JP, Ashiya Douman S2 (817550): critical damage +50% for evil allies (304), and +50% for chaotic ones (301).
+  it('a critical damage up for allies with a trait reaches only them, one for each trait', () => {
+    const up = (trait: number) => ({ funcType: 'addStateShort', funcTargetType: 'ptAll', funcTargetTeam: 'player', functvals: [{ id: trait, name: '' }], funcquestTvals: [], traitVals: [], script: {},
+      buffs: [{ type: 'upCriticaldamage', buffGroup: 0, ckSelfIndv: [], ckOpIndv: [], vals: [], tvals: [], script: {} }], svals: Array(10).fill({ Rate: 1000, Turn: 3, Count: -1, Value: 500 }) });
+    const raw0 = { ...(kamaRaw as any), id: 9930, collectionNo: 9930, classPassive: [], appendPassive: [], skills: [{ id: 1, num: 1, priority: 1, coolDown: Array(10).fill(7), functions: [up(304), up(301)], script: {} }] };
+    const giver = { ...(compactServant(raw0) as CompactServant), traits: [304, 301] }, as = (...traits: number[]) => ({ ...altria, crit: [], traits }) as CompactServant;
+    const q = storyFromAtlas(raw(foe(1_000_000))), s0 = startStory(q, [member(giver, 'A'), member(as(304), 'B'), member(as(300, 303), 'C')], mcCombat, 10, constants);
+    const got = move(q, s0, { kind: 'skill', unit: 'A', num: 1 }, mcCombat, 10)!.crits;
+    expect(['A', 'B', 'C'].map((k) => got.reduce((n, c) => n + (c.key === k ? c.value : 0), 0))).toEqual([1000, 500, 0]);
+  });
   it('a critical damage up lasts its turns', () => {
     const svt = solo({ skills: [{ num: 1, cooldown: Array(10).fill(9), effects: [], crit: [{ target: 'self', lv: [{ value: 500, turns: 2, count: -1 }] }] }] });
     const q = storyFromAtlas(raw(foe(100_000_000))), s0 = startStory(q, [member(svt, 'A')], mcCombat, 10, constants), s1 = move(q, s0, { kind: 'skill', unit: 'A', num: 1 }, mcCombat, 10)!;
@@ -112,6 +122,37 @@ describe('stars and critical hits', () => {
     const a = advance(q, finish(q, s1, s1, [], [], true, mcCombat, 10, constants), constants)!;
     expect(a.crits).toHaveLength(1);
     expect(advance(q, finish(q, a, a, [], [], true, mcCombat, 10, constants), constants)!.crits).toHaveLength(0);
+  });
+});
+
+// Atlas: a debuff of Turn 3 cast on our turn counts on that turn and on the next two; one of Turn 1 on that turn only.
+describe('what we put on the enemies', () => {
+  const weak = (turns: number) => ({ ...altria, passives: [], npDef: 0, crit: [], cards: ['buster', 'buster', 'buster', 'buster', 'buster'], skills: [{ num: 1, cooldown: Array(10).fill(9), effects: [
+    { kind: 'defDown', target: 'enemyAll', lv: Array(10).fill({ value: 200, turns, count: -1 }) },
+    { kind: 'enemyStatus', target: 'enemyAll', lv: Array(10).fill({ value: 1, turns, count: -1, dot: 2000 }), buffTraits: [3005, 3026], dot: { trait: 3026 } },
+  ] }] }) as CompactServant;
+  /** The enemy at the start of each turn of ours, S1 used on the first. */
+  const seen = (turns: number, over: object = {}, hp = 100_000_000) => {
+    const q = storyFromAtlas(raw(foe(hp, over), foe(50_000_000, { deck: 'shift', npcId: 2, name: 'Second' }))), s0 = startStory(q, [member(weak(turns), 'A')], mcCombat, 10, constants);
+    let at: State = move(q, s0, { kind: 'skill', unit: 'A', num: 1 }, mcCombat, 10)!;
+    return [0, 1, 2].map(() => { const p = finish(q, at, at, [], [], true, mcCombat, 10, constants), left = p.turn.left[0]!.hp; at = advance(q, p, constants)!; const e = at.s.enemies[0]!; return { debuffs: e.debuffs?.map((d) => d.turns), cards: p.turn.cards, dot: Math.min(left, left - e.hp) }; });
+  };
+  it('a defence down and a curse last their turns', () => {
+    const r = seen(3);
+    expect(r.map((x) => x.debuffs)).toEqual([[2], [1], undefined]);
+    expect(r.map((x) => x.dot)).toEqual([2000, 2000, 2000]);
+    expect(r[1]!.cards).toBe(r[0]!.cards);
+    expect(seen(1).map((x) => [x.debuffs, x.dot])).toEqual([[undefined, 2000], [undefined, 0], [undefined, 0]]);
+  });
+  it('it is gone with the bar, and from who can take states off itself', () => {
+    expect(seen(3, { enemyScript: { shift: [2] } }, 1000)[0]!.debuffs).toBeUndefined();
+    const wipe = { skills: { skill1: { coolDown: [5], functions: [{ funcType: 'subState', funcTargetType: 'self', funcTargetTeam: 'enemy', svals: [{ Rate: 1000 }], buffs: [] }] } } };
+    expect(seen(3, wipe).map((x) => x.debuffs)).toEqual([undefined, undefined, undefined]);
+  });
+  it('a curse alone finishes nobody', () => {
+    const q = storyFromAtlas(raw(foe(1_000_000))), s0 = startStory(q, [member({ ...weak(3), cards: undefined }, 'A')], mcCombat, 10, constants), s1 = move(q, s0, { kind: 'skill', unit: 'A', num: 1 }, mcCombat, 10)!;
+    const low = { ...s1, foes: s1.foes.map((f) => ({ ...f, hp: 1500 })), s: { ...s1.s, enemies: s1.s.enemies.map((e) => ({ ...e, hp: 1500 })) } };
+    expect(finish(q, low, low, [], [], true, mcCombat, 10, constants).foes[0]!.hp).toBe(1);
   });
 });
 

@@ -1,5 +1,8 @@
 // Demerits on our side: NP / skill seals, stun (cooldowns stop), ATK down.
 import { describe, it, expect } from 'vitest';
+import kamaRaw from '../../test/fixtures/jp-kama-avenger.json';
+import castoriaRaw from '../../test/fixtures/castoria.json';
+import { compactServant } from '../data/compact';
 import type { CompactServant, Effect } from '../data/types';
 import { altria, constants, member, mcCombat, prisonRuins } from './test-helpers';
 import { endTurn, initBattle, useSkill, type BattleState } from './state';
@@ -13,6 +16,26 @@ const start = (svt: CompactServant): BattleState => {
   return { ...s, front: s.front.map((u) => (u ? { ...u, gauge: 10000 } : u)) };
 };
 const unit = (s: BattleState) => s.front[0]!;
+
+/*
+ * Atlas Academy JP. Amor (Caren) 901100, passive 845650: ATK +20% while she has a debuff (upAtk, INDIVIDUALITIE 3005). An
+ * Avenger's class passive (Kama 169450) lowers the debuff resistance of ptOtherFull: the others, the back line too.
+ * 28 teams of Chaldea's Laplace we replay clear only with it, most with Angra Mainyu on the bench (14049, 15793).
+ */
+describe('a debuff that an Avenger gives from the bench', () => {
+  const up = { funcType: 'addStateShort', funcTargetType: 'self', funcTargetTeam: 'player', functvals: [], funcquestTvals: [], traitVals: [], script: {},
+    buffs: [{ type: 'upAtk', buffGroup: 0, ckSelfIndv: [], ckOpIndv: [], vals: [], tvals: [], script: { INDIVIDUALITIE: { id: 3005, name: 'buffNegativeEffect' } } }], svals: Array(10).fill({ Rate: 1000, Turn: -1, Count: -1, Value: 200 }) };
+  const caren = { ...(compactServant({ ...(castoriaRaw as any), id: 9931, collectionNo: 9931, appendPassive: [], classPassive: [{ id: 845650, name: 'p', functions: [up] }], skills: [], noblePhantasms: [] } as any) as CompactServant), np: altria.np, traits: altria.traits };
+  const kama = compactServant(kamaRaw as any) as CompactServant;
+  const first = (...rest: CompactServant[]) => initBattle([member(caren, 'a', { npLv: 5, append2Lv: 0, fou: 0 }), ...rest.map((x, i) => member(x, `m${i}`, { append2Lv: 0 }))], mcCombat, 10, prisonRuins, constants);
+  const dmg = (s: BattleState) => { const at = { ...s, front: s.front.map((u) => (u ? { ...u, gauge: 10000 } : u)) }; return s.enemies[0]!.hp - fireNp(at, 'a').state.enemies[0]!.hp; };
+  it('reaches her, and turns on the ATK she has for it', () => {
+    const big = (s: BattleState): BattleState => ({ ...s, enemies: s.enemies.map((e) => ({ ...e, hp: 1e9 })) });
+    const none = dmg(big(first(altria, altria, altria))), bench = dmg(big(first(altria, altria, kama))), field = dmg(big(first(kama, altria, altria)));
+    expect(bench).toBe(field);
+    expect(bench / none).toBeCloseTo(1.2, 4);
+  });
+});
 
 describe('demerits', () => {
   it('an NP seal blocks the NP for its turns', () => {

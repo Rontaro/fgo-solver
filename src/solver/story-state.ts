@@ -2,7 +2,8 @@ import { guardValue } from '../data/guard';
 import type { CompactMC, Constants, Guard } from '../data/types';
 import { memberHp, type StoryBar, type StoryQuest } from '../engine/story';
 import type { Risk } from '../engine/enemy-turn';
-import { endTurn, initBattle, nextWave, type BattleState, type Enemy, type Quest, type TeamMember, type Unit, type WaveLayout } from '../engine/state';
+import type { Dot } from '../engine/dots';
+import { endTurn, initBattle, nextWave, type BattleState, type Enemy, type EnemyDebuff, type Quest, type TeamMember, type Unit, type WaveLayout } from '../engine/state';
 import { given, startCrits, type Crits } from './hold';
 import { stepBattle, type Step } from './solve';
 
@@ -10,7 +11,7 @@ import { stepBattle, type Step } from './solve';
 
 export interface Active { kind: Guard['kind']; value: number; turns: number; count: number }
 export interface Body { hp: number; max: number; guards: readonly Active[] }
-export interface Foe { bar: number; hp: number; charge: number; /** turns it has had with this bar */ acted: number; down: readonly { value: number; turns: number }[] }
+export interface Foe { bar: number; hp: number; charge: number; /** turns it has had with this bar */ acted: number; down: readonly { value: number; turns: number }[]; /** what we put on it, with the turns left */ debuffs?: readonly EnemyDebuff[]; dots?: readonly Dot[] }
 export type Bodies = Readonly<Record<string, Body>>;
 export interface State { s: BattleState; bodies: Bodies; foes: readonly Foe[]; wave: number; /** enemies still to come in, when they wait for the next turn */ reserve: readonly number[]; turns: readonly StoryTurn[]; deaths: number; /** critical damage ups, until the turn (0-based) they last */ crits: Crits }
 
@@ -30,6 +31,8 @@ export interface StoryResult { solutions: StorySolution[]; /** how far the best 
 
 export const barOf = (q: StoryQuest, st: Pick<State, 'wave' | 'foes'>, i: number): StoryBar => q.waves[st.wave]!.foes[i]!.bars[st.foes[i]!.bar]!;
 export const moreBars = (q: StoryQuest, wave: number, f: Foe, i: number) => f.bar < q.waves[wave]!.foes[i]!.bars.length - 1;
+/** What is left at the end of the enemies' turn of something that lasts its turns. */
+export const later = <T extends { readonly turns?: number }>(xs: readonly T[] | undefined): T[] => (xs ?? []).flatMap((x) => (x.turns === undefined || (x.turns >= 0 && x.turns <= 1) ? [] : [x.turns < 0 ? x : { ...x, turns: x.turns - 1 }]));
 export const tick = (gs: readonly Active[]): Active[] => gs.flatMap((g) => (g.turns < 0 ? [g] : g.turns > 1 ? [{ ...g, turns: g.turns - 1 }] : []));
 
 function guardOn(b: Body, g: Guard, value: number): Body {
@@ -69,7 +72,7 @@ export function move(q: StoryQuest, st: State, step: Step, mc: CompactMC, mcLv: 
   const u = step.unit ? st.s.front.find((x) => x?.key === step.unit) : null;
   const guards = step.kind === 'mc' ? mc.skills[step.num! - 1]?.guard : step.kind === 'skill' ? u?.svt.skills.find((k) => k.num === step.num)?.guard : (u?.svt.np ?? u?.svt.supportNp)?.guard;
   const lv = step.kind === 'mc' ? mcLv - 1 : step.kind === 'skill' ? u!.skillLv[step.num! - 1]! - 1 : u!.npLv - 1;
-  const k = step.kind === 'mc' ? mc.skills[step.num! - 1] : step.kind === 'skill' ? u?.svt.skills.find((x) => x.num === step.num) : undefined, front = st.s.front.flatMap((x) => (x ? [x.key] : []));
+  const k = step.kind === 'mc' ? mc.skills[step.num! - 1] : step.kind === 'skill' ? u?.svt.skills.find((x) => x.num === step.num) : undefined, front = st.s.front.flatMap((x) => (x ? [x] : []));
   const crits = k?.crit?.length ? [...st.crits, ...k.crit.flatMap((c) => given(c, lvOf(st, step, mcLv), st.turns.length, step.unit, step.target, front))] : st.crits;
   return { ...st, s, crits, ...applyGuards(st, s, guards, lv, step.unit ?? null, step.target, st.foes.map((_, i) => barOf(q, st, i))) };
 }
@@ -77,9 +80,10 @@ export function move(q: StoryQuest, st: State, step: Step, mc: CompactMC, mcLv: 
 export interface Played { st: State; turn: StoryTurn; won: boolean; waveOver: boolean; foes: readonly Foe[] }
 
 const enemyNow = (b: StoryBar, f: Foe): Enemy => {
-  if (!f.acted) return { ...b.enemy, hp: f.hp };
+  const ours = { ...(f.debuffs?.length && { debuffs: f.debuffs }), ...(f.dots?.length && { dots: f.dots }) };
+  if (!f.acted) return { ...b.enemy, hp: f.hp, ...ours };
   const defUp = (b.enemy.defUp ?? 0) + b.after.defUp, dmgCut = (b.enemy.dmgCut ?? 0) + b.after.dmgCut;
-  return { ...b.enemy, hp: f.hp, ...(defUp > 0 && { defUp }), ...(dmgCut > 0 && { dmgCut }) };
+  return { ...b.enemy, hp: f.hp, ...(defUp > 0 && { defUp }), ...(dmgCut > 0 && { dmgCut }), ...ours };
 };
 export const newWave = (q: StoryQuest, w: number): Foe[] => q.waves[w]!.foes.map((f) => ({ bar: 0, hp: f.bars[0]!.enemy.hp, charge: 0, acted: 0, down: [] }));
 /** Empty places taken by who is waiting. */

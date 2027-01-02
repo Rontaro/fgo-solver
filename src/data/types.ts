@@ -348,8 +348,9 @@ export interface Farm { kind: FarmKind; value: number; flat?: true; traits?: num
  * Critical damage up (Atlas upCriticaldamage; negative: downCriticaldamage), in
  * permille. Kept apart from Effect: only the face cards of the 4-turn search
  * read it (engine/cards.ts), the 3T search never sees it.
+ * holderTraits, unlike: as in Effect.
  */
-export interface CritUp { target: 'self' | 'ptOne' | 'ptAll' | 'ptOther'; lv: LevelVal[]; cards?: Card[] }
+export interface CritUp { target: 'self' | 'ptOne' | 'ptAll' | 'ptOther'; lv: LevelVal[]; cards?: Card[]; holderTraits?: number[]; unlike?: number[] }
 
 /**
  * A gauge of the servant's own that makes its NP stronger (Atlas battlePoints:
