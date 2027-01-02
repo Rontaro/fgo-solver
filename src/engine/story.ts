@@ -21,6 +21,7 @@ export interface StoryBar {
   crit: number; charge: number; acts: number;
   /** NP: on everybody or on one, damage in permille with the card's own factor in. */
   np: { aoe: boolean; mult: number } | null;
+  /** NP our side gets from its hits, and what it adds to the chance of a star of ours (permille). */ tdAttack: number; starRate: number;
   /** What its skills add to the charge of the NP, and every how many turns; the NP cannot be delayed. */
   haste?: { by: number; every: number }[]; noDelay?: true;
   /** ATK its skills may add (permille). */
@@ -52,6 +53,7 @@ function barOf(e: RawEnemy, enemy: Enemy): StoryBar {
   return {
     ...(haste.length && { haste }), ...(noDelay && { noDelay: true as const }),
     name: e.name, enemy, atk: e.atk ?? 0, crit: e.criticalRate ?? 0, charge: e.chargeTurn ?? 0, acts: Math.max(1, e.ai?.maxActNum || 3),
+    tdAttack: e.serverMod?.tdAttackRate ?? 1000, starRate: e.serverMod?.starRate ?? 0,
     np: hit ? { aoe: hit.funcTargetType === 'enemyAll', mult: (hit.svals?.[Math.min(lv, (hit.svals?.length ?? 1) - 1)]?.Value ?? 0) * (CARD[String(td!.card)] ?? 1) } : null,
     atkUp: Math.min(atkUp, 1000), after: hold.after[0]!, risks: hold.risks, ...(hold.why && { why: hold.why }),
   };

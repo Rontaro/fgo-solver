@@ -3,6 +3,7 @@ import type { CompactMC, Constants, Guard } from '../data/types';
 import { memberHp, type StoryBar, type StoryQuest } from '../engine/story';
 import type { Risk } from '../engine/enemy-turn';
 import { endTurn, initBattle, nextWave, type BattleState, type Enemy, type Quest, type TeamMember, type Unit, type WaveLayout } from '../engine/state';
+import { given, startCrits, type Crits } from './hold';
 import { stepBattle, type Step } from './solve';
 
 /* Long battles (see story.ts): where a battle stands, and what our skills do for the party's HP. */
@@ -11,7 +12,7 @@ export interface Active { kind: Guard['kind']; value: number; turns: number; cou
 export interface Body { hp: number; max: number; guards: readonly Active[] }
 export interface Foe { bar: number; hp: number; charge: number; /** turns it has had with this bar */ acted: number; down: readonly { value: number; turns: number }[] }
 export type Bodies = Readonly<Record<string, Body>>;
-export interface State { s: BattleState; bodies: Bodies; foes: readonly Foe[]; wave: number; /** enemies still to come in, when they wait for the next turn */ reserve: readonly number[]; turns: readonly StoryTurn[]; deaths: number }
+export interface State { s: BattleState; bodies: Bodies; foes: readonly Foe[]; wave: number; /** enemies still to come in, when they wait for the next turn */ reserve: readonly number[]; turns: readonly StoryTurn[]; deaths: number; /** critical damage ups, until the turn (0-based) they last */ crits: Crits }
 
 export interface FoeView { name: string; bar: number; bars: number; hp: number; max: number }
 export interface StoryTurn {
@@ -58,6 +59,8 @@ export function applyGuards(st: { bodies: Bodies; foes: readonly Foe[] }, s: Bat
   return { bodies, foes };
 }
 
+const lvOf = (st: State, step: Step, mcLv: number): number => (step.kind === 'mc' ? mcLv : st.s.front.find((x) => x?.key === step.unit)!.skillLv[step.num! - 1]!) - 1;
+
 /** One of our moves, with what it does for our HP. null: it cannot be made. */
 export function move(q: StoryQuest, st: State, step: Step, mc: CompactMC, mcLv: number): State | null {
   let s: BattleState | string;
@@ -66,7 +69,9 @@ export function move(q: StoryQuest, st: State, step: Step, mc: CompactMC, mcLv: 
   const u = step.unit ? st.s.front.find((x) => x?.key === step.unit) : null;
   const guards = step.kind === 'mc' ? mc.skills[step.num! - 1]?.guard : step.kind === 'skill' ? u?.svt.skills.find((k) => k.num === step.num)?.guard : (u?.svt.np ?? u?.svt.supportNp)?.guard;
   const lv = step.kind === 'mc' ? mcLv - 1 : step.kind === 'skill' ? u!.skillLv[step.num! - 1]! - 1 : u!.npLv - 1;
-  return { ...st, s, ...applyGuards(st, s, guards, lv, step.unit ?? null, step.target, st.foes.map((_, i) => barOf(q, st, i))) };
+  const k = step.kind === 'mc' ? mc.skills[step.num! - 1] : step.kind === 'skill' ? u?.svt.skills.find((x) => x.num === step.num) : undefined, front = st.s.front.flatMap((x) => (x ? [x.key] : []));
+  const crits = k?.crit?.length ? [...st.crits, ...k.crit.flatMap((c) => given(c, lvOf(st, step, mcLv), st.turns.length, step.unit, step.target, front))] : st.crits;
+  return { ...st, s, crits, ...applyGuards(st, s, guards, lv, step.unit ?? null, step.target, st.foes.map((_, i) => barOf(q, st, i))) };
 }
 
 export interface Played { st: State; turn: StoryTurn; won: boolean; waveOver: boolean; foes: readonly Foe[] }
@@ -97,7 +102,7 @@ export function advance(q: StoryQuest, p: Played, constants: Constants): State |
   const lay: WaveLayout = { field: at.field, reserve: wave.immediate ? at.reserve : [], refill: wave.refill, retarget: wave.foes.map((_, i) => i) };
   const waves: (readonly Enemy[])[] = [], layouts: WaveLayout[] = [];
   waves[s.wave + 1] = enemies; layouts[s.wave + 1] = lay;
-  return { ...st, s: nextWave(s, { waves, layouts }, constants), foes, wave: w, reserve: at.reserve, turns: [...st.turns, p.turn] };
+  return { ...st, s: nextWave(s, { waves, layouts }, constants), foes, wave: w, reserve: at.reserve, turns: [...st.turns, p.turn], crits: st.crits.filter((c) => c.until > st.turns.length) };
 }
 
 export function startStory(q: StoryQuest, team: readonly TeamMember[], mc: CompactMC, mcLv: number, constants: Constants): State {
@@ -107,5 +112,5 @@ export function startStory(q: StoryQuest, team: readonly TeamMember[], mc: Compa
   const s = { ...initBattle(team, mc, mcLv, quest, constants), lastWave: Number.MAX_SAFE_INTEGER, noDots: true as const };
   let bodies: Bodies = Object.fromEntries(team.map((m) => { const hp = memberHp(m); return [m.key, { hp, max: hp, guards: [] }]; }));
   for (const m of team) bodies = applyGuards({ bodies, foes }, s, (m.ceMlb ? m.ce?.guardMlb : m.ce?.guard)?.filter((g) => g.target === 'self' || s.front.some((u) => u?.key === m.key)), 0, m.key).bodies;
-  return { s, bodies, foes, wave: 0, reserve: at.reserve, turns: [], deaths: 0 };
+  return { s, bodies, foes, wave: 0, reserve: at.reserve, turns: [], deaths: 0, crits: startCrits(s, team) };
 }

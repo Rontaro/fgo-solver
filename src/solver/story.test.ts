@@ -11,6 +11,7 @@ import { storyFromAtlas } from '../engine/story';
 import { altria, castoria, constants, kaleidoscope, mcCombat, member } from '../engine/test-helpers';
 import { simulate } from './solve';
 import { playStory, solveStory, startStory } from './story';
+import { advance, move, type State } from './story-state';
 import { finish } from './story-turn';
 import { handleMessage, type OutMsg } from './worker-handler';
 
@@ -55,7 +56,7 @@ describe('the cards after a bar breaks', () => {
 describe('the face cards', () => {
   // Atlas NiceCard (test/fixtures/card.json): a Buster in first place adds 500 to the damage of every card, an Arts 1000 to their charge.
   // Alone on the field: the five cards of the deck (one Quick, one Arts, three Busters with an Arts NP; or two and two) are the hand, so nothing is left to chance.
-  const solo = (card: Card) => ({ ...altria, passives: [], cards: ['quick', 'arts', card === 'arts' ? 'buster' : 'arts', 'buster', 'buster'], np: { ...altria.np!, card, extra: [] } }) as CompactServant;
+  const solo = (card: Card) => ({ ...altria, passives: [], npDef: 0, crit: [], cards: ['quick', 'arts', card === 'arts' ? 'buster' : 'arts', 'buster', 'buster'], np: { ...altria.np!, card, extra: [] } }) as CompactServant;
   const q = storyFromAtlas(raw(foe(100_000_000)));
   const turn = (card: Card, nps: string[]) => {
     const s0 = startStory(q, [member(solo(card), 'A', { append2Lv: 0 })], mcCombat, 10, constants), st = { ...s0, s: { ...s0.s, front: s0.s.front.map((u) => u && { ...u, gauge: 10000 }) } };
@@ -80,6 +81,46 @@ describe('the face cards', () => {
     const gain = (x: number, card: Card) => x - fireNp({ ...startStory(q, [member(solo(card), 'A', { append2Lv: 0 })], mcCombat, 10, constants).s, front: [{ ...turn(card, []).u }] } as BattleState, 'A').state.front[0]!.gauge;
     expect(gain(left('buster'), 'buster')).toBe(6 * rate * hits.arts!);
     expect(gain(left('arts'), 'arts')).toBe(4.5 * rate * hits.arts! + rate * (hits.arts! + hits.buster!));
+  });
+});
+
+describe('stars and critical hits', () => {
+  // Atlas: starGen 100 (10% a hit) for Altria; NiceCard adjustCritical: Buster 100, 150, 200, Quick 800, 1300, 1800 (permille), Arts 0; the enemy's serverMod.starRate; a critical hit adds 20%
+  const solo = (over: object = {}) => ({ ...altria, passives: [], npDef: 0, crit: [], starGen: 100, cards: ['buster', 'buster', 'buster', 'buster', 'buster'], ...over }) as CompactServant;
+  const cards = (svt: CompactServant, stars = 0, mod: object = {}, crits: State['crits'] = []) => {
+    const q = storyFromAtlas(raw(foe(100_000_000, mod))), s0 = startStory(q, [member(svt, 'A', { append2Lv: 0 })], mcCombat, 10, constants), st = { ...s0, crits: [...s0.crits, ...crits], s: { ...s0.s, stars } };
+    return finish(q, st, st, [], [], true, mcCombat, 10, constants);
+  };
+  const hits = altria.cardHits!;
+  it('the cards drop stars for the next turn', () => {
+    expect(cards(solo()).st.s.starsNext).toBe(Math.floor(hits.buster! * (0.2 + 0.25 + 0.3)));
+    expect(cards(solo({ cards: Array(5).fill('quick') })).st.s.starsNext).toBe(Math.floor(hits.quick! * (0.9 + 1.4 + 1.9)));
+    expect(cards(solo({ cards: Array(5).fill('quick') }), 0, { serverMod: { tdRate: 1000, tdAttackRate: 1000, starRate: -50 } }).st.s.starsNext).toBe(Math.floor(hits.quick! * (0.85 + 1.35 + 1.85)));
+  });
+  it('ten stars a card are a sure critical: twice the damage, and the critical damage up on top; the Extra attack is never one', () => {
+    const base = cards(solo()).turn.cards, full = cards(solo(), 50).turn.cards, up = cards(solo(), 50, {}, [{ key: 'A', value: 500, until: 0 }]).turn.cards, half = cards(solo(), 25).turn.cards;
+    // three Busters, the first 50% for all: the cards; the same with x2 and x2.5; the Extra attack does (1 + 0.5) x 2
+    const three = (1.5 + 0.5) + (1.5 * 1.2 + 0.5) + (1.5 * 1.4 + 0.5), ex = 3;
+    expect(full / base).toBeCloseTo((three * 2 + ex) / (three + ex), 3);
+    expect(half / base).toBeCloseTo((three * 1.5 + ex) / (three + ex), 3);
+    expect(up / base).toBeCloseTo((three * 2 * 1.5 + ex) / (three + ex), 3);
+  });
+  it('a critical damage up lasts its turns', () => {
+    const svt = solo({ skills: [{ num: 1, cooldown: Array(10).fill(9), effects: [], crit: [{ target: 'self', lv: [{ value: 500, turns: 2, count: -1 }] }] }] });
+    const q = storyFromAtlas(raw(foe(100_000_000))), s0 = startStory(q, [member(svt, 'A')], mcCombat, 10, constants), s1 = move(q, s0, { kind: 'skill', unit: 'A', num: 1 }, mcCombat, 10)!;
+    expect(s1.crits).toMatchObject([{ key: 'A', value: 500, until: 1 }]);
+    const a = advance(q, finish(q, s1, s1, [], [], true, mcCombat, 10, constants), constants)!;
+    expect(a.crits).toHaveLength(1);
+    expect(advance(q, finish(q, a, a, [], [], true, mcCombat, 10, constants), constants)!.crits).toHaveLength(0);
+  });
+});
+
+describe('the NP of who is hit', () => {
+  // npGain.defence of Altria: 300 (3%) a hit, by the enemy's serverMod.tdAttackRate; one hit for each attack (the least)
+  const gauge = (mod: object) => { const q = storyFromAtlas(raw(foe(100_000_000, mod))), st = startStory(q, [member({ ...altria, passives: [], cards: undefined } as CompactServant, 'A', { append2Lv: 0 })], mcCombat, 10, constants); return finish(q, st, st, [], [], true, mcCombat, 10, constants).st.s.front[0]!.gauge; };
+  it('goes up for each attack, by the class of the enemy', () => {
+    expect(gauge({})).toBe(3 * 300);
+    expect(gauge({ serverMod: { tdRate: 1000, tdAttackRate: 1200, starRate: 0 } })).toBe(3 * 360);
   });
 });
 

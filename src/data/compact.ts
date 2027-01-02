@@ -2644,6 +2644,8 @@ function compactKit(svt0: any, triggers?: TriggerLookup, report?: PartDrops[], o
     ...(deck.length === 5 && { cards: deck }),
     ...(svt.starAbsorb > 0 && { starWeight: svt.starAbsorb }),
     ...(passiveCrit.length && { crit: passiveCrit }),
+    ...(svt.starGen > 0 && { starGen: svt.starGen }),
+    ...((d) => d > 0 && { npDef: d })(currentNp(svt)?.npGain?.defence?.[0] ?? 0),
     ...(hitsOf(svt) && { cardHits: hitsOf(svt) }),
     np,
     ...(types && { npTypes: types.list }),

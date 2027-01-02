@@ -64,9 +64,9 @@ function secondTurn(s: BattleState, q: Quest, w: number, after: WaveHold['after'
 }
 
 /** Critical damage ups on the field: until = the last turn (0-based) they count. */
-type Crits = (CritBuff & { until: number })[];
+export type Crits = (CritBuff & { until: number })[];
 /** The ones every member starts with: passives and CEs (party-wide ones from the front line's and its own, as at battle start). */
-function startCrits(s: BattleState, team: readonly TeamMember[]): Crits {
+export function startCrits(s: BattleState, team: readonly TeamMember[]): Crits {
   const front = s.front.flatMap((u) => (u ? [u.key] : []));
   return team.flatMap((m): Crits => {
     const all: [CritUp, number][] = (m.svt.crit ?? []).map((c): [CritUp, number] => [c, c.lv.length - 1]);
@@ -74,7 +74,7 @@ function startCrits(s: BattleState, team: readonly TeamMember[]): Crits {
     return all.flatMap(([c, i]) => given(c, i, 0, m.key, undefined, c.target === 'self' ? [m.key] : front));
   });
 }
-function given(c: CritUp, lv: number, turn: number, caster: string | undefined, target: string | undefined, front: readonly string[]): Crits {
+export function given(c: CritUp, lv: number, turn: number, caster: string | undefined, target: string | undefined, front: readonly string[]): Crits {
   const v = c.lv[Math.min(lv, c.lv.length - 1)]!;
   const to = c.target === 'self' ? [caster] : c.target === 'ptOne' ? [target] : c.target === 'ptOther' ? front.filter((k) => k !== caster) : front;
   return v.value ? to.flatMap((key) => (key ? [{ key, value: v.value, ...(c.cards && { cards: c.cards }), until: v.turns < 0 ? Infinity : turn + v.turns - 1 }] : [])) : [];
