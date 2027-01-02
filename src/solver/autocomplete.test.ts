@@ -55,6 +55,12 @@ describe('autocomplete', () => {
     expect([sp.teams[0][1].key, sp.teams[0][2].key]).toEqual(['m6', 'm13']);
   });
 
+  it('a debuff on the enemies counts; who helps with the NP only comes last, who helps nobody never', () => {
+    const one = (effects: Effect[], extra: Partial<CompactServant> = {}) => member(svt(50, [{ num: 1, cooldown: Array(10).fill(7), effects }], extra), 'x');
+    const down = (target: Effect['target']): Effect => ({ kind: 'defDown', target, lv: fill(200) });
+    const np = { ...castoriaFull.supportNp!, extra: [down('enemyAll')] };
+    expect([one([down('enemyAll')]), one([down('enemy')]), one([], { supportNp: np }), one([])].map((m) => candidateScore(m, true))).toEqual([200, 100, 1, null]);
+  });
   it('excludes unsupported members', async () => {
     const bad = bat(50, 99_999, { unsupported: ['foo'] });
     const sp = spy();

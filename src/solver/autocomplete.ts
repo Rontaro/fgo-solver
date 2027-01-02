@@ -1,5 +1,5 @@
 import { scoreKey } from '../data/boards';
-import type { CompactCE, CompactMC, Constants, EffectKind } from '../data/types';
+import type { Effect, CompactCE, CompactMC, Constants, EffectKind } from '../data/types';
 import type { Quest, TeamMember } from '../engine/state';
 import type { Loadout, Suggestion } from './suggest';
 import { further, Keep, solve as realSolve, type FirePlan, type Partial, type Solution, type SolveResult } from './solve';
@@ -133,12 +133,18 @@ const isDps = (m: TeamMember) => m.svt.np !== null;
 const attacks = (m: TeamMember) => !!m.svt.forms || (m.svt.np !== null && !m.svt.np.noDamage);
 const sameMember = (a: TeamMember, b: TeamMember) => a.key === b.key && a.svt.collectionNo === b.svt.collectionNo;
 
+/** Debuffs that help whoever fires an NP; one on a single enemy counts for half. */
+const DEBUFFS: readonly EffectKind[] = ['defDown', 'cardResDown'];
+const onEnemies = (e: Effect) => (!DEBUFFS.includes(e.kind) ? 0 : e.target === 'enemyAll' ? 1 : e.target === 'enemy' ? 0.5 : 0);
+
 /** Values of the helpful skill effects at the member's skill levels: [battery, buffs]. */
 function helpfulValues(m: TeamMember): [number, number] {
   let battery = 0, buffs = 0;
   for (const sk of m.svt.skills) {
     const lv = m.skillLv[sk.num - 1] ?? 1;
     for (const e of sk.effects) {
+      const debuff = onEnemies(e) * Math.max(0, e.lv[Math.min(lv, e.lv.length) - 1]?.value ?? 0);
+      if (debuff) { buffs += debuff; continue; }
       const party = e.target === 'ptOne' || e.target === 'ptAll' || e.target === 'ptOther';
       if (!party && !(e.target === 'self' && isDps(m))) continue;
       const v = e.lv[Math.min(lv, e.lv.length) - 1]?.value ?? 0;
@@ -154,7 +160,8 @@ function helpfulValues(m: TeamMember): [number, number] {
 export function candidateScore(m: TeamMember, lockedHasDps: boolean): number | null {
   const [battery, buffs] = helpfulValues(m);
   const helpful = battery > 0 || buffs > 0;
-  if (!helpful) return null;
+  // Only its NP helps (Caligula's DEF down): after everyone who does something from the first turn.
+  if (!helpful) return !isDps(m) && m.svt.supportNp?.extra.some((e) => onEnemies(e) || ((e.target === 'ptOne' || e.target === 'ptAll' || e.target === 'ptOther') && (e.kind === 'gainNp' || BUFFS.includes(e.kind)))) ? 1 : null;
   return battery + buffs + (!lockedHasDps && isDps(m) ? DPS_BONUS : 0);
 }
 

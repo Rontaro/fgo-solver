@@ -2,8 +2,9 @@ import { describe, it, expect } from 'vitest';
 import type { CompactMC } from '../data/types';
 import type { Step } from '../solver/solve';
 import type { RawQuest } from '../engine/quest';
+import { altria } from '../engine/test-helpers';
 import { en } from '../i18n/en';
-import { describeTurns, formatTurns, mcPartial, otherSwapMcs, slotEnemyNames } from './members';
+import { describeTurns, formatTurns, friendPool, mcPartial, otherSwapMcs, slotEnemyNames } from './members';
 
 const mc = { id: 1, name: 'MC', skills: [{ num: 1 }, { num: 2 }, { num: 3, name: 'Order Change' }], unsupported: [] } as unknown as CompactMC;
 const turns: Step[][] = [
@@ -51,6 +52,15 @@ describe('slotEnemyNames', () => {
       { wave: 1, enemies: [e(2, 'B'), e(1, 'A'), e(1, 'S', 'shift')] },
     ] } as unknown as RawQuest;
     expect(slotEnemyNames(raw)).toEqual([['A', 'B', undefined], ['C', undefined]]);
+  });
+});
+
+describe('who a friend may lend', () => {
+  it('every servant the solver can use, the last ones in the list too', () => {
+    // There were 478 in JP in January 2027, and only the first 400 were ever proposed: Oberon and Lady Avalon were not.
+    const all = Array.from({ length: 600 }, (_, i) => ({ ...altria, collectionNo: i + 1, unsupported: i === 5 ? ['func:x'] : [] }));
+    const pool = friendPool(all);
+    expect([pool.length, pool.at(-1)?.svt.collectionNo, pool.some((m) => m.svt.collectionNo === 6)]).toEqual([599, 600, false]);
   });
 });
 

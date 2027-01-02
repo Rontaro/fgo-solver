@@ -39,6 +39,11 @@ describe('suggestTeams', () => {
     const still = { ...mcCombat, skills: mcCombat.skills.filter((k) => !k.effects.some((e) => e.kind === 'orderChange')) };
     expect(run([friend, buffer, third], still)).toEqual(run([friend, buffer], still));
   });
+  it('who only weakens the enemies is a helper too (Mata Hari, Holmes, Qin Shi Huang)', () => {
+    const debuffer = helper('r-debuffer', [effect('defDown', 500, { target: 'enemyAll' })]), idle = helper('r-idle', [effect('atkUp', 500, { target: 'self' })]);
+    const keys = new Set(suggestTeams({ ...base, roster: [saber, debuffer, idle] }).flatMap((t) => names(t.team)));
+    expect([keys.has('r-debuffer'), keys.has('r-idle')]).toEqual([true, false]);
+  });
   it('the class against these enemies decides between two attackers', () => {
     const archer = member({ ...siegfried, className: 'archer', id: 7000, collectionNo: 7000 } as CompactServant, 'r-first');
     const twin = member({ ...siegfried, id: 7001, collectionNo: 7001 }, 'r-second');

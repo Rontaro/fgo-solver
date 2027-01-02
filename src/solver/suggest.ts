@@ -1,4 +1,4 @@
-import type { CompactMC, Constants, Skill } from '../data/types';
+import type { CompactMC, Constants, Effect, Skill } from '../data/types';
 import { fireNp } from '../engine/np';
 import { initBattle, useMc as castMc, useSkill as cast, type BattleState, type Quest, type TeamMember } from '../engine/state';
 import type { CeFillChoice, Slot } from './autocomplete';
@@ -36,6 +36,10 @@ export const leavesField = (m: TeamMember) => !!m.svt.np?.extra.some((e) => e.ki
 const usable = (m: TeamMember) => !m.svt.unsupported.length;
 export const hits = (m: TeamMember) => usable(m) && !!m.svt.np?.aoe && !m.svt.np.unsupported?.length && !m.svt.np.noDamage;
 export const helps = (m: TeamMember) => usable(m) && m.svt.skills.some((k) => k.effects.some((e) => e.target === 'ptOne' || e.target === 'ptAll' || e.target === 'ptOther'));
+/** A debuff that makes everyone's NPs hit harder (Mata Hari's DEF down, Holmes' card resistance down). */
+const weakens = (e: Effect) => (e.target === 'enemyAll' || e.target === 'enemy') && (e.kind === 'defDown' || e.kind === 'cardResDown');
+/** Of use to an attacker next to it: `helps`, or a debuff on the enemies. */
+export const aids = (m: TeamMember) => helps(m) || (usable(m) && m.svt.skills.some((k) => k.effects.some(weakens)));
 /** Puts to sleep the one it helps (Oberon): good on the last turn only, and never twice. */
 const lateSleep = (k: Skill) => k.effects.some((e) => e.deferred && (e.kind === 'stun' || e.kind === 'selfDeath'));
 const onceOnly = (m: TeamMember) => m.svt.skills.some(lateSleep);
@@ -117,7 +121,7 @@ export function suggestTeams({ slots, roster, supportPool, usual = [], friendCe,
   const mine = nFree ? others(roster) : [], friends = nSup ? others(supportPool).map((m) => (friendCe && !m.ce ? wear(m, friendCe) : m)) : [], bare = new Map(supportPool.map((m) => [m.key, m])), isFriend = new Set(friends), isMine = new Set(mine);
   const waves = wavesOf(quest);
   const run = (m: TeamMember, helpers: readonly TeamMember[]) => strike(m, helpers, waves, mc, mcLv, constants);
-  const lockedHelp = locked.filter(helps);
+  const lockedHelp = locked.filter(aids);
   const swaps = swapOf(mc) >= 0;
   /** Helpers that get to act: two next to the attacker, one more when the Mystic Code swaps; an opener that stays on the field keeps a seat. */
   const seatsOf = (opener: TeamMember | null) => (swaps ? 3 : 2) - (opener && !leavesField(opener) ? 1 : 0);
@@ -145,7 +149,7 @@ export function suggestTeams({ slots, roster, supportPool, usual = [], friendCe,
   const openers = waves.length < 2 ? [] : [...lockedOpeners(locked), ...(nFree ? mine : [])].filter(hits)
     .flatMap((m) => { const s = strike(m, [], waves.slice(0, 1), mc, mcLv, constants); return s && s.margins[0]! > 0.4 ? [{ m, s }] : []; })
     .sort((a, b) => Number(leavesField(b.m)) - Number(leavesField(a.m)) || Math.min(1, b.s.margins[0]!) - Math.min(1, a.s.margins[0]!) || b.s.charge - a.s.charge).slice(0, 2);
-  const byHelp = (xs: readonly TeamMember[]) => xs.filter(helps).sort((a, b) => given(b) - given(a)).slice(0, HELPERS);
+  const byHelp = (xs: readonly TeamMember[]) => xs.filter(aids).sort((a, b) => given(b) - given(a)).slice(0, HELPERS);
   const myHelpers = byHelp(mine), theirs = byHelp(friends);
 
   // 3. The teams: every mix of the best helpers of each attacker.
@@ -344,8 +348,10 @@ const lockedOpeners = (locked: readonly TeamMember[]) => locked.filter(leavesFie
 export function given(m: TeamMember): number {
   let v = 0;
   for (const k of m.svt.skills) for (const e of k.effects) {
-    if (e.target !== 'ptOne' && e.target !== 'ptAll' && e.target !== 'ptOther') continue;
     const x = e.lv[Math.min(m.skillLv[k.num - 1] ?? 1, e.lv.length) - 1]?.value ?? 0;
+    // On one enemy only: it counts where that is most of the wave.
+    if (weakens(e)) v += Math.max(0, x) / (e.target === 'enemy' ? 2 : 1);
+    if (e.target !== 'ptOne' && e.target !== 'ptAll' && e.target !== 'ptOther') continue;
     // Charge in 0.01%, buffs in permille: 50% of either weighs the same.
     if (x > 0) v += e.kind === 'gainNp' ? x / 10 : ['atkUp', 'cardUp', 'npDmgUp', 'powerUp', 'npGainUp'].includes(e.kind) ? x : 0;
   }

@@ -1,6 +1,6 @@
 import type { CompactMC, Constants } from '../data/types';
 import type { Quest, TeamMember } from '../engine/state';
-import { given, helps, hits, kinds, strike, wavesOf, type Strike } from './suggest';
+import { aids, given, helps, hits, kinds, strike, wavesOf, type Strike } from './suggest';
 
 /*
  * Who to pick for a slot on a node: the attackers that hit these enemies hardest, and the supports that give most to the
@@ -57,7 +57,7 @@ export function recommend({ pool, team, mc, mcLv, quest, constants }: {
     const damage = after.margins.reduce((a, v, i) => a + Math.log(Math.max(1e-3, v) / Math.max(1e-3, before.margins[i]!)), 0) / waves.length;
     return damage + CHARGE * (after.charge - before.charge + Math.min(1, kinds(x, 'shortenSkill').length) * own(m) / 2);
   };
-  const supports = pool.filter(helps).map((m) => ({ m, g: given(m) })).sort((a, b) => b.g - a.g).slice(0, MEASURED)
+  const supports = pool.filter(aids).map((m) => ({ m, g: given(m) })).sort((a, b) => b.g - a.g).slice(0, MEASURED)
     .map(({ m }) => ({ m, v: sample.reduce((a, x) => a + (no(x.m) === no(m) ? 0 : adds(x.m, x.s, m)), 0) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v).slice(0, SUPPORTS).map((x) => no(x.m));
   return {
     attackers: ranked.slice(0, ATTACKERS).map((x) => no(x.m)), supports,

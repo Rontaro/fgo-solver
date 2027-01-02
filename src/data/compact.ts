@@ -2010,10 +2010,14 @@ function effectsOnlyNp(np: any, card: Card, base: ConvOpts, report?: PartDrops[]
 /** Healing that goes on from the battle start (a passive, a CE). */
 const mends = (functions: any[], triggers?: TriggerLookup): boolean => hpChanges(functions, triggers).some((h) => h.does === 'mend');
 
-/** The highest priority NP is the current one (last wins ties). */
+/**
+ * The highest priority NP is the current one (last wins ties). One without functions is a placeholder ("???", text "unknown":
+ * Miyamoto Iori's 106099, priority 199, over his real 106001 of 101): only when there is no other.
+ */
 function currentNp(svt: any): any {
   let np: any = null;
-  for (const n of svt.noblePhantasms) if (!np || n.priority >= np.priority) np = n;
+  const real = svt.noblePhantasms.filter((n: any) => n.functions?.length);
+  for (const n of real.length ? real : svt.noblePhantasms) if (!np || n.priority >= np.priority) np = n;
   // A passive that sets its type from the start (Jade Rabbit: the one for one enemy).
   const set = (svt.classPassive ?? []).flatMap((p: any) => p.functions ?? []).find(setsNp);
   return (set && typedNp(svt, np, set)) || np;

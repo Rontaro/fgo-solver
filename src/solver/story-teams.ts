@@ -3,7 +3,7 @@ import type { CompactMC, Constants, Guard } from '../data/types';
 import type { TeamMember } from '../engine/state';
 import type { StoryBar, StoryQuest } from '../engine/story';
 import { withCe, type CeFillChoice, type Slot } from './autocomplete';
-import { given, helps, kinds, strike, type Wave } from './suggest';
+import { aids, given, kinds, strike, type Wave } from './suggest';
 
 /*
  * The teams worth trying in a long battle, for the places left to the solver. Unlike a 3T, nobody has to clear a wave a
@@ -64,7 +64,7 @@ function measure({ mc, mcLv, story, constants }: Battle) {
   return { force, safe, edge };
 }
 /** Who can help somebody, most first on paper. */
-const useful = (xs: readonly TeamMember[]) => xs.filter(helps).map((m) => ({ m, v: given(m) / 1000 + protection(m) + kinds(m, 'shortenSkill').length * 0.3 })).sort((a, b) => b.v - a.v).slice(0, MEASURED).map((x) => x.m);
+const useful = (xs: readonly TeamMember[]) => xs.filter(aids).map((m) => ({ m, v: given(m) / 1000 + protection(m) + kinds(m, 'shortenSkill').length * 0.3 })).sort((a, b) => b.v - a.v).slice(0, MEASURED).map((x) => x.m);
 
 export interface StoryAdvice { attackers: { m: TeamMember; /** class triangle on the enemies, by their HP (1 = neutral) */ edge: number }[]; supports: TeamMember[] }
 /** Who of these servants does best in the battle: attackers, and who helps the best three of them most. */
@@ -108,7 +108,7 @@ function fill({ slots, roster, supportPool, ownKeys = [], usual = [], friendCes 
   const lockedHit = locked.filter(attacks), pool = lockedHit.length ? lockedHit : [...mine, ...friends].filter(attacks);
   const ranked = pool.map((m) => ({ m, v: force(m, []) + safe(m) + 0.5 * protection(m) })).sort((a, b) => b.v - a.v);
   const hitters = [...ranked.filter((x) => !isFriend.has(x.m)).slice(0, ATTACKERS), ...ranked.filter((x) => isFriend.has(x.m)).slice(0, FRIEND_ATTACKERS)];
-  const myHelp = useful(mine), theirs = useful(friends), lockedHelp = locked.filter(helps);
+  const myHelp = useful(mine), theirs = useful(friends), lockedHelp = locked.filter(aids);
 
   const plans: { hit: TeamMember | null; help: TeamMember[]; v: number }[] = [];
   for (const { m: hit } of hitters) {

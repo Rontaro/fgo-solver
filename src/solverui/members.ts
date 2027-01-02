@@ -8,8 +8,6 @@ import type { Step } from '../solver/solve';
 import type { RawQuest } from '../engine/quest';
 import type { Messages } from '../i18n';
 
-export const SUPPORT_POOL_CAP = 400;
-
 const clampLv = (svt: CompactServant, lv: number) => Math.max(1, Math.min(lv, svt.atkGrowth.length));
 
 export interface CeChoice { ce: CompactCE | null; lv: number; mlb: boolean }
@@ -39,6 +37,10 @@ export function supportMember(svt: CompactServant, key: string, ce: CeChoice = N
   const lv = Math.min(d.lv, svt.atkGrowth.length);
   return ownedToMember({ collectionNo: svt.collectionNo, lv, npLv: d.npLv, skillLv: [...d.skillLv], append2Lv: 0, fou: d.fou }, svt, key, ce, form, look);
 }
+
+/** Who a friend may lend: every servant the solver can use, none left out however many there are. */
+export const friendPool = (servants: Iterable<CompactServant>): TeamMember[] =>
+  [...servants].filter((s) => !s.unsupported.length).map((s) => supportMember(s, `p${s.collectionNo}`));
 
 /** The Mystic Code to start with: the user's choice (settings), else Decisive Battle, else the Combat Uniform. */
 export function defaultMc(mcs: CompactMC[], chosen: number | null = getSettings().mcId): CompactMC | undefined {
