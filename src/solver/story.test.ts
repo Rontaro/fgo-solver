@@ -124,6 +124,7 @@ describe('the NP of who is hit', () => {
   });
 });
 
+const k0 = (constants.classAtk['saber']! / 1000) * (constants.classRel['saber']!['saber']! / 1000) * (constants.attrRel['earth']![altria.attribute]! / 1000);
 describe('the enemies\' turn', () => {
   it('attack: ATK x 0.23 x class x attribute x average card, three times, shared by who is on the field', () => {
     const r = play(raw(foe(10_000_000)), [none]).turns[0]!, a = r.party!.find((p) => p.key === 'A')!;
@@ -147,6 +148,45 @@ describe('the enemies\' turn', () => {
     const s1 = { steps: [{ kind: 'skill' as const, unit: 'A', num: 1 as const }], big: true }, at = (r: RawQuest) => npTurns(play(r, [none, s1, none, none, none], delayer));
     expect(at(charging({}))).toEqual([5]);
     expect(at(charging({ classPassive: { classPassive: [{ functions: [{ funcType: 'addState', funcTargetType: 'self', funcTargetTeam: 'enemy', svals: [{ Rate: 1000 }], buffs: [{ type: 'preventDelayNpturn' }] }] }] } }))).toEqual([4]);
+  });
+  // an NP on everybody the first turn: chargeTurn 1 is full after one enemy turn
+  const npFoe = (functions: object[], over: object = {}) => raw(foe(100_000_000, { atk: 1000, chargeTurn: 1, noblePhantasm: { noblePhantasmLv: 1, noblePhantasm: { card: '2', functions } }, ...over }));
+  const dmg = (funcType = 'damageNp') => ({ funcType, funcTargetType: 'enemyAll', svals: [{ Rate: 1000, Value: 1000 }] });
+  const on = (funcType: string, sval: object, over: object = {}) => ({ funcType, funcTargetType: 'enemyAll', svals: [{ Rate: 1000, ...sval }], ...over });
+  /** HP lost by A on the NP's turn, with the guard put up just before; and its state at the next turn of ours. */
+  const npTurn = (functions: object[], guard: Guard[] = []) => {
+    const svt = { ...altria, passives: [], cards: undefined, npDef: 0, skills: [{ num: 1, cooldown: Array(10).fill(9), effects: [], guard }] } as unknown as CompactServant, q = storyFromAtlas(npFoe(functions));
+    const s0 = startStory(q, [member(svt, 'A', { append2Lv: 2 })], mcCombat, 10, constants), s1 = advance(q, finish(q, s0, s0, [], [], true, mcCombat, 10, constants), constants)!;
+    const s2 = move(q, s1, { kind: 'skill', unit: 'A', num: 1 }, mcCombat, 10)!, p = finish(q, s1, s2, [], [], true, mcCombat, 10, constants);
+    expect(p.turn.nps).toHaveLength(1);
+    return { lost: s1.bodies['A']!.hp - p.st.bodies['A']!.hp, before: s2.s.front[0]!, next: advance(q, p, constants)!, q };
+  };
+  const inv: Guard[] = [{ kind: 'invincible', target: 'self', values: [1], turns: 3, count: 1 }], half: Guard[] = [{ kind: 'defUp', target: 'self', values: [500], turns: 3, count: -1 }], dodge: Guard[] = [{ kind: 'evade', target: 'self', values: [1], turns: 3, count: 1 }];
+  it('an NP goes through what it pierces', () => {
+    const bare = npTurn([dmg()]).lost, self = (type: string) => ({ funcType: 'addStateShort', funcTargetType: 'self', svals: [{ Rate: 1000, Turn: 1 }], buffs: [{ type }] });
+    expect(npTurn([dmg()], half).lost).toBeLessThan(bare * 0.6);
+    // damageNpPierce: ignores the defence up (half of 1000 ATK x 0.23 x 100% x Buster 1.5), not an invincible
+    expect(npTurn([dmg('damageNpPierce')], half).lost - npTurn([dmg()], half).lost).toBeCloseTo(1000 * 0.23 * 1.5 * k0 * 0.5, -1);
+    expect(npTurn([dmg('damageNpPierce')], inv).lost).toBe(npTurn([dmg()], inv).lost);
+    expect(npTurn([self('pierceInvincible'), dmg()], inv).lost).toBeGreaterThan(npTurn([dmg()], inv).lost);
+    expect(npTurn([self('breakAvoidance'), dmg()], dodge).lost).toBeGreaterThan(npTurn([dmg()], dodge).lost);
+    expect(npTurn([self('breakAvoidance'), dmg()], inv).lost).toBe(npTurn([dmg()], inv).lost);
+  });
+  it('a strip before the hit leaves no protection, one after it takes the rest', () => {
+    const strip = on('subState', {}, { traitVals: [{ id: 3004 }] });
+    expect(npTurn([strip, dmg()], inv).lost).toBe(npTurn([dmg()]).lost);
+    expect(npTurn([dmg(), strip], half).next.bodies['A']!.guards).toEqual([]);
+    expect(npTurn([dmg()], half).next.bodies['A']!.guards).toHaveLength(1);
+    // what may fail is not counted
+    expect(npTurn([on('subState', { Rate: 600 }, { traitVals: [{ id: 3004 }] }), dmg()], inv).lost).toBe(npTurn([dmg()], inv).lost);
+  });
+  it('a drain takes the NP away, a stun our next turn only', () => {
+    const plain = npTurn([dmg()]);
+    expect(plain.next.s.front[0]!.gauge).toBe(plain.before.gauge);
+    expect(npTurn([dmg(), on('lossNp', { Value: 1000 })]).next.s.front[0]!.gauge).toBe(Math.max(0, plain.before.gauge - 1000));
+    const st = npTurn([dmg(), on('addState', { Turn: 1 }, { buffs: [{ type: 'donotAct' }] })]);
+    expect(st.next.s.front[0]!.buffs.map((b) => b.kind)).toContain('stun');
+    expect(advance(st.q, finish(st.q, st.next, st.next, [], [], true, mcCombat, 10, constants), constants)!.s.front[0]!.buffs.map((b) => b.kind)).not.toContain('stun');
   });
   const shielded = (guard: Guard[]) => [member({ ...altria, skills: [{ num: 1, cooldown: Array(10).fill(5), effects: [], guard }] }, 'A'), member(castoria, 'B')];
   const first = (guard: Guard[], r = raw(foe(10_000_000))) => play(r, [{ steps: [{ kind: 'skill', unit: 'A', num: 1 }], big: true }], shielded(guard)).turns[0]!.party![0]!;

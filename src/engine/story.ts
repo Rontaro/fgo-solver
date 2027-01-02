@@ -1,7 +1,7 @@
 import { hpAt } from './low-hp';
 import type { CompactCE } from '../data/types';
 import { waveHolds, type Risk, type Standing, type Why } from './enemy-turn';
-import { fieldTraitsOf, questFromAtlas, UnsupportedQuestError, type RawEnemy, type RawQuest, type RawStage } from './quest';
+import { fieldTraitsOf, questFromAtlas, UnsupportedQuestError, type RawEnemy, type RawFunc, type RawQuest, type RawStage } from './quest';
 import type { Enemy, TeamMember } from './state';
 
 /*
@@ -14,13 +14,24 @@ import type { Enemy, TeamMember } from './state';
  * debuffs stay in the game; we keep the first and drop the second, the safe side for us.
  */
 
+/** What its hit goes through: our defence ups, evades, invincibles. */
+export interface Through { def?: true; evade?: true; invincible?: true }
+/** Buffs a NP takes off everybody: the ones that protect, or all of them (the ones that raise damage count as all). */
+export type Strip = 'defence' | 'all';
+/**
+ * An enemy NP. Only what is sure (Rate of 100% or more): on everybody, the buffs it takes off before and after the hit, the NP it
+ * drains (0.01%) and the turns without skills, NPs or moving. On one servant, a strip before the hit counts as going through
+ * the protections; the rest is in StoryBar.risks, as all that may fail.
+ */
+export interface StoryNp { aoe: boolean; mult: number; through?: Through; before?: Strip; after?: Strip; drain?: number; lock?: { kind: 'stun' | 'sealNp' | 'sealSkill'; turns: number }[] }
+
 /** One HP bar: the enemy while it lasts. */
 export interface StoryBar {
   name: string; enemy: Enemy; atk: number;
   /** Chance of a critical hit (permille), turns to its NP (0 = none), attacks a turn at most. */
   crit: number; charge: number; acts: number;
   /** NP: on everybody or on one, damage in permille with the card's own factor in. */
-  np: { aoe: boolean; mult: number } | null;
+  np: StoryNp | null;
   /** NP our side gets from its hits, and what it adds to the chance of a star of ours (permille). */ tdAttack: number; starRate: number;
   /** What its skills add to the charge of the NP, and every how many turns; the NP cannot be delayed. */
   haste?: { by: number; every: number }[]; noDelay?: true;
@@ -41,9 +52,39 @@ export interface StoryQuest { waves: StoryWave[]; fieldTraits: number[]; eventId
 const CARD: Record<string, number> = { '1': 1, '2': 1.5, '3': 0.8 };
 const OWN = new Set(['self', 'ptAll', 'ptFull', 'ptOne']);
 
+const LOCK: Record<string, 'stun' | 'sealNp' | 'sealSkill'> = { donotAct: 'stun', donotNoble: 'sealNp', donotSkill: 'sealSkill' };
+/** Atlas traits of the buffs a subState takes off. */
+const POSITIVE = 3004, RAISES_DEFENCE = 3007, RAISES_DAMAGE = 3006;
+function npOf(fs: readonly RawFunc[], lv: number, card: string): StoryNp | null {
+  const at = (f: RawFunc) => f.svals?.[Math.min(lv, (f.svals?.length ?? 1) - 1)] ?? {}, hitAt = fs.findIndex((f) => f.funcType.startsWith('damageNp')), hit = fs[hitAt];
+  if (!hit) return null;
+  const aoe = hit.funcTargetType === 'enemyAll', through: Through = hit.funcType === 'damageNpPierce' ? { def: true } : {}, lock: NonNullable<StoryNp['lock']> = [];
+  let before: Strip | undefined, after: Strip | undefined, drain = 0;
+  fs.forEach((f, i) => {
+    const v = at(f), type = f.buffs?.[0]?.type ?? '', own = f.funcTargetTeam !== 'player';
+    if (!own || (v.Rate ?? 1000) < 1000) return;
+    if (OWN.has(f.funcTargetType) && i < hitAt) {
+      if (type === 'pierceDefence') through.def = true;
+      if (type === 'breakAvoidance' || type === 'pierceInvincible') through.evade = true;
+      if (type === 'pierceInvincible') through.invincible = true;
+      return;
+    }
+    if (f.funcTargetType !== 'enemyAll' && f.funcTargetType !== 'enemy') return;
+    const all = f.funcTargetType === 'enemyAll', off = f.traitVals?.map((t) => t.id) ?? [];
+    // Value2: only so many of them
+    const strip = f.funcType !== 'subState' || v.Value2 ? undefined : off.includes(POSITIVE) || off.includes(RAISES_DAMAGE) ? 'all' : off.includes(RAISES_DEFENCE) ? 'defence' : undefined;
+    if (strip && all) { if (i < hitAt) before = before === 'all' ? before : strip; else after = after === 'all' ? after : strip; }
+    else if (strip && i < hitAt && !off.every((t) => t === RAISES_DAMAGE)) through.def = through.evade = through.invincible = true;
+    if (!all) return;
+    if (f.funcType === 'lossNp') drain += v.Value ?? 0;
+    if (f.funcType.startsWith('addState') && LOCK[type]) lock.push({ kind: LOCK[type]!, turns: Math.max(1, v.Turn ?? 1) });
+  });
+  return { aoe, mult: (at(hit).Value ?? 0) * (CARD[card] ?? 1), ...(Object.keys(through).length && { through }), ...(before && { before }), ...(after && { after }), ...(drain && { drain }), ...(lock.length && { lock }) };
+}
+
 function barOf(e: RawEnemy, enemy: Enemy): StoryBar {
   const hold = waveHolds({ stages: [{ wave: 1, enemies: [{ ...e, deck: 'enemy', deckId: 1 }] }] })[0]!;
-  const td = e.noblePhantasm?.noblePhantasm, hit = td?.functions.find((f) => f.funcType.startsWith('damageNp')), lv = (e.noblePhantasm?.noblePhantasmLv ?? 1) - 1;
+  const td = e.noblePhantasm?.noblePhantasm, lv = (e.noblePhantasm?.noblePhantasmLv ?? 1) - 1;
   const skills = [e.skills?.skill1, e.skills?.skill2, e.skills?.skill3, ...(e.aiSkills ?? [])];
   const atkUp = skills.flatMap((s) => s?.functions ?? []).filter((f) => f.funcTargetTeam !== 'player' && OWN.has(f.funcTargetType) && f.funcType.startsWith('addState') && (f.buffs?.[0]?.type === 'upAtk' || f.buffs?.[0]?.type === 'upDamage'))
     .reduce((n, f) => n + Math.max(0, ...(f.svals ?? []).map((v) => v.Value ?? 0)), 0);
@@ -54,7 +95,7 @@ function barOf(e: RawEnemy, enemy: Enemy): StoryBar {
     ...(haste.length && { haste }), ...(noDelay && { noDelay: true as const }),
     name: e.name, enemy, atk: e.atk ?? 0, crit: e.criticalRate ?? 0, charge: e.chargeTurn ?? 0, acts: Math.max(1, e.ai?.maxActNum || 3),
     tdAttack: e.serverMod?.tdAttackRate ?? 1000, starRate: e.serverMod?.starRate ?? 0,
-    np: hit ? { aoe: hit.funcTargetType === 'enemyAll', mult: (hit.svals?.[Math.min(lv, (hit.svals?.length ?? 1) - 1)]?.Value ?? 0) * (CARD[String(td!.card)] ?? 1) } : null,
+    np: td ? npOf(td.functions, lv, String(td.card)) : null,
     atkUp: Math.min(atkUp, 1000), after: hold.after[0]!, risks: hold.risks, ...(hold.why && { why: hold.why }),
   };
 }
