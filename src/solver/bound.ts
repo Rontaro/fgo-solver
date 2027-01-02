@@ -57,9 +57,9 @@ export interface BoundCtx {
 }
 export interface BoundFail { wave: number; missing: number; }
 
-/** The most the team's debuffs can gain on their Rate (debuffUp): every one there is, held by the caster at once. */
+/** The most the team's debuffs can gain on their Rate (debuffUp, tolDown): every one there is, held by the caster at once. */
 export function grantMost(svts: readonly Unit['svt'][], ces: readonly (readonly Effect[])[]): number {
-  const most = (es: readonly Effect[], times: number) => es.reduce((a, e) => a + (e.kind === 'debuffUp' ? times * Math.max(...e.lv.map((v) => v.value), ...(e.oc ?? []).flat().map((v) => v.value)) : 0), 0);
+  const most = (es: readonly Effect[], times: number) => es.reduce((a, e) => a + (e.kind === 'debuffUp' || e.kind === 'tolDown' ? times * Math.max(...e.lv.map((v) => v.value), ...(e.oc ?? []).flat().map((v) => v.value)) : 0), 0);
   return svts.reduce((a, v) => a + most(v.passives, 1) + most([...v.skills.flatMap(skillEffects), ...npsOf(v).flatMap((np) => np.extra), ...(v.supportNp?.extra ?? [])], 3), 0) + ces.reduce((a, es) => a + most(es, 1), 0);
 }
 /**
@@ -319,7 +319,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
       // its holder's buffs): any we may still cast reaches every debuffable
       // enemy (optimistic); the ones already on the wave's enemies count there.
       const putDebuff = (x: { kind: string; cards?: readonly string[]; rate?: number }, v: number, only = -1, rate = x.rate) => {
-        if (!isEnemyDebuff(x.kind as Effect['kind']) || (x.cards && !x.cards.includes(np.card))) return;
+        if (!isEnemyDebuff(x.kind as Effect['kind']) || x.kind === 'tolDown' || (x.cards && !x.cards.includes(np.card))) return;
         const f = x.kind === 'defDown' ? DEF : x.kind === 'deathResDown' ? DEATH : x.kind === 'npResDown' ? NP_RES : RES;
         for (let i = 0; i < ne; i++) if ((only === i || (only < 0 && debuffLands(enemies[i]!, x, c.grantMost, rate)))) sum[i * FIELDS + f]! += v;
       };

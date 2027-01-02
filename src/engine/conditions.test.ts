@@ -7,6 +7,8 @@
  * (selfturnendFunction with the trait 3005). Chen Gong NP 504401: damageNp 9000 (15000 at NP5) then damageNp 0/2250/4500/6750/9000 by overcharge;
  * Bhima NP 305401: 6000 then 0 (Rate 0)/2000/3000/4000/5000 with CheckDead. Teams of Chaldea's Laplace that need them: 56165, 24787,
  * 26926, 14774, 55517, 12751, 22563.
+ * Kama S3 587650: downTolerance 400 on all enemies, ckOpIndv [3012]; her NP 603702 charms at Rate 800, then damageNpStateIndividualFix 1500 against 3012
+ * (team 88856). Mata Hari S2 2523550: 600, Count 1. Chaldea: Rate + chance up - (resistance + what lowers it) >= 1000.
  */
 import { describe, expect, it } from 'vitest';
 import castoriaRaw from '../../test/fixtures/castoria.json';
@@ -54,6 +56,27 @@ describe('a trait the target must not have', () => {
     const bb = made([], passive(buff('upAtk', 'self', { Turn: -1, Value: 100 }, { ckOpIndv: t(304, 2920, 2922, -1000), script: { checkIndvType: 4, ProgressSelfTurn: 1 } }))), bare = made([]);
     const more = (traits: number[]) => hit(start([bb], [foe(1e9, traits)])) / hit(start([bare], [foe(1e9, traits)]));
     expect([more([]), more([1000]), more([1000, 304])].map((x) => Number(x.toFixed(2)))).toEqual([1.1, 1, 1.1]);
+  });
+});
+
+describe('resistance to debuffs down on enemies', () => {
+  const charm = (Rate: number) => func('addState', 'enemyAll', { Rate, Turn: 1, Count: -1 }, { buffs: [{ type: 'donotAct', buffGroup: 0, ckSelfIndv: [], ckOpIndv: [], vals: t(3005, 3010, 3012), script: {} }] });
+  const weaker = (against: number, Value: number, Count = -1) => buff('downTolerance', 'enemyAll', { Value, Turn: 1, Count }, { ckOpIndv: t(against), vals: t(3005, 3010) });
+  const defDown = (Rate = 1000) => buff('downDefence', 'enemyAll', { Rate, Value: 200 }, { vals: t(3005, 3009) });
+  const use = (skills: object[][], enemy: Enemy = foe()) => skills.reduce((s, _, i) => useSkill(s, 'u0', (i + 1) as 1), start([made(skills)], [enemy])).enemies[0]!;
+  const charmed = (e: Enemy) => !!e.status?.includes(3012), lowered = (e: Enemy) => (e.debuffs ?? []).filter((d) => d.kind === 'defDown').length;
+  it('makes up for a low Rate, for the debuffs it is for (Kama S3, then her NP)', () => {
+    expect([use([[charm(800)]]), use([[weaker(3012, 400)], [charm(800)]]), use([[weaker(3012, 100)], [charm(800)]])].map(charmed)).toEqual([false, true, false]);
+    expect([use([[weaker(3005, 400)], [defDown(800)]]), use([[weaker(3012, 400)], [defDown(800)]])].map(lowered)).toEqual([1, 0]);
+  });
+  it('and for the resistance of the enemy, when it lands itself', () => {
+    const tough = { ...foe(), noDebuff: true, resist: 300 } as Enemy, sure = { ...weaker(3005, 400), svals: Array(10).fill({ Rate: 5000, Value: 400, Turn: 1, Count: -1 }) };
+    expect([use([[defDown()]], tough), use([[weaker(3005, 400)], [defDown()]], tough), use([[sure], [defDown()]], tough)].map(lowered)).toEqual([0, 0, 1]);
+  });
+  it('one that works once is gone after one debuff, not after an attack (Mata Hari S2)', () => {
+    expect(lowered(use([[weaker(3005, 600, 1)], [defDown(800), defDown(800)]]))).toBe(1);
+    const s = useSkill(start([made([[weaker(3005, 600, 1)]])]), 'u0', 1);
+    expect(fireNp(ready(s), 'u0').state.enemies[0]!.debuffs).toEqual([{ kind: 'tolDown', value: 600, count: 1 }]);
   });
 });
 

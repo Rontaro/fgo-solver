@@ -6,7 +6,7 @@ import { ANY_DEBUFF, GUTS, PIERCE, RANK_UP, STATUS_TRAITS, SURE } from '../data/
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
 import { givesHp, takesHp } from '../engine/low-hp';
-import { CARD_BUFF, countsDebuffs, grantUp, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isDebuff, isEnemyDebuff, bears, soleTarget, canNp, canSkill, ranksUp, isHarmful, lacks, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
+import { CARD_BUFF, countsDebuffs, grantUp, tolDown, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isDebuff, isEnemyDebuff, bears, soleTarget, canNp, canSkill, ranksUp, isHarmful, lacks, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
 import { canSlay, fireNp, ignoresInvincible } from '../engine/np';
 import { npGainPerHit } from '../engine/npgain';
 import { cutUntil, damageBound, dotMost, grantMost, hpMost, mcUpMost, statusMost, usesUntil, forDamage, type BoundCtx } from './bound';
@@ -588,7 +588,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const refills = (m: Move) => m.kind === 'skill' && !empties(m) && effectsOf(s, m).some((e) => e.kind === 'gainNp' && e.target === 'self')
         && moves.some((o) => o.kind === 'skill' && o.slot === m.slot && empties(o));
       const late = (m: Move) => cooling(m) || seals(s, m) || afterSeal(m) || refills(m);
-      const mcUp = (m: Move) => m.kind === 'skill' && (has(s, m, 'mcValueUp') || has(s, m, 'debuffUp'));
+      const mcUp = (m: Move) => m.kind === 'skill' && (has(s, m, 'mcValueUp') || has(s, m, 'debuffUp') || has(s, m, 'tolDown'));
       const back = [false, true].flatMap((cuts) => moves.filter((m) => (cooling(m) || twice(m)) && !seals(s, m) && !afterSeal(m) && has(s, m, 'shortenSkill') === cuts));
       const plain = moves.filter((m) => !late(m) && !has(s, m, 'shortenSkill') && !mcUp(m));
       // It needs some charge: tried before the others' charge (which it would spend), after it, and after her own.
@@ -800,7 +800,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     let h = enemyHashes.get(es);
     if (h === undefined) {
       h = es.map((e) => (e.debuffs?.length
-        ? `${e.hp}~${e.debuffs.map((d) => `${d.kind}:${d.value}:${d.count}:${d.cards?.join('/') ?? ''}`).sort().join(';')}`
+        ? `${e.hp}~${e.debuffs.map((d) => `${d.kind}:${d.value}:${d.count}:${d.cards?.join('/') ?? ''}${d.against ?? ''}`).sort().join(';')}`
         : `${e.hp}`) + (e.status?.length ? `!${e.status.join('.')}` : '') + (e.dots ? `d${e.dots.map((d) => `${d.trait}${d.up ? 'u' : ':'}${d.value}`).sort().join('.')}` : '') + (e.invincible ? '#' : '')).join(',');
       enemyHashes.set(es, h);
     }
@@ -963,12 +963,12 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         if (e.kind === 'enemyStatus') {
           // Counts when some buff of the team checks one of its traits.
           const tr = e.buffTraits ?? [], by = caster === null ? null : s.front.find((u) => u?.key === caster);
-          if (v.rate !== undefined && !s.enemies.some((en) => v.rate! + grantUp(by, en, e) >= 1000)) continue;
+          if (v.rate !== undefined && !s.enemies.some((en) => v.rate! + grantUp(by, en, e) + tolDown(en, e) >= 1000)) continue;
           if (tr.some((t) => statusChecked.has(t)) || dotMatters(s, e, v)) relevant = true;
           continue;
         }
         if (e.kind === 'enemyHp' && v.value >= DOT_SHARE * Math.max(...s.enemies.map((en) => en.hp))) relevant = true;
-        if (!isEnemyDebuff(e.kind)) continue;
+        if (!isEnemyDebuff(e.kind) || (e.kind === 'tolDown' && !resisting)) continue;
         // Only for an instant death that could take one of them.
         if (e.kind === 'deathResDown' && !(s.front.some((u) => !!u && npsOf(u.svt).some(canSlay)) && quest.waves.slice(s.wave).some((w) => w.some((en) => en.death)))) continue;
         const hit = e.target === 'enemyAll' ? s.field.filter((ei) => ei >= 0 && s.enemies[ei].hp > 0) : s.field.filter((ei) => ei >= 0 && s.enemies[ei].hp > 0 && (soleTarget(s) < 0 || ei === soleTarget(s)));

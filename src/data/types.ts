@@ -101,6 +101,8 @@ export type EffectKind =
   // Instant death (NoblePhantasm.deaths): the holder's chance up (Atlas upGrantInstantdeath), an enemy's
   // resistance down (upNonresistInstantdeath, one of Enemy.debuffs).
   | 'deathUp' | 'deathResDown'
+  // Resistance to debuffs down on an enemy (Kama S3: to charm only, Effect.against): the ones that follow land more often.
+  | 'tolDown'
   // NP damage resistance of an enemy down (Atlas downDefenceNpdamage, François Prélati's NP): adds to our NP damage up.
   | 'npResDown'
   // Max HP down, or HP taken without killing (Atlas subMaxhp, lossHpPerSafe): at least 1 is left. Only read by lossHp.
@@ -219,6 +221,8 @@ export interface Effect {
   buffTraits?: number[];
   /** Only with this many states of skill rank up on the caster, which the skill takes off: what its stronger version adds (Kiara (Moon Cancer) S2, S3). */
   rank?: number;
+  /** tolDown: only for debuffs with this trait (none = every debuff). */
+  against?: number;
   /** debuffUp: not against enemies with one of these traits (Oberon: Foreigners). */
   notTraits?: number[];
   /** A debuff on enemies whose Rate (permille) is above 100%: it lands on an enemy that resists up to the excess (Enemy.resist). */

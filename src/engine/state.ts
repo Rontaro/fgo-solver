@@ -148,20 +148,26 @@ export interface Enemy {
  * still applies to (-1 = unlimited); cards: the attacking cards it applies to.
  */
 export interface EnemyDebuff {
-  readonly kind: 'defDown' | 'cardResDown' | 'deathResDown' | 'npResDown'; readonly value: number; readonly count: number;
+  readonly kind: 'defDown' | 'cardResDown' | 'deathResDown' | 'npResDown' | 'tolDown'; readonly value: number; readonly count: number;
   readonly cards?: readonly Card[];
+  /** tolDown: Effect.against. Its count is of debuffs, not of attacks. */
+  readonly against?: number;
 }
-export const isEnemyDebuff = (k: EffectKind): k is EnemyDebuff['kind'] => k === 'defDown' || k === 'cardResDown' || k === 'deathResDown' || k === 'npResDown';
+export const isEnemyDebuff = (k: EffectKind): k is EnemyDebuff['kind'] => k === 'defDown' || k === 'cardResDown' || k === 'deathResDown' || k === 'npResDown' || k === 'tolDown';
 
 /** What a unit's debuffs have on top of their Rate against an enemy (debuffUp, permille). */
 export const grantUp = (u: Pick<Unit, 'buffs'> | null | undefined, en: Pick<Enemy, 'traits'>, e?: Pick<Effect, 'buffTraits'>): number =>
   u ? u.buffs.reduce((a, b) => a + (b.kind === 'debuffUp' && !b.notTraits?.some((t) => en.traits.includes(t)) && (!b.buffTraits || b.buffTraits.some((t) => e?.buffTraits?.includes(t))) ? b.value : 0), 0) : 0;
+const weakens = (d: EnemyDebuff, e: Pick<Effect, 'buffTraits'>) => d.kind === 'tolDown' && d.count !== 0 && (d.against === undefined || !!e.buffTraits?.includes(d.against));
+/** What we took off an enemy's resistance to this debuff (permille): it can go below 0 and make up for a low Rate (Kama's NP, 80%). */
+export const tolDown = (en: Pick<Enemy, 'debuffs'>, e: Pick<Effect, 'buffTraits'>): number => en.debuffs?.reduce((a, d) => a + (weakens(d, e) ? d.value : 0), 0) ?? 0;
 /**
  * Whether a debuff lands for sure: its Rate (the one of its level, when that is below 100%) and the caster's success
- * rate up (grantUp) make at least 100% on top of what the enemy resists (Chaldea: Rate + up - resist >= 1000).
+ * rate up (grantUp) make at least 100% on top of what the enemy resists, less what we took off it (tolDown) (Chaldea:
+ * Rate + up - resist >= 1000).
  */
-export const debuffLands = (en: Pick<Enemy, 'noDebuff' | 'resist' | 'immune'>, e: Pick<Effect, 'rate' | 'beside'>, up = 0, rate = e.rate ?? 1000): boolean =>
-  !en.immune?.some((t) => e.beside?.includes(t)) && rate + up - (en.noDebuff ? en.resist ?? Infinity : 0) >= 1000;
+export const debuffLands = (en: Pick<Enemy, 'noDebuff' | 'resist' | 'immune' | 'debuffs'>, e: Pick<Effect, 'rate' | 'beside' | 'buffTraits'>, up = 0, rate = e.rate ?? 1000): boolean =>
+  !en.immune?.some((t) => e.beside?.includes(t)) && rate + up + tolDown(en, e) - (en.noDebuff ? en.resist ?? Infinity : 0) >= 1000;
 
 /** Sum of the enemy's debuffs of this kind that apply to an attack with this card. */
 export function debuffSum(e: Enemy, kind: EnemyDebuff['kind'], card: Card): number {
@@ -172,10 +178,10 @@ export function debuffSum(e: Enemy, kind: EnemyDebuff['kind'], card: Card): numb
 
 /** The enemy's debuffs after one attack with this card: count-limited ones that applied lose a use. */
 export function consumeDebuffs(e: Enemy, card: Card): Enemy {
-  if (!e.debuffs?.some((d) => d.count > 0 && (!d.cards || d.cards.includes(card)))) return e;
+  if (!e.debuffs?.some((d) => d.count > 0 && d.kind !== 'tolDown' && (!d.cards || d.cards.includes(card)))) return e;
   const debuffs: EnemyDebuff[] = [];
   for (const d of e.debuffs) {
-    if (d.count > 0 && (!d.cards || d.cards.includes(card))) { if (d.count > 1) debuffs.push({ ...d, count: d.count - 1 }); }
+    if (d.count > 0 && d.kind !== 'tolDown' && (!d.cards || d.cards.includes(card))) { if (d.count > 1) debuffs.push({ ...d, count: d.count - 1 }); }
     else debuffs.push(d);
   }
   return { ...e, debuffs };
@@ -731,15 +737,20 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     }
     const caster = casterKey === null ? null : d.front.find((u) => u?.key === casterKey);
     const lands = (ei: number): boolean => {
+      const ok = tries(ei), { debuffs } = es[ei];
+      if (debuffs?.some((b) => b.count > 0 && weakens(b, e))) es[ei] = { ...es[ei], debuffs: debuffs.map((b) => (b.count > 0 && weakens(b, e) ? { ...b, count: b.count - 1 } : b)).filter((b) => b.count !== 0) };
+      return ok;
+    };
+    const tries = (ei: number): boolean => {
       if (e.opTraits && !hasTrait(es[ei], e.opTraits)) return false;
       const up = caster ? grantUp(caster, es[ei], e) : 0, rate = v.rate ?? e.rate;
-      const { tries, fails = 0 } = es[ei];
-      if (tries === undefined) return debuffLands(es[ei], e, up, rate);
+      const { tries: n, fails = 0 } = es[ei];
+      if (n === undefined) return debuffLands(es[ei], e, up, rate);
       // Weighing a line (solver/likely.ts): one that beats the resistance is no try.
       if (debuffLands({ ...es[ei], noDebuff: true }, e, up, rate)) return true;
       if (v.rate !== undefined) return false;
-      es[ei] = { ...es[ei], tries: tries + 1 };
-      return tries < 31 && !((fails >> tries) & 1);
+      es[ei] = { ...es[ei], tries: n + 1 };
+      return n < 31 && !((fails >> n) & 1);
     };
     if (e.kind === 'enemyStatus') {
       // A trait that is no debuff is resisted by nobody.
@@ -751,7 +762,7 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
       d.enemies = es;
       return;
     }
-    const deb: EnemyDebuff = { kind: e.kind, value: v.value, count: v.count, ...(e.cards && { cards: e.cards }) };
+    const deb: EnemyDebuff = { kind: e.kind, value: v.value, count: v.count, ...(e.cards && { cards: e.cards }), ...(e.against !== undefined && { against: e.against }) };
     for (const ei of hit) if (lands(ei)) es[ei] = { ...es[ei], debuffs: [...(es[ei].debuffs ?? []), deb] };
     d.enemies = es;
     return;

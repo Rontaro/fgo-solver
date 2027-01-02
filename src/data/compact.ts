@@ -19,7 +19,7 @@ const CARD_BY_TRAIT: Record<number, Card> = { 4001: 'arts', 4002: 'buster', 4003
 const EXTRA_TRAIT = 4004; // cardExtra: never an NP card
 // Kinds whose value the engine reads as a plain sum (Effect.grow can change it each turn).
 /** What the engine puts on enemies only when they have a trait (Effect.opTraits on a debuff). */
-const isFoeKind = (k: EffectKind) => ['defDown', 'cardResDown', 'deathResDown', 'npResDown', 'enemyStatus'].includes(k);
+const isFoeKind = (k: EffectKind) => ['defDown', 'cardResDown', 'deathResDown', 'npResDown', 'tolDown', 'enemyStatus'].includes(k);
 const isGrowKind = (k: EffectKind) => ['atkUp', 'cardUp', 'npDmgUp', 'powerUp', 'npGainUp', 'dmgPlus'].includes(k);
 const ALL_CARDS: Card[] = ['arts', 'buster', 'quick'];
 
@@ -436,7 +436,7 @@ function givenTrait(f: any): Effect | null {
   const rate = Math.min(...all.map((v) => v.Rate ?? 1000));
   return { kind: 'enemyStatus', target: TARGET[f.funcTargetType]!, lv: svals.map((v) => ({ value: 1, turns: v.Turn ?? -1, count: v.Count ?? -1 })), buffTraits: [trait, ...((b.vals ?? []).some((t: any) => t.id === ANY_DEBUFF) ? [ANY_DEBUFF] : [])], ...(rate > 1000 && { rate }) };
 }
-const ENEMY_DEBUFF_KIND: Record<string, EffectKind> = { downDefence: 'defDown', downDefencecommandall: 'cardResDown', upNonresistInstantdeath: 'deathResDown', downDefenceNpdamage: 'npResDown' };
+const ENEMY_DEBUFF_KIND: Record<string, EffectKind> = { downDefence: 'defDown', downDefencecommandall: 'cardResDown', upNonresistInstantdeath: 'deathResDown', downDefenceNpdamage: 'npResDown', downTolerance: 'tolDown' };
 
 function classify(f: any, ctx: Ctx = { depth: 0, flip: false }): Class {
   const side = sideOf(f, ctx);
@@ -1642,6 +1642,11 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
         e.buffTraits = statusTraitsOf(f);
         if (dot) e.dot = dot;
         if (sureRate > 1000) e.rate = sureRate;
+      } else if (c.kind === 'tolDown') {
+        // ckOpIndv: the debuffs it is for (charm, mental ones), or all of them.
+        if (self.length || op.length > 1 || op[0]! < 0) { drop('holderTrait:' + c.kind); continue; }
+        if (op.length && op[0] !== ANY_DEBUFF) e.against = op[0]!;
+        if (sureRate > 1000) e.rate = sureRate;
       } else if (c.kind === 'defDown' || c.kind === 'cardResDown' || c.kind === 'deathResDown' || c.kind === 'npResDown') {
         // On the enemy: ckOpIndv = the attacking card (or attacker traits),
         // ckSelfIndv = traits the enemy must have. Only card conditions are
@@ -1665,7 +1670,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
           [a, Object.fromEntries(Object.entries(m).map(([d, x]: [string, any]) => [d, x.damageRate]))]));
         e.lv = e.lv.map((v) => ({ ...v, value: 1 })); // no Value in Atlas: 1 = active
       }
-      const onEnemy = c.kind === 'defDown' || c.kind === 'cardResDown' || c.kind === 'deathResDown' || c.kind === 'npResDown' || c.kind === 'enemyStatus' || c.kind === 'enemyInvincible';
+      const onEnemy = c.kind === 'defDown' || c.kind === 'cardResDown' || c.kind === 'deathResDown' || c.kind === 'npResDown' || c.kind === 'tolDown' || c.kind === 'enemyStatus' || c.kind === 'enemyInvincible';
       if (op.length && !onEnemy) e.opTraits = op;
       if (op.length > 1 && ALL_MATCH.has(b.script?.checkIndvType)) {
         if (onEnemy) { drop('holderTrait:' + c.kind); continue; } // all of several cards: never
