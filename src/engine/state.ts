@@ -98,6 +98,8 @@ export interface Unit {
   /** Something heals it at the turn ends. */
   readonly mends?: true;
   /** It falls and comes back with this much HP, `wait` turn ends from now. */
+  /** HP it loses at each turn end, for so many turns (-1: to the end). */
+  readonly bleeds?: readonly { readonly hp: number; readonly wait: number }[];
   readonly hpTo?: { readonly hp: number; readonly wait: number };
 }
 export interface Enemy {
@@ -619,7 +621,7 @@ export function afterDeath(u: Unit, track = false): Unit | null {
   const isGuts = (b: Buff) => b.kind === 'mark' && !!b.buffTraits?.includes(GUTS);
   const best = u.buffs.filter(isGuts).reduce<Buff | null>((m, b) => (!m || b.value > m.value ? b : m), null);
   if (!best) return null;
-  const { hpLeft: _, hpTo: _to, ...rest } = u, buffs = u.buffs.filter((b) => !isGuts(b));
+  const { hpLeft: _, hpTo: _to, bleeds: _b, ...rest } = u, buffs = u.buffs.filter((b) => !isGuts(b));
   if (best.value > 1) buffs.push({ ...best, value: best.value - 1 });
   return track && best.hp ? backWith({ ...rest, buffs }, best.hp) : { ...rest, buffs };
 }
@@ -946,12 +948,13 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
     });
   }
   const enemies = quest.waves[0];
-  const lay = layoutOf(quest, 0);
+  const lay = layoutOf(quest, 0), lowHp = tracksHp(members, mc);
+  if (lowHp) members.forEach((m, i) => { if (m.ce?.bleeds) units[i] = { ...units[i]!, bleeds: [{ hp: m.ce.bleeds, wait: -1 }] }; });
   return syncAuras({
     turn: 1, wave: 0,
     front: units.slice(0, 3), back: units.slice(3),
     enemies, ...waveState(lay), mcCd: mc.skills.map(() => 0), swapped: false,
-    aff: affTable(constants, units, enemies), cond, lastWave: quest.waves.length - 1, stars: 0, starsNext: 0, ...(tracksHp(members, mc) && { lowHp: true as const }),
+    aff: affTable(constants, units, enemies), cond, lastWave: quest.waves.length - 1, stars: 0, starsNext: 0, ...(lowHp && { lowHp: true as const }),
     ...(quest.cardPoints && { cardPoints: quest.cardPoints }),
   });
 }

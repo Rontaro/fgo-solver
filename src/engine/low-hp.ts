@@ -20,12 +20,12 @@ export function hpAt(svt: CompactServant, lv: number): number {
 
 /** Followed for this party: somebody gives a buff for low HP, something of ours takes HP, and nobody heals by itself from the start. */
 export const tracksHp = (team: readonly TeamMember[], mc: CompactMC): boolean => team.some((m) => hasLowHp(m.svt))
-  && (mc.skills.some(takesHp) || team.some((m) => m.svt.skills.some((k) => takesHp(k) || k.effects.some(kills)) || [m.svt.np, m.svt.supportNp].some((np) => np?.extra.some(kills)) || [m.svt.np, m.svt.supportNp].some((np) => np && takesHp(np))))
+  && (mc.skills.some(takesHp) || team.some((m) => m.ce?.bleeds) || team.some((m) => m.svt.skills.some((k) => takesHp(k) || k.effects.some(kills)) || [m.svt.np, m.svt.supportNp].some((np) => np?.extra.some(kills)) || [m.svt.np, m.svt.supportNp].some((np) => np && takesHp(np))))
   && !team.some((m) => m.svt.mends || m.ce?.mends);
 /** A death a guts may follow. */
 const kills = (e: Effect) => e.kind === 'selfDeath' || e.kind === 'allyDeath';
 /** It brings HP down. */
-export const takesHp = (x: { readonly hp?: readonly HpChange[] }): boolean => !!x.hp?.some((c) => c.does === 'hurt' || c.does === 'guts');
+export const takesHp = (x: { readonly hp?: readonly HpChange[] }): boolean => !!x.hp?.some((c) => c.does === 'hurt' || c.does === 'guts' || c.does === 'bleed');
 /** It may spoil a buff for low HP. */
 export const givesHp = (x: { readonly hp?: readonly HpChange[] }): boolean => !!x.hp?.some((c) => c.does === 'heal' || c.does === 'mend' || c.does === 'more');
 
@@ -45,6 +45,7 @@ export function changeHp(front: (Unit | null)[], list: readonly HpChange[] | und
     else if (c.does === 'more') { if (u.hpLeft !== undefined) { const hp = hpAt(u.svt, u.lv); front[i] = { ...u, hpLeft: Math.ceil(1000 - (1000 - u.hpLeft) * hp / (hp + v)) }; } }
     // For the rest of the battle: how long it lasts makes little difference here.
     else if (c.does === 'mend') front[i] = { ...whole(u), mends: true };
+    else if (c.does === 'bleed') front[i] = { ...u, bleeds: [...(u.bleeds ?? []), { hp: v, wait: c.wait! }] };
     else front[i] = { ...u, hpTo: { hp: v, wait: c.wait ?? 1 } };
   });
 }
@@ -54,7 +55,11 @@ export const backWith = (u: Unit, hp: number): Unit => ({ ...u, hpLeft: Math.min
 
 /** The end of its turn: what heals it, then the guts it comes back with (Cú Chulainn (Caster) S3). */
 export function tickHp(u: Unit): Unit {
-  let out = u.mends && u.hpLeft !== undefined ? whole(u) : u;
+  let out = u.mends ? (u.hpLeft !== undefined ? whole(u) : u) : u.bleeds ? hurt(u, u.bleeds.reduce((a, b) => a + b.hp, 0)) : u;
+  if (out.bleeds?.some((b) => b.wait > 0)) {
+    const { bleeds, ...rest } = out, on = bleeds!.filter((b) => b.wait !== 1).map((b) => (b.wait > 0 ? { ...b, wait: b.wait - 1 } : b));
+    out = on.length ? { ...rest, bleeds: on } : rest;
+  }
   if (out.hpTo) {
     const { hpTo, ...rest } = out;
     out = hpTo.wait > 1 ? { ...rest, hpTo: { ...hpTo, wait: hpTo.wait - 1 } } : backWith(rest, hpTo.hp);

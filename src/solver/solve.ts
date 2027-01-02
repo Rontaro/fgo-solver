@@ -778,7 +778,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const sure = resisting ? u.buffs.filter((b) => b.kind === 'debuffUp' && b.turns > 0) : [];
       if (sure.length) h += `:g${sure.map((b) => `${b.value}.${Math.min(b.turns, left(wave))}${b.buffTraits ? `t${b.buffTraits}` : ''}`).sort().join('_')}`;
       if (u.hp !== undefined) h += `:h${u.hp}`;
-      if (u.hpLeft !== undefined || u.mends || u.hpTo) h += `:w${u.hpLeft ?? ''}${u.mends ? 'm' : ''}${u.hpTo ? `${u.hpTo.hp}.${u.hpTo.wait}` : ''}`;
+      if (u.hpLeft !== undefined || u.mends || u.hpTo || u.bleeds) h += `:w${u.hpLeft ?? ''}${u.bleeds ? `b${u.bleeds.map((b) => `${b.hp}.${b.wait}`).sort().join('_')}` : ''}${u.mends ? 'm' : ''}${u.hpTo ? `${u.hpTo.hp}.${u.hpTo.wait}` : ''}`;
       if (u.points !== undefined && firesFrom(u.key, wave)) h += `:p${u.points}`;
       if (u.reload) h += `:r${u.reload}.${u.reloaded}`;
       if (u.pending.length) h += `:${pendingHash(u, wave)}`;

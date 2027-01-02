@@ -2565,6 +2565,9 @@ export function compactCE(ce: any, triggers?: TriggerLookup, report?: PartDrops[
   const bonusOf = (mlb: boolean) => bonusesOf(nums.flatMap((num) => group(num, mlb).flatMap((s: any) => s.functions)));
   const bonus = bonusOf(false), bonusMlb = bonusOf(true);
   if ((ce.skills ?? []).some((s: any) => mends(s.functions ?? [], triggers))) out.mends = true;
+  // With and without limit break: the least of the two.
+  const bleeds = Math.min(...(ce.skills ?? []).map((s: any) => hpChanges(s.functions ?? [], triggers).reduce((a, h) => a + (h.does === 'bleed' && h.target === 'self' && h.wait! < 0 ? h.lv[0]! : 0), 0)));
+  if (bleeds > 0 && bleeds < Infinity) out.bleeds = bleeds;
   if (bonus.length) out.bonus = bonus;
   if (bonusMlb.length) out.bonusMlb = bonusMlb;
   const farm = (mlb: boolean) => farmOf(nums.flatMap((num) => group(num, mlb).flatMap((s: any) => s.functions)));

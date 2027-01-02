@@ -411,8 +411,8 @@ export interface Skill {
   npPick?: number;
 }
 
-/** What a skill or NP does to the HP of allies; lv by skill level (NP level). more: maximum HP up, which brings as much HP. guts: the HP it comes back with, after `wait` turns. */
-export interface HpChange { does: 'hurt' | 'heal' | 'mend' | 'more' | 'guts'; target: 'self' | 'ptOne' | 'ptAll' | 'ptOther'; lv: number[]; wait?: number }
+/** What a skill or NP does to the HP of allies; lv by skill level (NP level). more: maximum HP up, which brings as much HP. guts: the HP it comes back with, after `wait` turns. bleed: lost at each turn end, for `wait` turns (-1: to the end). */
+export interface HpChange { does: 'hurt' | 'heal' | 'mend' | 'more' | 'guts' | 'bleed'; target: 'self' | 'ptOne' | 'ptAll' | 'ptOther'; lv: number[]; wait?: number }
 
 export interface NoblePhantasm {
   /** What it does to our HP (data/low-hp.ts). */
@@ -594,6 +594,8 @@ export interface CompactCE {
   hp?: [number, number];
   /** It heals its holder or the party all along. */
   mends?: true;
+  /** HP it takes from its holder at each turn end (Black Grail). */
+  bleeds?: number;
   /** What it does to keep its holder or the party alive (base / MLB); omitted when nothing. */
   guard?: Guard[];
   guardMlb?: Guard[];

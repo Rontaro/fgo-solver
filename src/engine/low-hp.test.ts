@@ -6,7 +6,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import castoriaRaw from '../../test/fixtures/castoria.json';
-import { compactServant } from '../data/compact';
+import grailRaw from '../../test/fixtures/black-grail.json';
+import kaleidoscopeRaw from '../../test/fixtures/kaleidoscope.json';
+import { compactCE, compactServant } from '../data/compact';
 import type { CompactServant } from '../data/types';
 import { solve } from '../solver/solve';
 import { fireNp } from './np';
@@ -50,6 +52,17 @@ describe('ATK up for low HP', () => {
   it('3000 HP left of more than 12000 are a quarter, of less are not', () => {
     const lv = (hpMax: number) => atk(next(useSkill(useSkill(at(made([aescS2, [heals('self'), sacrifice]], { hpMax, hpBase: 1900 })), 'u', 1), 'u', 2)))[0];
     expect([lv(12500), lv(11500)]).toEqual([600, 500]);
+  });
+  it('a loss at each turn end, for its turns (Demon King Nobunaga S1, 1000 for 3), and the Black Grail\'s (500, to the end)', () => {
+    const curse = buff('reduceHp', 'ptOne', { Rate: 5000, Value: 1000 });
+    const cast = useSkill(useSkill(at(made([aescS2.map((x: any) => ({ ...x, svals: x.svals.map((v: any) => ({ ...v, Turn: 9 })) })), [curse]], { hpMax: 10_000 })), 'u', 1), 'u', 2, 'a');
+    expect([atk(cast), atk(next(cast))]).toEqual([[200, 200], [200, 300]]);
+    // Altria: 15,150 HP at most, and 10,000 more we cannot know: 3 losses of 1000 are 12%, the fourth never comes.
+    expect(next(cast).front[1]).toMatchObject({ bleeds: [{ hp: 1000, wait: 2 }] });
+    const grail = compactCE(grailRaw as any);
+    expect([grail.bleeds, compactCE(kaleidoscopeRaw as any).bleeds]).toEqual([500, undefined]);
+    const svt = made([aescS2]), q = quest(1e9, 1e9), s = initBattle([member(svt, 'u', { append2Lv: 0 }), member(ally, 'a', { append2Lv: 0, ce: grail, ceLv: 1 })], mcCombat, 10, q, constants);
+    expect([atk(useSkill(s, 'u', 1)), atk(next(useSkill(s, 'u', 1)))]).toEqual([[200, 200], [200, 300]]);
   });
   it('not followed beside somebody who heals all along', () => {
     const svt = made([aescS2, [loses]], { classPassive: [{ id: 9, functions: [buff('regainHp', 'self', { Turn: -1, Value: 100 })] }] });
