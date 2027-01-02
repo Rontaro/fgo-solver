@@ -299,7 +299,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
     if (long) { void startStory(seconds, mc); return; }
     setTriedMcs((l) => [...(swapTo ? l : []), mc.id]);
     worker.current?.terminate();
-    const w = new SolverPool(() => new SolverWorker(), isAuto ? poolSize(navigator) : 1);
+    const w = new SolverPool(() => new SolverWorker(), poolSize(navigator));
     worker.current = w;
     const id = ++jobId.current;
     const map = new Map<string, TeamMember>();

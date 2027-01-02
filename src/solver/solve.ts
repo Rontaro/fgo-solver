@@ -38,7 +38,8 @@ import type { UpgradeHints } from './upgrades';
  * outgoing unit never comes back, so its later state does not matter. Using it
  * before the swap is dominated. The exception is a team with a unit that dies
  * or retreats (Arash): the one that went out may be next in line, so what the
- * others give it before leaving is tried too (mayReturn).
+ * others give it before leaving is tried too (mayReturn). So are the skills of the others that a cooldown cut of the
+ * one going out may give back in time (backInTime): the cut has to come after them.
  *
  * Last turn: every immediate modelled effect but orderChange and demerits
  * (isHarmful: an immediate NP loss, a seal / stun, a negative value) can only
@@ -135,6 +136,8 @@ export interface SolveOptions {
   memoCap?: number;
   /** Searches of this team that ran out of time: given again, each goes on from where it stopped (what it has tried is not tried again). */
   keep?: Keep;
+  /** Several searches of one team side by side: this one goes on from every n-th end of the first turn (from i) only. `exhausted` then speaks of its part. */
+  part?: { i: number; n: number };
   /** Testing only: false turns off the bounds and dominance prunes (the memo stays). */
   prune?: boolean;
 }
@@ -630,7 +633,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         && moves.some((o) => o.kind === 'skill' && o.slot === m.slot && empties(o));
       const late = (m: Move) => cooling(m) || seals(s, m) || afterSeal(m) || refills(m);
       const mcUp = (m: Move) => m.kind === 'skill' && (has(s, m, 'mcValueUp') || has(s, m, 'debuffUp') || has(s, m, 'tolDown'));
-      const back = [false, true].flatMap((cuts) => moves.filter((m) => (cooling(m) || twice(m)) && !seals(s, m) && !afterSeal(m) && has(s, m, 'shortenSkill') === cuts));
+      // Back in this turn: the trait another one asks for comes first here too (Ozymandias S3, then S2).
+      const back = [false, true].flatMap((cuts) => [true, false].flatMap((gives) => moves.filter((m) => (cooling(m) || twice(m)) && !seals(s, m) && !afterSeal(m) && has(s, m, 'shortenSkill') === cuts && givesTrait(s, m) === gives)));
       const plain = moves.filter((m) => !late(m) && !has(s, m, 'shortenSkill') && !mcUp(m));
       // It needs some charge: tried before the others' charge (which it would spend), after it, and after her own.
       const asks = moves.filter((m) => !late(m) && needy(s, m));
@@ -1256,26 +1260,38 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
           if (!stop) outNode(s, fi, bi, 0, order, order.filter((m) => m.kind === 'skill' || back), { is: shuts, id: 'S' });
         }
       }
+      // The one going out cuts cooldowns: what the others use before it does is back sooner (Koyanskaya of Light S1, then the swap).
+      for (let fi = 0; hasShorten && fi < s.front.length && !stop; fi++) {
+        const order = orderFor(s), cuts = order.some((m) => m.kind === 'skill' && m.slot === fi && !onCooldown(s, m) && has(s, m, 'shortenSkill'));
+        const list = cuts ? order.filter((m) => m.kind === 'skill' && (m.slot === fi || backInTime(s, m))) : [];
+        if (list.some((m) => m.kind === 'skill' && m.slot !== fi)) for (let bi = 0; bi < s.back.length && !stop; bi++) outNode(s, fi, bi, 0, order, list, { is: () => false, id: 'C' });
+      }
     }
     if (stop && line !== undefined) openClears.set(line, clears);
     turnStarts.pop();
     turnClears.pop();
   }
 
-  /**
-   * Whether the unit going out may be back in time to fire: enough of the
-   * others may die or retreat to bring in everyone up to its place in the line.
-   */
+  /** A skill ready now that the cuts left (the back line too) can give back before the battle ends, when it is used now. */
+  const backInTime = (s: BattleState, m: Move): boolean => {
+    const u = m.kind === 'skill' ? s.front[m.slot] : null, k = m.kind === 'skill' && u?.svt.skills.find((x) => x.num === m.num);
+    return !!u && !!k && m.kind === 'skill' && !onCooldown(s, m)
+      && k.cooldown[u.skillLv[m.num - 1]! - 1]! - (u.reload && !((u.reloaded ?? 0) & (1 << (m.num - 1))) ? 1 : 0) - cutLeft(s) <= lastWave - s.wave;
+  };
   /** Skills of the others whose worth depends on who is on the field (Effect.allies), when the swap changes that: tried before it too. */
   const asksOut = (s: BattleState, fi: number, bi: number) => {
     const has = (u: Unit | null | undefined, ts: readonly number[]) => !!u?.svt.traits.some((t) => ts.includes(t));
     return (m: Move) => alliesAsked.size > 0 && m.kind === 'skill' && m.slot !== fi
       && effectsOf(s, m).some((e) => e.allies && (e.allies.none ? has(s.back[bi], e.allies.traits) : has(s.front[fi], e.allies.traits)));
   };
+  /**
+   * Whether the unit going out may be back in time to fire: enough of the
+   * others may die or retreat to bring in everyone up to its place in the line.
+   */
   const mayReturn = (s: BattleState, fi: number, bi: number) => mayLeave && s.wave !== lastWave && !!(s.front[fi]!.svt.np ?? s.front[fi]!.svt.supportNp)
     && [...s.front.filter((u, i): u is Unit => !!u && i !== fi), s.back[bi]!].filter(leaves).length > bi;
-  /** Who seals the others before the swap: the skill, and the letter that tells its list apart in the memo (S the one going out, T one who stays). */
-  type Sealer = { is: (m: Move) => boolean; id: 'S' | 'T' };
+  /** Who seals the others before the swap: the skill, and the letter that tells its list apart in the memo (S the one going out, T one who stays; C: nobody, the one going out cuts cooldowns). */
+  type Sealer = { is: (m: Move) => boolean; id: 'S' | 'T' | 'C' };
   /**
    * Swapping turn: use/skip over the outgoing unit's skills (and, when it may
    * return, over what the others can give it), then the swap, then the full recursion.
@@ -1840,10 +1856,23 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     return u.svt.skills.find((k) => k.num === x.num)!.cooldown[u.skillLv[x.num! - 1] - 1];
   }
 
+  const { i: partOf = 0, n: parts = 1 } = opts.part ?? {};
+  /**
+   * An end of the first turn that another search of the same team goes on from (SolveOptions.part). By the steps that led there:
+   * every part walks the first turn in the same order, so they all come to the same ends by the same steps.
+   */
+  function others(): boolean {
+    if (parts < 2) return false;
+    let h = 2166136261;
+    for (const c of stepsKey(cur(), -1)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    return ((h ^ h >>> 15) >>> 0) % parts !== partOf;
+  }
+
   function waveCleared(s: BattleState): void {
     if (s.wave === lastWave) { found(); return; }
     turnClears[turnClears.length - 1].set(stepsKey(cur(), -1), s);
     if (prune && (swapDelayed(s) || delayDominated(s) || idleSleeper(s) || sleeperDominated(s))) { stats.delayPrunes++; return; }
+    if (s.wave === 0 && others()) return;
     const x = nextWave(endTurn(s), quest, constants);
     if (s.wave > 0 || lastWave < 2) { path.push([]); turnNode(x); path.pop(); return; }
     // The best ends of the first turn first: as many nodes after it as in it.

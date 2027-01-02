@@ -1,10 +1,12 @@
-import { nearest, type InMsg, type OutMsg, type Progress, type StoryPayload } from './worker-handler';
+import { further, type Solution, type SolveResult } from './solve';
+import { nearest, type InMsg, type OutMsg, type Progress, type SolvePayload, type StoryPayload } from './worker-handler';
 
 /*
  * Several workers behind the face of one. An automatic search tries many teams and none depends on another, so each
  * worker takes a share of them (AutocompleteRequest.part) and the page gets one stream of messages. When nobody finds a
  * 3T, the first worker looks for the CE hints on the teams that came closest over all the shares. A long battle with more
- * than one team is shared the same way. Anything else (one team, the 4-turn search) runs on a single worker, as before.
+ * than one team is shared the same way. One team chosen by hand: each worker goes on from its share of the ends of the
+ * first turn (SolveOptions.part). Anything else (the 4-turn search) runs on a single worker, as before.
  */
 
 export interface PoolWorker {
@@ -22,6 +24,9 @@ export function poolSize(nav: { hardwareConcurrency?: number; maxTouchPoints?: n
   const most = mobile || (nav.deviceMemory ?? 8) < 8 ? 2 : 4;
   return Math.max(1, Math.min(most, cores - 1));
 }
+
+/** The least the other workers get once one has gone through its share of a team and found lines. */
+const WAIT_MS = 1000;
 
 type Done = Extract<OutMsg, { type: 'done' }>;
 type StoryDone = Extract<OutMsg, { type: 'storyDone' }>;
@@ -79,14 +84,64 @@ export class SolverPool {
     }
   }
 
+  /** The lines of one team, each once; when nobody has any, the first worker looks for the hints. */
+  private team(msg: Extract<InMsg, { type: 'solve' }>, p: SolvePayload): void {
+    const n = this.size, done: (SolveResult | null)[] = [], told = new Set<string>();
+    let plain = false, closed = false;
+    const finish = (i: number, r: SolveResult | null, message = '') => {
+      if (done[i] !== undefined || closed || this.over) return;
+      done[i] = r;
+      if (done.filter((x) => x !== undefined).length < n) {
+        // It has gone through its share and has lines. One without any goes on with a wider and much longer search (the
+        // support NPs...), which one worker alone would not have started: it gets as long again as all the shares took.
+        if (r?.solutions.length && r.exhausted) setTimeout(() => { if (!closed) end(); }, Math.max(WAIT_MS, n * r.stats.ms));
+        return;
+      }
+      end(message);
+    };
+    const end = (message = '') => {
+      if (this.over) return;
+      closed = true;
+      const ok = done.filter((x) => !!x);
+      if (!ok.length) { this.onerror?.({ message }); return; }
+      const sum = (f: (s: SolveResult['stats']) => number) => ok.reduce((a, x) => a + f(x.stats), 0), solutions: Solution[] = ok.flatMap((x) => x.solutions);
+      const result: SolveResult = { ...ok[0]!, solutions, exhausted: ok.length === n && ok.every((x) => x.exhausted),
+        // A share may be all that is left of a team that gets further elsewhere.
+        best: solutions.length ? null : ok.reduce<SolveResult['best']>((b, x) => (x.best && further(x.best, b) ? x.best : b), null),
+        stats: { ...ok[0]!.stats, nodes: sum((s) => s.nodes), memoHits: sum((s) => s.memoHits), ms: Math.max(...ok.map((x) => x.stats.ms)) } };
+      if (solutions.length || this.cancelled) { this.send({ type: 'done', id: msg.id, result }); return; }
+      const first = this.workers[done.findIndex((x) => !!x)]!;
+      first.onmessage = (e) => this.send(e.data);
+      first.onerror = () => this.send({ type: 'done', id: msg.id, result });
+      first.postMessage({ ...msg, payload: { ...p, after: result } });
+    };
+    for (let i = 0; i < n; i++) {
+      const w = this.worker((m) => {
+        if (m.type === 'done') { finish(i, m.result as SolveResult); return; }
+        if (closed) return;
+        if (m.type === 'solution') {
+          const key = JSON.stringify([m.team, m.solution.turns]);
+          // With a CE of the user's: only while nobody has a line without it.
+          if (told.has(key) || (m.team && plain)) return;
+          told.add(key);
+          if (!m.team && !plain) { plain = true; for (const o of this.workers) if (o !== w) o.postMessage({ type: 'found', id: msg.id }); }
+        }
+        this.send(m);
+        if (m.type === 'error') this.over = true;
+      }, (message) => finish(i, null, message));
+      w.postMessage({ ...msg, payload: { ...p, part: { i, n } } });
+    }
+  }
+
   postMessage(msg: InMsg): void {
-    if (msg.type === 'cancel') {
-      this.cancelled = true;
+    if (msg.type !== 'solve') {
+      this.cancelled ||= msg.type === 'cancel';
       for (const w of this.workers) w.postMessage(msg);
       return;
     }
     const p = msg.payload;
     if (p.kind === 'story' && this.size > 1 && (p.auto || (p.teams?.length ?? 0) > 1)) { this.story(msg, p); return; }
+    if (p.kind === 'team' && this.size > 1) { this.team(msg, p); return; }
     if (p.kind !== 'autocomplete' || this.size < 2) {
       this.worker((m) => this.send(m), (message) => { if (!this.over) this.onerror?.({ message }); }).postMessage(msg);
       return;

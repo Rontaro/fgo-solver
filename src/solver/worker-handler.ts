@@ -35,7 +35,11 @@ export type SolvePayload = Common & QuestInput & { kind: 'team'; team: TeamMembe
   /** The user's free CEs (CeFill.usual): tried on the own servants without one before saying there is no 3T. */
   usual?: readonly CeFillChoice[];
   /** CEs to try on the team when it has no 3T (none: no CE hints), and the event of the quest. */
-  cePool?: CePool; eventId?: number };
+  cePool?: CePool; eventId?: number;
+  /** Several workers on the one team (solver/pool.ts): the share of this one, which gives no hints. */
+  part?: Part;
+  /** The search is over without a 3T, and this is what it came to: only the hints are left. */
+  after?: SolveResult };
 export type AutocompletePayload = Common & QuestInput & {
   kind: 'autocomplete'; slots: Slot[]; roster: TeamMember[]; supportPool: TeamMember[]; supportKeys?: string[];
   maxMs: number; maxPerTeam: number; maxCandidates?: number; ceFill?: CeFill;
@@ -62,6 +66,8 @@ export type StoryPayload = Common & { kind: 'story'; story: StoryQuest; teams?: 
 
 export type InMsg =
   | { type: 'solve'; id: number; payload: SolvePayload | AutocompletePayload | InvestPayload | HoldPayload | StoryPayload }
+  /** Another worker has found a line for the team as it is: no need to try the user's CEs on it. */
+  | { type: 'found'; id: number }
   | { type: 'cancel'; id: number };
 
 export interface Progress { triedTeams: number; solutions: number; ms: number }
@@ -100,7 +106,9 @@ export function nearest(all: readonly Near[]): Near[] {
   // A team tried more than once counts once, where it got furthest.
   return out.filter(({ team }) => { const k = teamKey(team); return !seen.has(k) && !!seen.add(k); }).slice(0, NEAR_TEAMS);
 }
-const jobs = new Map<number, { cancelled: boolean }>();
+/** States each of several workers on one team remembers: they share the memory of the page. */
+const PART_MEMO = 1_000_000;
+const jobs = new Map<number, { cancelled: boolean; found?: boolean }>();
 
 /** An autocomplete member wearing one of the user's event CEs has the key "<base>@<n>". */
 const baseKey = (k: string) => k.split('@')[0]!;
@@ -117,13 +125,13 @@ function freePool(pool: CePool, team: readonly TeamMember[]): CePool {
 }
 
 export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps: AutocompleteDeps = {}): Promise<void> {
-  if (msg.type === 'cancel') {
+  if (msg.type !== 'solve') {
     const job = jobs.get(msg.id);
-    if (job) job.cancelled = true;
+    if (job) job[msg.type === 'found' ? 'found' : 'cancelled'] = true;
     return;
   }
   const { id, payload: p } = msg;
-  const cancel = { cancelled: false };
+  const cancel: { cancelled: boolean; found?: boolean } = { cancelled: false };
   jobs.set(id, cancel);
   try {
     if (p.kind === 'story') {
@@ -160,21 +168,21 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
     if (p.kind === 'team') {
       // The hints may count the debuffs that almost always land, as the search does.
       const soft = likelyQuest(quest) ?? quest, t0 = performance.now(), left = () => p.maxMs - (performance.now() - t0);
-      const told = new Set<string>();
-      const bare = (maxMs: number, noSure = false) => solveLikely(p.team, p.mc, p.mcLv, quest, p.constants, { maxMs, maxSolutions: p.maxSolutions, cancel, ...(noSure && { noSure }),
+      const told = new Set<string>(), share = p.part && { part: p.part, memoCap: PART_MEMO };
+      const bare = (maxMs: number, noSure = false) => solveLikely(p.team, p.mc, p.mcLv, quest, p.constants, { ...share, maxMs, maxSolutions: p.maxSolutions, cancel, ...(noSure && { noSure }),
         onSolution: (solution) => { const k = JSON.stringify(solution.turns); if (!told.has(k)) { told.add(k); post({ type: 'solution', id, solution }); } } }, deps.solve);
-      const setups = p.usual?.length ? dressTeam({ team: p.team, ownKeys: p.ownKeys ?? [], usual: p.usual, mc: p.mc, mcLv: p.mcLv, quest: soft, constants: p.constants }) : [];
-      let result = bare(setups.length ? Math.min(p.maxMs / 4, BARE_MS) : p.maxMs);
+      const setups = p.usual?.length && !p.after ? dressTeam({ team: p.team, ownKeys: p.ownKeys ?? [], usual: p.usual, mc: p.mc, mcLv: p.mcLv, quest: soft, constants: p.constants }) : [];
+      let result = p.after ?? bare(setups.length ? Math.min(p.maxMs / 4, BARE_MS) : p.maxMs);
       // It works as it is: the rest of the time is for its other lines.
       if (setups.length && result.solutions.length && !result.exhausted && !cancel.cancelled && left() > 500) result = bare(left());
       if (setups.length && !result.solutions.length) {
         const first = result, over = new Set<Loadout>();
         for (const [per, until] of DRESS_ROUNDS) for (const setup of setups) {
           await (deps.yieldNow ?? (() => new Promise<void>((r) => setTimeout(r, 0))))();
-          if (cancel.cancelled || result.solutions.length || left() < p.maxMs * (1 - until)) break;
+          if (cancel.cancelled || cancel.found || result.solutions.length || left() < p.maxMs * (1 - until)) break;
           if (over.has(setup)) continue;
           const team = p.team.map((m) => { const x = setup.find((l) => l.key === m.key); return x ? withCe(m, p.usual![x.ce]!, `k${x.ce}`) : m; }), keys = team.map((m) => m.key);
-          const r = solveLikely(team, p.mc, p.mcLv, quest, p.constants, { maxMs: Math.min(per, left()), maxSolutions: p.maxSolutions, cancel, ...(per !== DRESS_ROUNDS[0][0] && { noSure: true }),
+          const r = solveLikely(team, p.mc, p.mcLv, quest, p.constants, { ...share, maxMs: Math.min(per, left()), maxSolutions: p.maxSolutions, cancel, ...(per !== DRESS_ROUNDS[0][0] && { noSure: true }),
             onSolution: (solution) => post({ type: 'solution', id, solution, team: keys }) }, deps.solve);
           if (r.exhausted) over.add(setup);
           if (r.solutions.length) result = r;
@@ -183,7 +191,7 @@ export async function handleMessage(msg: InMsg, post: (m: OutMsg) => void, deps:
         if (!result.solutions.length && !first.exhausted && !cancel.cancelled && left() > 500) result = bare(left(), true);
       }
       // No 3T: a second search for the closest line, with the same time limit.
-      if (!result.solutions.length && !cancel.cancelled && !deps.solve) {
+      if (!p.part && !result.solutions.length && !cancel.cancelled && !deps.solve) {
         post({ type: 'hints', id });
         const own = new Set(p.ownKeys ?? []);
         // The cheapest fix first: the CEs everybody farms with, then any other.
