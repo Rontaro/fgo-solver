@@ -2115,44 +2115,32 @@ export function farmOf(funcs: readonly any[]): Farm[] {
   });
 }
 
+/**
+ * The passive each event gives: the one of highest priority, or none when one of them always asks for something
+ * (bond, ascension, a quest). A passive may list more periods, the later ones after a quest (Phantasmoon at
+ * Christmas 2024: the first is open to all, the second follows the last day's quest): one that asks for nothing is enough.
+ */
+function eventSkillsOf(svt: any): any[] {
+  const byEvent = new Map<number, { sk: any; priority: number } | null>();
+  for (const sk of svt.extraPassive ?? []) {
+    const eps: any[] = sk.extraPassive ?? [], id = eps[0]?.eventId;
+    if (!id) continue;
+    const free = eps.filter((ep) => ep.eventId === id && !(ep.condFriendshipRank || ep.condLimitCount || ep.condLv || ep.condQuestId || ep.releaseConditions?.length));
+    const had = byEvent.get(id), priority = Math.max(...free.map((ep) => ep.priority ?? 0));
+    if (!free.length) byEvent.set(id, null);
+    else if (had === undefined || (had && priority > had.priority)) byEvent.set(id, { sk, priority });
+  }
+  return [...byEvent.values()].flatMap((b) => (b ? [b.sk] : []));
+}
+
 /** Event bonuses of a servant's unconditioned event passives (same groups as eventPassivesOf). */
 function servantBonusesOf(svt: any): EventBonus[] {
-  const byEvent = new Map<number, { skills: any[]; ok: boolean }>();
-  for (const sk of svt.extraPassive ?? []) {
-    const eps: any[] = sk.extraPassive ?? [];
-    const first = eps[0]?.eventId ?? 0;
-    if (!first) continue;
-    const g = byEvent.get(first) ?? { skills: [], ok: true };
-    byEvent.set(first, g);
-    g.skills.push(sk);
-    if (eps.some((ep) => ep.condFriendshipRank || ep.condLimitCount || ep.condLv || ep.condQuestId || ep.releaseConditions?.length)) g.ok = false;
-  }
-  const out: EventBonus[] = [];
-  for (const g of byEvent.values()) {
-    if (!g.ok) continue;
-    let best: any = null;
-    for (const sk of g.skills) if (!best || (sk.extraPassive[0].priority ?? 0) > (best.extraPassive[0].priority ?? 0)) best = sk;
-    out.push(...bonusesOf(best.functions));
-  }
-  return out;
+  return eventSkillsOf(svt).flatMap((sk) => bonusesOf(sk.functions));
 }
 
 function eventPassivesOf(svt: any, unsupported: string[], base: ConvOpts): EventPassive[] {
-  const byEvent = new Map<number, { skills: any[]; ok: boolean }>();
-  for (const sk of svt.extraPassive ?? []) {
-    const eps: any[] = sk.extraPassive ?? [];
-    const first = eps[0]?.eventId ?? 0;
-    if (!first) continue;
-    const g = byEvent.get(first) ?? { skills: [], ok: true };
-    byEvent.set(first, g);
-    g.skills.push(sk);
-    if (eps.some((ep) => ep.condFriendshipRank || ep.condLimitCount || ep.condLv || ep.condQuestId || ep.releaseConditions?.length)) g.ok = false;
-  }
   const out: EventPassive[] = [];
-  for (const g of byEvent.values()) {
-    if (!g.ok) continue;
-    let best: any = null;
-    for (const sk of g.skills) if (!best || (sk.extraPassive[0].priority ?? 0) > (best.extraPassive[0].priority ?? 0)) best = sk;
+  for (const best of eventSkillsOf(svt)) {
     // OnlyMaxFuncGroupId: of the bonuses of one event, the biggest alone. A servant has one damage bonus per event, so it is that one.
     const fs = (best.functions as any[]).map((f) => ({ ...f, svals: f.svals?.map(({ OnlyMaxFuncGroupId: _g, ...v }: any) => v) }));
     const effects = convertFunctions(fs, unsupported, { ...base, start: true });
