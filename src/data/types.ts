@@ -165,8 +165,21 @@ export interface Effect {
    * EARTH's card ups in Millennium Castle). Dormant otherwise.
    */
   whenField?: number[];
-  /** afterNp: the effects on the holder after each of its NPs (same level index as lv). */
+  /** afterNp: once an NP, not once per enemy hit (Atlas attackAfterFunctionMainOnly: the main target's). */
+  once?: true;
+  /** afterNp: the effects after each NP of the holder (same level index as lv): on itself, on the front line, on the enemy it struck. */
   then?: Effect[];
+  /** afterNp: before the damage instead (Atlas attackBeforeFunction): its own NP feels it. */
+  before?: true;
+  /**
+   * A buff worth `value` for each buff of its holder (own) or status of the enemy (foe) with one of the traits, at most `max`,
+   * counted at every attack (Atlas ParamAddSelfIndividuality / ParamAddOpIndividuality: Kingprotea S3, Biscione S3).
+   */
+  scale?: { own?: number[]; foe?: number[]; max: number };
+  /** Only with at least this many critical stars, which stay (Atlas StarHigher: Calamity Jane S3). */
+  stars?: number;
+  /** A passive that counts only while its holder is in the state its NP type goes with (Jade Rabbit: npTypes). */
+  whenState?: number;
   /** ptOther: only the first of them on the field (Atlas ptSelfAnotherFirst: Miss Crane's NP). */
   first?: true;
   /** A debuff that counts only beside a state the same skill puts on the enemy (Abigail (Summer) S1: asleep): the state's traits, which it may be immune to. */
@@ -485,7 +498,8 @@ export interface CompactServant {
    * them: `slot` its place there, `pick` its name (the card, or the game's own
    * word). Only the ones that deal damage; without `np` it is the one above.
    */
-  npTypes?: { pick: string; slot: number; np?: NoblePhantasm }[];
+  /** state: the trait it has while it is of this type (Jade Rabbit); the one it starts with is in `traits`. */
+  npTypes?: { pick: string; slot: number; np?: NoblePhantasm; state?: number }[];
   /** On a view with a picked NP: the servant as it starts. */
   npBase?: CompactServant;
   /**

@@ -42,7 +42,14 @@ export interface Buff {
   readonly whenField?: readonly number[];
   /** Effect.asClass. */
   readonly asClass?: string;
-  /** afterNp: Effect.then at the buff's level, run on the holder after each of its NPs (fireNp). */
+  /** Effect.scale, Effect.whenState. */
+  readonly scale?: Effect['scale'];
+  readonly whenState?: number;
+  /** afterNp: before the damage (Effect.before). */
+  readonly before?: true;
+  /** afterNp: once an NP (Effect.once). */
+  readonly once?: true;
+  /** afterNp: Effect.then at the buff's level, run after each of its holder's NPs (fireNp). */
   readonly then?: readonly { readonly e: Effect; readonly v: LevelVal }[];
 }
 /**
@@ -432,7 +439,7 @@ export const CARD_BUFF: Record<Card, number> = { arts: 3092, buster: 3093, quick
 /** A card up that can be removed (not a passive or a CE): conditions on its trait count it. */
 const cardBuffIn = (b: Buff, ts: readonly number[]) => b.kind === 'cardUp' && !b.passive && b.value > 0 && b.cards?.length === 1 && ts.includes(CARD_BUFF[b.cards[0]!]);
 export const hasTraits = (u: Unit, ts: readonly number[]): boolean =>
-  u.svt.traits.some((t) => ts.includes(t)) || u.buffs.some((b) => ((b.kind === 'mark' || CONTROL.has(b.kind)) && !!b.buffTraits?.some((t) => ts.includes(t))) || cardBuffIn(b, ts));
+  u.svt.traits.some((t) => ts.includes(t)) || u.buffs.some((b) => ((b.kind === 'mark' || b.kind === 'traitBuff' || CONTROL.has(b.kind)) && !!b.buffTraits?.some((t) => ts.includes(t))) || cardBuffIn(b, ts));
 export const isBuffKind = (k: EffectKind): k is BuffKind => k in MOD_FIELD || k === 'buffRate' || k === 'classRel' || k === 'traitBuff' || k === 'regainStar' || k === 'regainNp' || k === 'mcValueUp' || k === 'mark' || k === 'afterNp' || k === 'deathUp' || k === 'npShare' || k === 'debuffUp' || k === 'ownClass' || CONTROL.has(k);
 const NO_PENDING: readonly Pending[] = [];
 
@@ -498,6 +505,10 @@ function toBuff(e: Effect, kind: BuffKind, v: LevelVal): Buff {
   if (e.buffTraits) b.buffTraits = e.buffTraits;
   if (e.classRel) b.classRel = e.classRel;
   if (e.grow) b.grow = v.grow ?? e.grow;
+  if (e.once) b.once = true;
+  if (e.before) b.before = true;
+  if (e.scale) b.scale = e.scale;
+  if (e.whenState !== undefined) b.whenState = e.whenState;
   if (e.opAll) b.opAll = true;
   if (e.notTraits) b.notTraits = e.notTraits;
   if (e.noSwap) b.noSwap = true;
@@ -509,7 +520,8 @@ function toBuff(e: Effect, kind: BuffKind, v: LevelVal): Buff {
 
 /** One effect on one unit; returns the new unit. */
 function effectOn(u: Unit, e: Effect, v: LevelVal): Unit {
-  if (e.group && (e.deferred ? u.pending.some((p) => p.e.group === e.group) : u.buffs.some((b) => b.group === e.group))) return u;
+  // What one trigger gives again at each turn end adds up (Kingprotea's growth, at most stackMax); the trigger itself does not.
+  if (e.group && (e.deferred || !e.stackMax) && (e.deferred ? u.pending.some((p) => p.e.group === e.group) : u.buffs.some((b) => b.group === e.group))) return u;
   if (e.deferred) {
     const delay = e.deferred.at === 'delay';
     const p: Pending = { e, v, wait: delay ? e.deferred.turns : 1, times: delay ? 1 : e.deferred.turns };
@@ -555,7 +567,9 @@ function effectOn(u: Unit, e: Effect, v: LevelVal): Unit {
     // v.value of them at most, oldest first (the ones we model are all alike).
     let left = v.value;
     const buffs = u.buffs.filter((b) => !(left > 0 && b.kind === 'traitBuff' && b.buffTraits?.some((t) => e.buffTraits?.includes(t)) && left--));
-    return buffs.length === u.buffs.length ? u : { ...u, buffs };
+    // What was to give more of them goes with them (Kingprotea S2: her growth).
+    const pending = u.pending.filter((p) => !(p.e.kind === 'traitBuff' && p.e.buffTraits?.some((t) => e.buffTraits?.includes(t))));
+    return buffs.length === u.buffs.length && pending.length === u.pending.length ? u : { ...u, buffs, pending };
   }
   if (e.kind === 'lossHp') {
     // The unit would die (or its HP is unknown): the move is not allowed.
@@ -623,6 +637,12 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     const foe = e.allies.none && !!d.field?.some((ei) => ei >= 0 && d.enemies![ei].hp > 0 && d.enemies![ei].traits.some((t) => e.allies!.traits.includes(t)));
     if (e.allies.none ? who > 0 || foe : !who) return;
   }
+  if (e.stars !== undefined && (d.stars ?? 0) < e.stars) return;
+  // One for each enemy on the field (and ally) with a trait, as it is now (John's NP, Habetrot's).
+  if (e.per && e.kind !== 'gainNpPerEnemy') {
+    const { traits, all } = e.per, n = (d.field && d.enemies ? d.field.filter((ei) => ei >= 0 && d.enemies![ei].hp > 0 && hasTrait(d.enemies![ei], traits)).length : 0) + (all ? d.front.filter((u) => u && hasTraits(u, traits)).length : 0);
+    v = { ...v, value: v.value * n };
+  }
   if (e.perMc !== undefined) v = { ...v, value: v.value * Math.min(e.perMc, d.mcCd?.filter((c) => c <= 0).length ?? 0) };
   if (v.value === 0) return;
   if (e.kind === 'mcDelay') { if (d.mcCd) d.mcCd = d.mcCd.map((c) => (c <= 0 ? v.value : c)); return; }
@@ -639,7 +659,7 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     if (d.stars !== undefined && !e.deferred) d.stars = Math.min(MAX_STARS, d.stars + v.value);
     return;
   }
-  if (!e.deferred && isEnemyDebuff(e.kind) || e.kind === 'enemyStatus' || e.kind === 'enemyInvincible') {
+  if (!e.deferred && (isEnemyDebuff(e.kind) || e.kind === 'enemyStatus') || e.kind === 'enemyInvincible') {
     if ((e.target !== 'enemy' && e.target !== 'enemyAll') || !d.enemies || !d.field) return;
     const es = d.enemies.slice();
     const living = d.field.filter((ei) => ei >= 0 && es[ei].hp > 0);
@@ -1102,7 +1122,7 @@ export function endTurn(state: BattleState): BattleState {
   // Charge at the turn end for everybody on the field (Deferred.aura).
   const all = state.front.reduce((n, u) => n + (u?.pending ?? []).reduce((a, p) => a + (p.e.deferred?.aura && p.e.kind === 'gainNp' && p.wait <= 1 ? p.v.value : 0), 0), 0);
   // Debuffs for the enemies of the next turn (Kazuradrop S1): nextWave puts them.
-  const opening = state.front.flatMap((u) => (u?.pending ?? []).filter((p) => p.e.deferred?.aura && isEnemyDebuff(p.e.kind) && p.wait <= 1).map((p) => ({ key: u!.key, e: { ...p.e, deferred: undefined }, v: p.v })));
+  const opening = state.front.flatMap((u) => (u?.pending ?? []).filter((p) => p.e.deferred?.aura && (isEnemyDebuff(p.e.kind) || p.e.kind === 'enemyStatus') && p.wait <= 1).map((p) => ({ key: u!.key, e: { ...p.e, deferred: undefined }, v: p.v })));
   if (all) front.forEach((u, i) => { if (u) front[i] = { ...u, gauge: charge(u.npLv, u.gauge, all) }; });
   // Units whose retreat is due (Effect kind retreat) go to the end of the back
   // line, in slot order, unless alone on the field; the slot refills next wave.
@@ -1145,7 +1165,7 @@ export function nextWave(state: BattleState, quest: Quest, constants: Constants)
 }
 
 /** An enemy's traits plus our statuses on it (Chaldea: its buff traits too). */
-function hasTrait(enemy: Enemy, ts: readonly number[]): boolean {
+export function hasTrait(enemy: Enemy, ts: readonly number[]): boolean {
   return ts.some((t) => enemy.traits.includes(t) || !!enemy.status?.includes(t) || (t === ANY_DEBUFF && !!enemy.debuffs?.length));
 }
 
@@ -1158,6 +1178,14 @@ function absorbNp(front: Front, casterKey: string, most: number): void {
   });
   const i = front.findIndex((u) => u?.key === casterKey);
   if (i >= 0 && sum) front[i] = { ...front[i]!, gauge: charge(front[i]!.npLv, front[i]!.gauge, sum) };
+}
+
+/** How many times a buff counts (Effect.scale). */
+function times(s: NonNullable<Effect['scale']>, unit: Unit, enemy: Enemy): number {
+  const own = s.own ? unit.buffs.filter((b) => b.kind === 'traitBuff' && b.buffTraits?.some((t) => s.own!.includes(t))).length : 0;
+  // A status lists its own traits once each: one of them is enough to tell them apart.
+  const foe = s.foe ? (enemy.status ?? []).filter((t) => s.foe!.includes(t)).length : 0;
+  return Math.min(s.max, own + foe);
 }
 
 /** True when the buff counts for this card against this enemy. */
@@ -1179,8 +1207,10 @@ export function mods(unit: Unit, enemy: Enemy, card: Card): Mods {
   const rates = unit.buffs.filter((b) => b.kind === 'buffRate');
   for (const b of unit.buffs) {
     if (b.asClass && b.asClass !== classOf(unit)) continue;
+    if (b.whenState !== undefined && !unit.svt.traits.includes(b.whenState)) continue;
     if (b.kind === 'buffRate' || b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun' || b.kind === 'classRel' || b.kind === 'traitBuff' || b.kind === 'regainStar' || b.kind === 'regainNp' || b.kind === 'mcValueUp' || b.kind === 'mark' || b.kind === 'afterNp' || b.kind === 'deathUp' || b.kind === 'npShare' || b.kind === 'debuffUp' || b.kind === 'ownClass' || !buffApplies(b, enemy, card)) continue;
-    m[MOD_FIELD[b.kind]] += rates.length ? rated(b, rates) : b.value;
+    const v = b.scale ? { ...b, value: b.value * times(b.scale, unit, enemy) } : b;
+    m[MOD_FIELD[b.kind]] += rates.length ? rated(v, rates) : v.value;
   }
   return m;
 }

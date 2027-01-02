@@ -62,7 +62,7 @@ export function grantMost(svts: readonly Unit['svt'][], ces: readonly (readonly 
  */
 export function statusMost(svts: readonly Unit['svt'][], mc: CompactMC, traits: readonly number[]): number {
   const count = (es: readonly Effect[], times: number): number => es.reduce((a, e) =>
-    a + (e.kind === 'enemyStatus' && e.buffTraits?.some((t) => traits.includes(t)) ? times : 0) + (e.then ? count(e.then, times * 3) : 0), 0);
+    a + (e.kind === 'enemyStatus' && e.buffTraits?.some((t) => traits.includes(t)) ? times * (e.deferred?.turns ?? 1) : 0) + (e.then ? count(e.then, times * 3) : 0), 0);
   return count(mc.skills.flatMap((k) => k.effects), 2) + svts.reduce((a, v) => a + count([...v.passives, ...v.skills.flatMap(skillEffects)], 2)
     + count([...npsOf(v).flatMap((np) => np.extra), ...(v.supportNp?.extra ?? [])], 1), 0);
 }
@@ -237,8 +237,16 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
   /** How many enemies its NPs can hit on the turns before W, once a turn: as many as there are. */
   function struck(W: number): number {
     let n = 0;
-    for (let w = T; w < W; w++) n += w === T ? s.enemies.length : quest.waves[w]!.length;
+    for (let w = T; w < Math.min(W, quest.waves.length); w++) n += w === T ? s.enemies.length : quest.waves[w]!.length;
     return n;
+  }
+  /** How often a value can count at the most (Effect.scale, Effect.per). */
+  function mostTimes(e: Effect): number {
+    return (e.scale?.max ?? 1) * (e.per && e.kind !== 'gainNpPerEnemy' ? Math.max(...quest.waves.map((w) => w.length)) + (e.per.all ? MAX_NPS : 0) : 1);
+  }
+  /** What an afterNp gives on wave W at the most: its holder's own NP comes too late for itself, not for the others'. */
+  function given(x: Effect, W: number, e?: Effect): number {
+    return x.target === 'self' ? struck(W) : struck(W + 1) * (e?.target === 'ptAll' || e?.target === 'ptOther' ? MAX_NPS : 1);
   }
   /** The best of the classes it can have by then (ownClass). */
   function bestClass(u: Unit, en: Enemy): ReturnType<typeof affinity> {
@@ -297,11 +305,12 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
       const inBack = !s.front.includes(u);
       for (const b of u.buffs) {
         // A growing buff is worth its value after the W - T turn ends to come (at most).
-        const v = b.grow ? Math.min(b.grow.max, b.value + b.grow.add * (W - T)) : b.value;
+        const v = (b.grow ? Math.min(b.grow.max, b.value + b.grow.add * (W - T)) : b.value) * (b.scale?.max ?? 1);
         if (b.turns < 0 || inBack || b.turns >= W - T + 1) put(b, v);
       }
       // What its NPs give it from now to W (afterNp: once per enemy hit).
-      for (const b of u.buffs) if (b.kind === 'afterNp') for (const x of b.then ?? []) if (x.v.value > 0) put(x.e, x.v.value * struck(W));
+      for (const b of u.buffs) if (b.kind === 'afterNp') for (const x of b.then ?? []) if (x.v.value > 0 && x.e.target === 'self') put(x.e, x.v.value * struck(W));
+      for (const x of pool0) for (const b of x.buffs) if (b.kind === 'afterNp') for (const y of b.then ?? []) if (y.v.value > 0 && y.e.target !== 'self') (isEnemyDebuff(y.e.kind) ? putDebuff : put)(y.e, y.v.value * given(y.e, W));
       // Dormant auras (holder in the back) may wake up with the order change: counted.
       for (const b of u.dormant ?? []) put(b, b.value);
       const cond = c.fields?.length ? { ...s.cond, fieldTraits: [...s.cond.fieldTraits, ...c.fields] } : s.cond;
@@ -315,22 +324,22 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
           const lv = cu.skillLv[i] - 1;
           const n = uses(!rest || (slot >= 0 && rest.skill(slot, sk.num)), W, cu.cd[i], sk.cooldown[lv], cut);
           if (n === 0) continue;
-          for (const e of sk.after) if (reaches(e.target, cu.key, u)) for (const x of e.then!) { const v = (x.lv[lv] ?? x.lv[0])?.value ?? 0; if (v > 0 && (e.lv[lv]?.value ?? 0) > 0) put(x, v * n * struck(W)); }
+          for (const e of sk.after) for (const x of e.then!) if (x.target !== 'self' || reaches(e.target, cu.key, u)) { const v = (x.lv[lv] ?? x.lv[0])?.value ?? 0; if (v > 0 && (e.lv[lv]?.value ?? 0) > 0) (isEnemyDebuff(x.kind) ? putDebuff : put)(x, v * n * given(x, W, e)); }
           for (const e of sk.fx) {
-            const v0 = e.lv[lv]?.value ?? 0, v = (e.grow && v0 > 0 ? Math.max(v0, e.grow.max) : v0) * paid(e, W - T);
+            const v0 = e.lv[lv]?.value ?? 0, v = (e.grow && v0 > 0 ? Math.max(v0, e.grow.max) : v0) * paid(e, W - T) * mostTimes(e);
             if (v <= 0 || !effectActive(e, cond)) continue;
             if (reaches(e.target, cu.key, u)) put(e, v * n); else putDebuff(e, v * n);
           }
         }
         // Its NP on this turn, unless it cannot fire any more, and on each one to come.
         const shots = kit.nps.length || kit.npAfter.length ? W - T + (!rest || rest.mayFire(cu.key) ? 1 : 0) : 0;
-        if (shots) for (const e of kit.npAfter) if (reaches(e.target, cu.key, u)) for (const x of e.then!) { const v = Math.max(0, ...x.lv.map((y) => y.value)); if (v > 0) put(x, v * shots * struck(W)); }
+        if (shots) for (const e of kit.npAfter) for (const x of e.then!) if (x.target !== 'self' || reaches(e.target, cu.key, u)) { const v = Math.max(0, ...x.lv.map((y) => y.value)); if (v > 0) (isEnemyDebuff(x.kind) ? putDebuff : put)(x, v * shots * given(x, W, e)); }
         if (shots) for (const e of kit.nps) {
           const debuff = isEnemyDebuff(e.kind);
           if ((!debuff && (!reaches(e.target, cu.key, u) || e.target === 'ptOne')) || !effectActive(e, cond)) continue;
           let v = 0;
           for (const row of e.oc ?? [e.lv]) v = Math.max(v, row[cu.npLv - 1]?.value ?? 0);
-          if (v > 0) (debuff ? putDebuff : put)(e, v * shots * (e.perMc ?? 1) * paid(e, W - T));
+          if (v > 0) (debuff ? putDebuff : put)(e, v * shots * (e.perMc ?? 1) * paid(e, W - T) * mostTimes(e));
         }
       }
       for (const i of c.mcSources) {
