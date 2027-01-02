@@ -227,13 +227,14 @@ function bestTriangle(u: Unit, en: Enemy, base: number, pool: readonly Unit[]): 
       if (v !== undefined && v > t) t = v;
     }
   };
-  for (const b of [...u.buffs, ...(u.dormant ?? [])]) look(b.classRel);
+  for (const b of u.buffs) if (b.classRel) look(b.classRel);
+  for (const b of u.dormant ?? []) look(b.classRel);
   for (const cu of pool) for (const r of kitOf(cu.svt).rels) look(r);
   return t;
 }
 
-/** First wave that no explored line can clear, or null. rest: in the middle of a turn (after its order change, if any). */
-export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail | null {
+/** First wave that no explored line can clear, or null. rest: in the middle of a turn (after its order change, if any). room: filled with how much is missing on each wave, below 0 what there is to spare. */
+export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest, room?: number[]): BoundFail | null {
   const { quest } = c;
   const T = s.wave;
   const front = s.front.filter((u): u is Unit => u !== null);
@@ -250,6 +251,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
     // A unit that can die (selfDeath) lets back-line units in on later turns:
     // the whole party is the (optimistic) pool.
     if (missing > 0 && W > T && s.back.length && mayDie) missing = Math.min(missing, missingWith([...front, ...s.back], W, cut));
+    room?.push(missing);
     if (missing > 0) return { wave: W, missing };
   }
   return null;
@@ -303,7 +305,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
     const up1000 = mcUpMost([...s.front, ...s.back], W - T + 1);
 
     for (const u of shooters) {
-      const np = u.svt.np!;
+      const np = u.svt.np!, shifts = changesClass(u.svt);
       sum.fill(0);
       let rate = 0;
       const put = (x: Pick<Effect, 'kind' | 'cards' | 'opTraits' | 'hpBelow'> | Buff, v: number) => {
@@ -392,7 +394,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
       for (let i = 0; i < ne; i++) {
         const en = enemies[i]!, o = i * FIELDS;
         if (en.hp <= 0) continue;
-        const a = changesClass(u.svt) ? bestClass(u, en) : W === T && s.aff[affKey(u)] ? s.aff[affKey(u)][i]! : affinity(c.constants, u.svt, en);
+        const a = shifts ? bestClass(u, en) : W === T && s.aff[affKey(u)] ? s.aff[affKey(u)][i]! : affinity(c.constants, u.svt, en);
         const d = npDamage({
           atk: u.atk, mult, card: np.card, cardMod: up(sum[o + 1]!) + sum[o + RES]!, classAtk: a.classAtk, triangle: bestTriangle(u, en, a.triangle, pool),
           attribute: a.attribute, atkMod: up(sum[o]!), defMod: (noDef ? 0 : en.defUp ?? 0) - sum[o + DEF]!, npDmgMod: up(sum[o + 2]!) + sum[o + NP_RES]!, powerMod: up(sum[o + 3]!),
@@ -402,15 +404,20 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
         const slays = canSlay(np) && [1, 2, 3, 4, 5].some((oc) => deathChances(np, level, oc, en, sum[o + DEATH]!).some((p) => deathCounts(p, en)));
         for (let q = i * MAX_NPS, x = slays ? Math.max(d, en.hp) : d; q < (i + 1) * MAX_NPS; q++) if (x > tops[q]!) { const y = tops[q]!; tops[q] = x; x = y; }
       }
+      // Enough already: the others would only add to it.
+      if (!room) { const m = standing(); if (m <= 0) return m; }
     }
+    return standing();
 
-    let missing = 0;
-    for (let i = 0; i < ne; i++) {
-      if (enemies[i]!.hp <= 0) continue;
-      let best = last + taken;
-      for (let q = 0; q < hits[i]!; q++) best += tops[i * MAX_NPS + q]!;
-      missing = Math.max(missing, 1 - best / enemies[i]!.hp);
+    function standing(): number {
+      let missing = -Infinity;
+      for (let i = 0; i < ne; i++) {
+        if (enemies[i]!.hp <= 0) continue;
+        let best = last + taken;
+        for (let q = 0; q < hits[i]!; q++) best += tops[i * MAX_NPS + q]!;
+        missing = Math.max(missing, 1 - best / enemies[i]!.hp);
+      }
+      return missing;
     }
-    return missing;
   }
 }

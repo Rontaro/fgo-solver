@@ -10,7 +10,7 @@ import { ANY_DEBUFF, GUTS, PIERCE, RANK_UP, STATUS_TRAITS, SURE } from '../data/
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
 import { givesHp, takesHp } from '../engine/low-hp';
-import { CARD_BUFF, countsDebuffs, grantUp, tolDown, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isDebuff, isEnemyDebuff, bears, soleTarget, canNp, canSkill, ranksUp, copyOf, isHarmful, lacks, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
+import { CARD_BUFF, countsDebuffs, grantUp, tolDown, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isDebuff, isEnemyDebuff, bears, soleTarget, canNp, canSkill, ranksUp, copyOf, effectsUsed, hasTraits, isHarmful, lacks, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
 import { canSlay, fireNp, ignoresInvincible } from '../engine/np';
 import { npGainPerHit } from '../engine/npgain';
 import { cutUntil, damageBound, dotMost, grantMost, hpMost, mcUpMost, statusMost, usesUntil, forDamage, type BoundCtx } from './bound';
@@ -143,6 +143,33 @@ export class Keep {
   readonly runs = new Map<string, Search>();
   /** States remembered. */
   get size(): number { let n = 0; for (const x of this.runs.values()) n += x.size(); return n; }
+}
+/** Nodes spent after the first turn for each one in it (see worthOf). */
+const AFTER = 3;
+/** The best first, by `before`. */
+class Heap<T> {
+  private readonly all: T[] = [];
+  private readonly before: (a: T, b: T) => boolean;
+  constructor(before: (a: T, b: T) => boolean) { this.before = before; }
+  get size(): number { return this.all.length; }
+  push(x: T): void {
+    const a = this.all;
+    let i = a.push(x) - 1;
+    for (let up; i > 0 && this.before(x, a[up = (i - 1) >> 1]!); i = up) { a[i] = a[up]!; a[up] = x; }
+  }
+  pop(): T | undefined {
+    const a = this.all, top = a[0], x = a.pop();
+    if (!a.length || x === undefined) return top;
+    a[0] = x;
+    for (let i = 0; ;) {
+      let k = 2 * i + 1;
+      if (k >= a.length) break;
+      if (k + 1 < a.length && this.before(a[k + 1]!, a[k]!)) k++;
+      if (!this.before(a[k]!, x)) break;
+      a[i] = a[k]!; a[k] = x; i = k;
+    }
+    return top;
+  }
 }
 interface Search { run: (opts: SolveOptions) => SolveResult; size: () => number }
 export interface SolveStats {
@@ -378,24 +405,29 @@ export function solve(team0: readonly TeamMember[], mc0: CompactMC, mcLv: number
       { ...opts, onSolution: (x) => { if (real(x)) opts.onSolution?.(x); } });
     return { ...r, solutions: r.solutions.filter(real) };
   }
-  const t0 = performance.now();
-  const alone = soloPass(team, mc, mcLv, quest, constants, opts);
-  if (!alone) return solveWide(team, mc, mcLv, quest, constants, opts);
-  const left = opts.maxMs - (performance.now() - t0), max = opts.maxSolutions;
-  if (opts.cancel?.cancelled || left <= 0 || (max !== undefined && alone.solutions.length >= max)) return { ...alone, exhausted: false };
-  const seen = new Set(alone.solutions.map((x) => JSON.stringify(x.turns)));
-  const fresh = (x: Solution) => !seen.has(JSON.stringify(x.turns));
-  const r = solveWide(team, mc, mcLv, quest, constants, { ...opts, maxMs: left,
-    ...(max !== undefined && { maxSolutions: max }),
-    onSolution: (x) => { if (fresh(x)) opts.onSolution?.(x); } });
-  const solutions = [...alone.solutions, ...r.solutions.filter(fresh)].sort(compareSolutions).slice(0, max);
-  return { ...r, solutions, // What the whole team lacks, when every line was tried: with one attacker alone more is missing, and other things.
-    best: solutions.length ? null : r.best && (r.exhausted || !alone.best || further(r.best, alone.best)) ? r.best : alone.best,
-    stats: { ...r.stats, ms: performance.now() - t0 } };
+  const t0 = performance.now(), max = opts.maxSolutions, keep = opts.keep ?? new Keep();
+  const left = () => opts.maxMs - (performance.now() - t0), enough = () => max !== undefined && solutions.length >= max;
+  const seen = new Set<string>(), solutions: Solution[] = [];
+  const take = (r: SolveResult) => { for (const x of r.solutions) { const k = JSON.stringify(x.turns); if (!seen.has(k)) { seen.add(k); solutions.push(x); } } };
+  const fresh = { ...opts, keep, onSolution: (x: Solution) => { if (!seen.has(JSON.stringify(x.turns))) opts.onSolution?.(x); } };
+  let alone: SolveResult | null = null, r: SolveResult | null = null;
+  // One attacker, then everyone: first a look at each, then longer ones that go on from there.
+  for (const [solo, all] of ROUNDS) {
+    if (!alone?.exhausted) alone = soloPass(team, mc, mcLv, quest, constants, { ...fresh, ...(max !== undefined && { maxSolutions: max - solutions.length }) }, Math.min(left(), opts.maxMs * solo));
+    if (!alone) return solveWide(team, mc, mcLv, quest, constants, opts);
+    take(alone);
+    if (opts.cancel?.cancelled || left() <= 0 || enough()) break;
+    r = solveWide(team, mc, mcLv, quest, constants, { ...fresh, maxMs: Math.min(left(), opts.maxMs * all), ...(max !== undefined && { maxSolutions: max - solutions.length }) });
+    take(r);
+    if (r.exhausted || opts.cancel?.cancelled || left() <= 0 || enough()) break;
+  }
+  // What the whole team lacks, when every line was tried: with one attacker alone more is missing, and other things.
+  const best = solutions.length ? null : r?.best && (r.exhausted || !alone!.best || further(r.best, alone!.best)) ? r.best : alone!.best;
+  return { ...(r ?? alone!), solutions: solutions.sort(compareSolutions).slice(0, max), best, exhausted: !!r?.exhausted, stats: { ...(r ?? alone!).stats, ms: performance.now() - t0 } };
 }
 
-/** Share of the time for the one-attacker passes, and what each may take at most. */
-const SOLO_SHARE = 0.5, SOLO_MS = 10_000;
+/** Shares of the time: for the one-attacker passes, then for the whole team. And what one attacker may take at most in a round. */
+const ROUNDS = [[0.05, 0.05], [0.1, 0.2], [0.25, 1]] as const, SOLO_MS = 10_000;
 
 /**
  * First passes with one attacker: the others' NPs do not count, so every buff and charge goes to that one and there is
@@ -403,24 +435,26 @@ const SOLO_SHARE = 0.5, SOLO_MS = 10_000;
  * has an NP too (two Koyanskayas). Its clears are real clears: an NP that nobody fires changes nothing. Null when the
  * team has fewer than two attackers.
  */
-function soloPass(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants, opts: SolveOptions): SolveResult | null {
+function soloPass(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants, opts: SolveOptions, ms: number): SolveResult | null {
   const attacks = (m: TeamMember) => !!m.svt.np && !m.svt.np.noDamage && !m.svt.forms;
   const who = team.filter(attacks).sort((a, b) => soloPower(b) - soloPower(a));
   if (quest.waves.length < 2 || who.length < 2) return null;
-  const end = performance.now() + opts.maxMs * SOLO_SHARE;
+  const end = performance.now() + ms;
   // Checked again with the whole team, its NPs included.
   const real = (x: Solution) => simulate(team, mc, mcLv, quest, constants, x.turns).ok;
-  let out: SolveResult | null = null;
+  let out: SolveResult | null = null, all = true;
   for (const u of who.slice(0, 3)) {
     const left = Math.min(SOLO_MS, end - performance.now());
-    if (left <= 0) break;
+    if (left <= 0) { all = false; break; }
     const max = opts.maxSolutions === undefined ? undefined : opts.maxSolutions - (out?.solutions.length ?? 0);
     const r = solveWide(team.map((m) => (m === u || !attacks(m) ? m : { ...m, svt: { ...m.svt, np: null } })), mc, mcLv, quest, constants, { ...opts, maxMs: left, ...(max !== undefined && { maxSolutions: max }),
       onSolution: (x) => { if (real(x)) opts.onSolution?.(x); } });
     r.solutions = r.solutions.filter(real);
+    all &&= r.exhausted;
     out = out ? { ...r, solutions: [...out.solutions, ...r.solutions], best: r.best && out.best && !further(r.best, out.best) ? out.best : r.best ?? out.best } : r;
     if (opts.cancel?.cancelled || (opts.maxSolutions !== undefined && out.solutions.length >= opts.maxSolutions)) break;
   }
+  if (out) out.exhausted = all;
   return out;
 }
 /** Rough strength of a member's NP, to try the likely attacker first. */
@@ -443,7 +477,8 @@ function solveWide(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
     : m);
   const a = solveOnce(narrow, mc, mcLv, quest, constants, opts);
   const left = opts.maxMs - (performance.now() - t0);
-  if (a.solutions.length || !a.exhausted || left <= 0) return a;
+  // No time for the full search: not every line was tried.
+  if (a.solutions.length || !a.exhausted || left <= 0) return { ...a, exhausted: a.exhausted && a.solutions.length > 0 };
   const b = solveOnce(team, mc, mcLv, quest, constants, { ...opts, maxMs: left });
   return { ...b, best: b.best && a.best && !further(b.best, a.best) ? a.best : b.best ?? a.best, stats: { ...b.stats, ms: performance.now() - t0 } };
 }
@@ -554,7 +589,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     .flatMap((e) => (e.kind === 'enemyStatus' ? e.buffTraits ?? [] : [])).filter((t) => !STATUS_TRAITS.has(t)));
   // Enemy statuses some buff of the team checks (Effect.opTraits), wherever it comes from.
   const statusChecked = new Set(team.flatMap((m) => [...kitsOf(m).flatMap((v) => [...v.skills.flatMap(skillEffects), ...(v.np?.extra ?? []), ...(v.supportNp?.extra ?? []), ...v.passives]),
-    ...(m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : [])]).concat(mc.skills.flatMap((k) => k.effects)).flatMap((e) => [...(e.opTraits ?? []), ...(e.per?.traits ?? [])])
+    ...(m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : [])]).concat(mc.skills.flatMap((k) => k.effects)).flatMap((e) => [...(e.opTraits ?? []), ...(e.per?.traits ?? []), ...(e.inState !== undefined ? [e.inState] : [])])
     // ... or some NP hits harder for (Locusta: each poison).
     .concat(kits.flatMap((v) => npsOf(v)).flatMap((np) => [...(np.state ? [np.state.trait] : []), ...(np.sum?.onEnemy ? np.sum.traits : [])]))
     .concat(kits.flatMap((v) => npsOf(v)).flatMap((np) => np.seTraits ?? []))
@@ -575,13 +610,15 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     const cut = hasShorten ? shortenLeft(s, moves) : 0;
     const cooling = (m: Move) => m.kind === 'skill' && onCooldown(s, m) && (s.front[m.slot]?.cd[m.num - 1] ?? 0) <= cut;
     // A skill the shortens left can bring back in the turn it is used: twice this turn (Space Ereshkigal S1). Not one that cuts cooldowns itself (cutUntil).
-    const many = cut >= 3 && cutLeft(s) < Infinity;
+    const many = cut >= 2 && cutLeft(s) < Infinity;
     const twice = (m: Move) => {
       if (!many || m.kind !== 'skill' || onCooldown(s, m) || has(s, m, 'shortenSkill')) return false;
       const u = s.front[m.slot], k = u?.svt.skills.find((x) => x.num === m.num);
       return !!u && !!k && k.cooldown[u.skillLv[m.num - 1]! - 1]! - (u.reload && !((u.reloaded ?? 0) & (1 << (m.num - 1))) ? 1 : 0) <= cut;
     };
-    const key = s.front.map((u, slot) => (u ? `${u.key}${u.svt.form === 'high' ? 'H' : ''}${cut ? [1, 2, 3].map((num) => { const m: Move = { kind: 'skill', slot, num: num as 1 | 2 | 3 }; return cooling(m) ? 1 : twice(m) ? 2 : 0; }).join('') : ''}` : '-')).join('/');
+    // Skill Reload (append 5) is for its first skills only, fewer than it has ready: which ones, when a cut could bring one back.
+    const spare = (u: Unit | null | undefined) => hasShorten && !!u?.reload && u.reload < u.cd.filter((c, i) => c === 0 && !((u.reloaded ?? 0) & (1 << i))).length;
+    const key = s.front.map((u, slot) => (u ? `${u.key}${u.svt.form === 'high' ? 'H' : ''}${spare(u) ? 'R' : ''}${cut ? [1, 2, 3].map((num) => { const m: Move = { kind: 'skill', slot, num: num as 1 | 2 | 3 }; return cooling(m) ? 1 : twice(m) ? 2 : 0; }).join('') : ''}` : '-')).join('/');
     let o = orders.get(key);
     if (!o) {
       // Its own caster's sealing skill gives the trait it asks for (Cnoc na Riabh S1 after S2, which seals the allies).
@@ -610,8 +647,12 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
           ...l.filter((m) => givesTrait(s, m)),
           ...l.filter((m) => !givesTrait(s, m) && has(s, m, 'gainNp')), ...l.filter((m) => !givesTrait(s, m) && !has(s, m, 'gainNp')),
         ]; }),
+        // The ones left without the reload, after those it was for (one that cuts cooldowns too).
+        ...[true, false].flatMap((cuts) => moves.filter((m) => m.kind === 'skill' && !late(m) && !mcUp(m) && spare(s.front[m.slot]) && has(s, m, 'shortenSkill') === cuts)),
         // What asks for a trait one of those gives, after it (Moriarty S2, which needs stars, then S3): tried again.
         ...plain.filter((m) => !spends(s, m) && effectsOf(s, m).some((e) => e.holderTraits && plain.some((x) => spends(s, x) && effectsOf(s, x).some((g) => g.target !== 'enemy' && g.target !== 'enemyAll' && g.buffTraits?.some((t) => e.holderTraits!.includes(t)))))),
+        // Its own charge after what would throw it away, tried before the cuts too, which bring it back (U-Olga Marie S2, then S1).
+        ...(hasShorten ? moves.filter((m) => refills(m) && !cooling(m) && !seals(s, m) && !afterSeal(m)) : []),
         ...moves.filter((m) => !late(m) && has(s, m, 'shortenSkill') && !mcUp(m)),
         ...asks,
         ...moves.filter((m) => refills(m) && !cooling(m) && !seals(s, m) && !afterSeal(m)),
@@ -759,9 +800,11 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     }
     return h;
   };
-  // Deferred effects still to run before the last wave's NPs (the others never matter).
+  // Deferred effects still to run before the last wave's NPs (the others never matter). On one without an NP, those that change
+  // when it can use its skills, or whether it is there.
+  const ACTS = new Set<Effect['kind']>(['shortenSkill', 'selfDeath', 'retreat', 'stun', 'sealSkill']);
   const pendingHash = (u: Unit, wave: number) => u.pending
-    .filter((p) => (wave + p.wait <= lastWave || (p.e.kind === 'stun' && u.buffs.some((b) => b.whenState === ANY_DEBUFF))) && (p.e.deferred?.aura || u.svt.np || u.svt.supportNp || p.e.kind === 'shortenSkill'))
+    .filter((p) => (wave + p.wait <= lastWave || (p.e.kind === 'stun' && u.buffs.some((b) => b.whenState === ANY_DEBUFF))) && (p.e.deferred?.aura || u.svt.np || u.svt.supportNp || ACTS.has(p.e.kind)))
     .map((p) => intern(`${p.e.kind},${p.v.value},${p.v.turns},${p.v.count},${p.wait},${p.times},${p.e.cards?.join('') ?? ''},${p.e.opTraits?.join('.') ?? ''},${p.e.rateOf ?? ''},${p.e.buffTraits ?? ''}${p.e.deferred?.aura ? '@' : ''}`))
     .sort((x, y) => x - y).join('.');
   // Per wave: the normalisation above depends on it.
@@ -781,7 +824,12 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     if (h === undefined) {
       h = `${buildOf.get(u.key)}${u.svt.form === 'low' ? 'L' : ''}:${capCd(u.cd[0], wave, cut)},${capCd(u.cd[1], wave, cut)},${capCd(u.cd[2], wave, cut)}`;
       if ((u.svt.np || u.svt.supportNp) && firesFrom(u.key, wave)) h += `:${u.gauge}:${buffsHash(u, wave)}`;
-      else if (gaugeTaken) h += `:${u.gauge}`;
+      else {
+        if (gaugeTaken) h += `:${u.gauge}`;
+        // Whether a death of its own (or from an ally) would take it away.
+        const guts = mayLeave ? u.buffs.filter((b) => b.kind === 'mark' && b.buffTraits?.includes(GUTS)) : [];
+        if (guts.length) h += `:u${guts.map((b) => (b.turns < 0 ? -1 : Math.min(b.turns, left(wave)))).sort().join('.')}`;
+      }
       if (u.formLeft && u.formLeft <= left(wave)) h += `:f${u.formLeft}`;
       if (u.npPick) h += `:n${u.npPick.pick}${u.npPick.turns < 0 ? -1 : Math.min(u.npPick.turns, left(wave))}`;
       // Seals / stuns and HP matter on any unit (they block its skills / NP).
@@ -868,6 +916,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const memo = new Map<string, number>();
   /** Skill/MC steps on the current path (NPs excluded). */
   let acts = 0;
+  /** The ends of the first turn still to go on from, best first (a heap), and the nodes spent after it. */
+  const ends = new Heap<End>((a, b) => a.worth > b.worth);
+  let inner = 0;
   const visit = (key: string): boolean => {
     const m = memo.get(key);
     if (m !== undefined && m <= acts) { stats.memoHits++; return false; }
@@ -1019,7 +1070,11 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     }
     if (!relevant) return null;
     if (!needTarget) return [undefined];
-    if (targets.size) return [...targets];
+    // A death that lets the back line in, and a guts that would stop it: also on somebody it does nothing for (Habetrot S3).
+    const none = targets.size && targets.has(caster ?? '') && effects.some((e) => e.kind === 'selfDeath' && e.deferred) ? s.front.find((u) => u && !targets.has(u.key)) : null;
+    if (targets.size) return [...targets, ...(none ? [none.key] : [])];
+    // All the one chosen gets is a loss (Ryougi Shiki S3: 10% NP less): whose, is worth trying.
+    if (effects.some((e) => e.target === 'ptOne' && isHarmful(e))) return s.front.flatMap((u) => (u ? [u.key] : []));
     return [s.front.find((u) => u)!.key];
   }
 
@@ -1186,14 +1241,19 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     if (!s.swapped && s.back.length > 0 && swapMcs.some((i) => s.mcCd[i] === 0)) {
       for (let fi = 0; fi < s.front.length && !stop; fi++) {
         if (!s.front[fi]) continue;
-        const order = orderFor(s), shuts = (m: Move) => m.kind === 'skill' && m.slot === fi && !onCooldown(s, m) && effectsOf(s, m).some((e) => (e.kind === 'sealSkill' || e.kind === 'stun') && !e.deferred && e.target !== 'self' && e.target !== 'enemy' && e.target !== 'enemyAll');
-        const shut = order.some(shuts);
+        const order = orderFor(s), sealer = (m: Move) => m.kind === 'skill' && !onCooldown(s, m) && effectsOf(s, m).some((e) => (e.kind === 'sealSkill' || e.kind === 'stun') && !e.deferred && e.target !== 'self' && e.target !== 'enemy' && e.target !== 'enemyAll');
+        const shuts = (m: Move) => m.kind === 'skill' && m.slot === fi && sealer(m), stays = (m: Move) => s.wave !== lastWave && m.kind === 'skill' && m.slot !== fi && sealer(m)
+          && effectsOf(s, m).some((e) => e.kind === 'sealSkill' && e.lv.some((v) => v.turns !== 1));
+        const shut = order.some(shuts), shutBy = order.some(stays);
         for (let bi = 0; bi < s.back.length && !stop; bi++) {
+          // One who stays seals the others: before the swap too, and the one who comes in can use its skills.
+          if (shutBy) outNode(s, fi, bi, 0, order, order.filter((m) => m.kind === 'skill' || mayReturn(s, fi, bi)), { is: stays, id: 'T' });
+          if (stop) break;
           if (!shut) { outNode(s, fi, bi, 0); continue; }
           // It can seal the others (Cnoc na Riabh S2): the swap without that, then with it, once they have used their own skills.
           const back = mayReturn(s, fi, bi);
           outNode(s, fi, bi, 0, order, [...order.filter((m) => m.kind === 'skill' && m.slot === fi && !shuts(m)), ...(back ? order.filter((m) => m.kind === 'mc' || m.slot !== fi) : [])]);
-          if (!stop) outNode(s, fi, bi, 0, order, order.filter((m) => m.kind === 'skill' || back), shuts);
+          if (!stop) outNode(s, fi, bi, 0, order, order.filter((m) => m.kind === 'skill' || back), { is: shuts, id: 'S' });
         }
       }
     }
@@ -1214,20 +1274,22 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   };
   const mayReturn = (s: BattleState, fi: number, bi: number) => mayLeave && s.wave !== lastWave && !!(s.front[fi]!.svt.np ?? s.front[fi]!.svt.supportNp)
     && [...s.front.filter((u, i): u is Unit => !!u && i !== fi), s.back[bi]!].filter(leaves).length > bi;
+  /** Who seals the others before the swap: the skill, and the letter that tells its list apart in the memo (S the one going out, T one who stays). */
+  type Sealer = { is: (m: Move) => boolean; id: 'S' | 'T' };
   /**
    * Swapping turn: use/skip over the outgoing unit's skills (and, when it may
    * return, over what the others can give it), then the swap, then the full recursion.
    */
   function outNode(s: BattleState, fi: number, bi: number, k: number, order = orderFor(s),
     list: readonly Move[] = [...order.filter((m) => m.kind === 'skill' && m.slot === fi), ...(mayReturn(s, fi, bi) ? order.filter((m) => m.kind === 'mc' || m.slot !== fi) : order.filter(asksOut(s, fi, bi)))],
-    shuts?: (m: Move) => boolean): void {
+    shuts?: Sealer): void {
     if (tick()) return;
-    const key = `${lastKey(s)}O${shuts ? 'S' : ''}${fi}${bi}${k}${orderMatters ? `o${orderIds.get(order)}` : ''}${stateHash(s, false)}`;
+    const key = `${lastKey(s)}O${shuts?.id ?? ''}${fi}${bi}${k}${orderMatters ? `o${orderIds.get(order)}` : ''}${stateHash(s, false)}`;
     if (!visit(key)) return;
     outBody(s, fi, bi, k, order, list, shuts);
     leave(key);
   }
-  function outBody(s: BattleState, fi: number, bi: number, k: number, order: Move[], list: readonly Move[], shuts?: (m: Move) => boolean): void {
+  function outBody(s: BattleState, fi: number, bi: number, k: number, order: Move[], list: readonly Move[], shuts?: Sealer): void {
     const last = s.wave === lastWave;
     if (k === list.length) {
       for (const o of swapOptions(s, fi, bi, last)) {
@@ -1246,7 +1308,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         ? expand(s, m, last).filter((o) => o.step.target === undefined || o.step.target === out) : [];
     const next = (x: BattleState) => outNode(x, fi, bi, k + 1, order, list, shuts);
     // The seal itself: the lines without it are those of the other list.
-    if (shuts?.(m)) for (const o of options) { if (stop) return; cur().push(o.step); acts++; next(o.state); cur().pop(); acts--; }
+    if (shuts?.is(m)) for (const o of options) { if (stop) return; cur().push(o.step); acts++; next(o.state); cur().pop(); acts--; }
     else branch(s, options, last, next);
   }
 
@@ -1413,7 +1475,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const x = steps[i];
       const sk = x.kind === 'mc' ? mc.skills[x.num! - 1] : s.front.find((u) => u?.key === x.unit)?.svt.skills.find((k) => k.num === x.num);
       // Star effects count only when stars matter (then the step is not pure charge).
-      if (!sk || x.opt || sk.atZero || (s.lowHp && takesHp(sk)) || !sk.effects.every((e) => (e.kind === 'gainNp' && !e.deferred && !e.byStars) || (!starsMatter && (e.kind === 'gainStar' || e.kind === 'regainStar')))) continue;
+      const fx = sk && effectsUsed(sk as Skill, x);
+      if (!sk || !fx || x.opt || sk.atZero || (s.lowHp && takesHp(sk)) || !fx.every((e) => (e.kind === 'gainNp' && !e.deferred && !e.byStars) || (!starsMatter && (e.kind === 'gainStar' || e.kind === 'regainStar')))) continue;
       const caster = x.kind === 'mc' ? null : s.front.find((u) => u?.key === x.unit)!;
       const idx = caster ? caster.skillLv[x.num! - 1] - 1 : mcIdx;
       if (s.wave + sk.cooldown[idx] < quest.waves.length || (caster && mute(caster))) continue;
@@ -1421,7 +1484,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const wasted = s.front.every((u) => {
         if ((!u?.svt.np && !u?.svt.supportNp) || !firesFrom(u.key, s.wave)) return true;
         let g = 0;
-        for (const e of sk.effects) {
+        for (const e of fx) {
           if (e.kind !== 'gainNp') continue;
           const v = Math.trunc((e.lv[idx]?.value ?? 0) * up / 1000);
           if (e.target === 'ptAll' || (e.target === 'ptOne' && x.target === u.key) ||
@@ -1655,7 +1718,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       // The line without X is explored first (skip first). Not cached: it did
       // not clear, or a memo hit cut it short; either way, no prune (safe).
       let w = clears.get(stepsKey(steps, i));
-      if (!w) continue;
+      if (!w || fades(w, x)) continue;
       w = tryStep(w, x, mc, mcLv) ?? undefined;
       if (!w) continue;
       if (!sameGauges(w, end)) continue; // cheap reject before hashing
@@ -1707,6 +1770,11 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   // Gauge of units with a damaging NP (the others are not hashed either).
   const sameGauges = (a: BattleState, b: BattleState) =>
     a.front.every((u, i) => !u || (!gaugeTaken && !u.svt.np && !u.svt.supportNp) || !firesFrom(u.key, a.wave) || u.gauge === b.front[i]?.gauge);
+  /** Whether a step asks for a trait somebody has until this turn's end only (Tezcatlipoca S1 after a guts for a turn from the Mystic Code): next turn it would do less. */
+  function fades(s: BattleState, x: Step): boolean {
+    const sk = x.kind === 'mc' ? mc.skills[x.num! - 1] : s.front.find((u) => u?.key === x.unit)?.svt.skills.find((k) => k.num === x.num);
+    return !!sk && effectsUsed(sk as Skill, x).some((e) => !!e.holderTraits && s.front.some((u) => !!u && hasTraits(u, e.holderTraits!) && !hasTraits({ ...u, buffs: u.buffs.filter((b) => b.turns !== 1) }, e.holderTraits!)));
+  }
   /** Whether the skill a step used has a deferred effect. */
   // Also true for a skill with a demerit (isHarmful): using it a turn later is
   // not "at least as good" (the demerit lasts into later turns).
@@ -1717,7 +1785,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     if (x.opt) return true;
     const u = x.kind === 'mc' ? null : [...s.front, ...s.back].find((v) => v?.key === x.unit)!;
     const sk = u ? u.svt.skills.find((k) => k.num === x.num) : mc.skills[x.num! - 1];
-    return (!!s.lowHp && !!sk?.hp?.length) || !!sk?.atZero || !!sk?.effects.some((e) => e.deferred || isHarmful(e) || e.kind === 'cleanse' || !!e.rank || !!e.dish || e.kind === 'feed' || e.fed !== undefined || !!e.byStars || e.grow || e.kind === 'regainNp' || (starsMatter && e.kind === 'regainStar'));
+    return (!!s.lowHp && !!sk?.hp?.length) || !!sk?.atZero || !!sk && effectsUsed(sk as Skill, x).some((e) => e.deferred || isHarmful(e) || e.kind === 'cleanse' || !!e.rank || !!e.dish || e.kind === 'feed' || e.fed !== undefined || !!e.byStars || e.grow || e.kind === 'regainNp' || (starsMatter && e.kind === 'regainStar'));
   }
   /**
    * A skill that puts its target to sleep at this turn's end (Oberon S3),
@@ -1761,7 +1829,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const sk = u?.svt.skills.find((k) => k.num === x.num);
       if (!u || !sk || !sk.effects.some((e) => e.kind === 'stun' && e.deferred && e.target === 'ptOne')) continue;
       const idx = u.skillLv[x.num! - 1] - 1;
-      if (sk.effects.every((e) => e.deferred || (e.target === 'ptOne' && e.lv[idx].turns === 1))) out.push(x.target);
+      if (effectsUsed(sk, x).every((e) => e.deferred || (e.target === 'ptOne' && e.lv[idx].turns === 1))) out.push(x.target);
     }
     return out;
   }
@@ -1776,9 +1844,39 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     if (s.wave === lastWave) { found(); return; }
     turnClears[turnClears.length - 1].set(stepsKey(cur(), -1), s);
     if (prune && (swapDelayed(s) || delayDominated(s) || idleSleeper(s) || sleeperDominated(s))) { stats.delayPrunes++; return; }
-    path.push([]);
-    turnNode(nextWave(endTurn(s), quest, constants));
-    path.pop();
+    const x = nextWave(endTurn(s), quest, constants);
+    if (s.wave > 0 || lastWave < 2) { path.push([]); turnNode(x); path.pop(); return; }
+    // The best ends of the first turn first: as many nodes after it as in it.
+    ends.push({ s: x, turn: cur().slice(), acts, worth: worthOf(x), clears: turnClears[0]!, start: turnStarts[0]! });
+    while (ends.size && !stop && inner <= AFTER * (stats.nodes - inner)) goOn();
+  }
+
+  /** The ends of the first turn still to go on from (Ends): most of the time of a long search goes into the turns after it. */
+  interface End { s: BattleState; turn: Step[]; acts: number; worth: number; clears: Map<string, BattleState>; start: BattleState }
+  /** Goes on from the best end there is. */
+  function goOn(): void {
+    const e = ends.pop()!, was = { path: path.splice(0), starts: turnStarts.splice(0), clears: turnClears.splice(0), acts }, from = stats.nodes;
+    path.push(e.turn, []); turnStarts.push(e.start); turnClears.push(e.clears); acts = e.acts;
+    turnNode(e.s);
+    path.splice(0, path.length, ...was.path); turnStarts.splice(0, turnStarts.length, ...was.starts); turnClears.splice(0, turnClears.length, ...was.clears); acts = was.acts;
+    inner += stats.nodes - from;
+    if (stop) ends.push(e);
+  }
+  /** How promising the start of a turn is: damage and charge to spare on the waves to come (only an order to try them in). */
+  function worthOf(s: BattleState): number {
+    const room: number[] = [];
+    damageBound(s, boundCtx, undefined, room);
+    return 2e-4 * chargeAhead(s).reduce((a, b) => a + b, 0) + 1.5 * Math.log(Math.max(0.01, 1 - Math.max(...room))) + 1.8 * s.mcCd.filter((c) => c === 0).length - (s.swapped ? 2.2 : 0);
+  }
+  function chargeAhead(s: BattleState): number[] {
+    const units = unitsOf(s), cut = cutLeft(s);
+    return units.map((u) => {
+      if (!u.svt.np || u.svt.np.noDamage) return 0;
+      let got = u.gauge;
+      for (const c of units) for (const k of c.svt.skills) { const lv = c.skillLv[k.num - 1]! - 1, n = usesUntil(s.wave, lastWave, c.cd[k.num - 1]!, k.cooldown[lv]!, cut); if (n) got += n * chargeTo(skillEffects(k), lv, c.key, u); }
+      mc.skills.forEach((k, i) => { if (usesUntil(s.wave, lastWave, s.mcCd[i]!, k.cooldown[mcIdx]!, 0)) got += chargeTo(k.effects, mcIdx, null, u); });
+      return got;
+    });
   }
 
   // --- solutions ---------------------------------------------------------
@@ -1903,7 +2001,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
 
   /**
    * A line reached the end. maxSolutions keeps the first N distinct solutions
-   * in DFS order (skip first, so lines with fewer actions tend to come early),
+   * met (skip first, so lines with fewer actions tend to come early; the best ends of the first turn first),
    * not the best N: the returned list is sorted, but a better solution may lie
    * in the part of the tree left unexplored.
    */
@@ -1952,7 +2050,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     stats = { nodes: 0, memoHits: 0, memoSize: 0, npFires: 0, boundPrunes: 0, delayPrunes: 0, rawSolutions: 0, replayFailures: 0, skippedLines: 0, ms: 0 };
     path.length = turnStarts.length = turnClears.length = 0;
     path.push([]);
+    inner = 0;
     turnNode(initBattle(team, mc, mcLv, quest, constants));
+    while (ends.size && !stop) goOn();
     solutions.sort(compareSolutions);
     stats.memoSize = memo.size;
     stats.ms = performance.now() - t0;

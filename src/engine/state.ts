@@ -255,6 +255,9 @@ export const MAX_STARS = 99;
 /** A skill's effects plus those of its star option and of every choice (Skill.starOption, options): what it can do at best. */
 export const skillEffects = (k: Skill): readonly Effect[] => (k.starOption ? [...k.effects, ...k.starOption.effects]
   : k.options ? [...k.effects, ...k.options.flatMap((o) => o.effects)] : k.effects);
+/** What a skill does as it was used: with its star option (opt) or its choice (pick). */
+export const effectsUsed = (k: Skill, x: { opt?: boolean; pick?: string }): readonly Effect[] =>
+  (x.opt && k.starOption ? [...k.effects, ...k.starOption.effects] : k.options && x.pick !== undefined ? [...k.effects, ...(k.options.find((o) => o.pick === x.pick)?.effects ?? [])] : k.effects);
 /** base: the field traits without the ones held by a unit (Buff.addTraits), kept only while one is. */
 export interface QuestCond { readonly fieldTraits: readonly number[]; readonly eventId: number; readonly base?: readonly number[]; }
 export interface TeamMember {
@@ -457,7 +460,12 @@ export const OWN_CLASSES: ReadonlySet<string> = new Set(['saber', 'archer', 'lan
 /** The class it attacks with. */
 export const classOf = (u: Pick<Unit, 'svt' | 'buffs'>): string => u.buffs.reduce((c, b) => b.className ?? c, u.svt.className);
 /** Some skill of it changes its class (ownClass). */
-export const changesClass = (svt: CompactServant): boolean => svt.skills.some((k) => k.effects.some((e) => e.kind === 'ownClass'));
+const shifters = new WeakMap<Unit['svt'], boolean>();
+export const changesClass = (svt: Unit['svt']): boolean => {
+  let r = shifters.get(svt);
+  if (r === undefined) shifters.set(svt, r = svt.skills.some((k) => k.effects.some((e) => e.kind === 'ownClass')));
+  return r;
+};
 /** The unit may fire its NP (no NP seal / stun on it). */
 export const canNp = (u: Unit): boolean => !u.buffs.some((b) => b.kind === 'sealNp' || b.kind === 'stun');
 /** The unit may use skills, and its cooldowns tick (no skill seal / stun on it). */
@@ -754,6 +762,7 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     };
     const tries = (ei: number): boolean => {
       if (e.opTraits && !hasTrait(es[ei], e.opTraits)) return false;
+      if (e.inState !== undefined && !es[ei].status?.includes(e.inState)) return false;
       const up = caster ? grantUp(caster, es[ei], e) : 0, rate = v.rate ?? e.rate;
       const { tries: n, fails = 0 } = es[ei];
       if (n === undefined) return debuffLands(es[ei], e, up, rate);

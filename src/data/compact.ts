@@ -746,7 +746,11 @@ function inState(f: any, funcs: any[]): any {
   const by = funcs.slice(0, funcs.indexOf(f)).find((g) => g.funcTargetType === f.funcTargetType && g.funcTargetTeam !== 'player' && g.buffs?.[0]?.vals?.some((v: any) => v.id === t.id)
     && !g.functvals?.length && g.svals?.length === f.svals?.length && g.svals.every((v: any, i: number) => (v.Rate ?? 1000) >= 1000 && !isChancy(v)
       && (f.svals[i].Count === 1 || (!g.buffs[0].script?.DamageRelease && (v.Turn ?? -1) >= (f.svals[i].Turn ?? 99)))));
-  if (!by) return f;
+  if (!by) {
+    // For a shorter while, or on some of them only (Mata Hari S2: charmed, males): on those the state is on (Effect.inState).
+    const on = funcs.slice(0, funcs.indexOf(f)).some((g) => g.funcTargetType === f.funcTargetType && g.funcTargetTeam !== 'player' && g.buffs?.[0]?.vals?.some((v: any) => v.id === t.id));
+    return on ? { ...f, buffs: [{ ...b, script: {} }, ...f.buffs.slice(1)], inState: t.id } : f;
+  }
   return { ...f, buffs: [{ ...b, script: {} }, ...f.buffs.slice(1)], beside: by.buffs[0].vals.map((v: any) => v.id) };
 }
 
@@ -1678,6 +1682,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     if (asClass) e.asClass = asClass;
     if (whenState !== undefined) e.whenState = whenState;
     if (f0.beside) e.beside = f0.beside;
+    if (f0.inState) e.inState = f0.inState;
     if (byAllies.allies) e.allies = byAllies.allies;
     if (byAllies.near) e.near = true;
     if (foe) { if (!isFoeKind(c.kind)) { drop('cond:' + c.kind); continue; } e.opTraits = foe; }
