@@ -1,7 +1,7 @@
 /*
  * Small things a few kits count on. Values: Atlas Academy JP (nice_servant, nice_equip, skill level 10), the effects as the
  * in-game texts tell them: Frankenstein (Saber) S1, Ibaraki-Douji S2, and the bond CEs of Aoko (2048), Captain Nemo (1312)
- * and Murasaki Shikibu (1893).
+ * and Aesc (1893).
  */
 import { describe, expect, it } from 'vitest';
 import castoriaRaw from '../../test/fixtures/castoria.json';
