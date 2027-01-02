@@ -3,7 +3,7 @@
  * buffs or NPs check (Atlas upDamageIndividuality ckOpIndv: "damage up vs [Burned]
  * enemies"): burn, poison, curse, charm, skill seal, immobilize, confusion,
  * terror, pigify (checked by nothing, but some enemies are immune to it), bound,
- * death resist down. An enemy-targeted status carrying one of
+ * death resist down, electric corrosion (10052: Frankenstein (Saber) S1). An enemy-targeted status carrying one of
  * them is recorded on the enemy (Enemy.status, EffectKind enemyStatus), and a
  * buff's opTraits match the enemy's traits or its status (Chaldea: the
  * opponent's traits plus its buff traits).
@@ -24,4 +24,4 @@ export const PIERCE = 3059;
  */
 export const SURE = { 200: 990200, 400: 990400 } as const;
 export const ANY_DEBUFF = 3005;
-export const STATUS_TRAITS: ReadonlySet<number> = new Set([ANY_DEBUFF, 3010, 3011, 3012, 3015, 3025, 3026, 3039, 3045, 3047, 3049, 3052, 3087]);
+export const STATUS_TRAITS: ReadonlySet<number> = new Set([ANY_DEBUFF, 3010, 3011, 3012, 3015, 3025, 3026, 3039, 3045, 3047, 3049, 3052, 3087, 10052]);

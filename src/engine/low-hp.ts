@@ -7,7 +7,7 @@
  * in the party gives such a buff (BattleState.lowHp).
  */
 import type { CompactMC, CompactServant, Effect, HpChange } from '../data/types';
-import { hasLowHp } from '../data/low-hp';
+import { asksLowHp, hasLowHp } from '../data/low-hp';
 import type { TeamMember, Unit } from './state';
 
 /** More HP than it ever gets from Command Cards, CEs, class score: a loss weighs less the more there is. */
@@ -19,7 +19,7 @@ export function hpAt(svt: CompactServant, lv: number): number {
 }
 
 /** Followed for this party: somebody gives a buff for low HP, something of ours takes HP, and nobody heals by itself from the start. */
-export const tracksHp = (team: readonly TeamMember[], mc: CompactMC): boolean => team.some((m) => hasLowHp(m.svt))
+export const tracksHp = (team: readonly TeamMember[], mc: CompactMC): boolean => team.some((m) => hasLowHp(m.svt) || asksLowHp(m.ceMlb ? m.ce?.effectsMlb : m.ce?.effects))
   && (mc.skills.some(takesHp) || team.some((m) => m.ce?.bleeds) || team.some((m) => m.svt.skills.some((k) => takesHp(k) || k.effects.some(kills)) || [m.svt.np, m.svt.supportNp].some((np) => np?.extra.some(kills)) || [m.svt.np, m.svt.supportNp].some((np) => np && takesHp(np))))
   && !team.some((m) => m.svt.mends || m.ce?.mends);
 /** A death a guts may follow. */

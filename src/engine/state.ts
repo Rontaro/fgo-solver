@@ -910,7 +910,7 @@ export function initBattle(party0: readonly TeamMember[], mc0: CompactMC, mcLv: 
     if (!Number.isFinite(m.fou) || m.fou < 0) throw new Error(`${what('fou')} must be a finite number >= 0: ${m.fou}`);
     if (m.ce) inRange(m.ceLv, 1, m.ce.atkGrowth.length, what('ceLv'));
 
-    const buffs: Buff[] = [];
+    const buffs: Buff[] = [], pending: Pending[] = [];
     let hpLost = 0;
     let gauge = m.append2Lv > 0 ? m.svt.append2[m.append2Lv - 1] : 0;
     // Passives and CEs use index 0. Those for the party, or that need their owner on the field, are applied below.
@@ -951,14 +951,16 @@ export function initBattle(party0: readonly TeamMember[], mc0: CompactMC, mcLv: 
         if (e.target === 'self' || e.target === 'ptAll' || e.target === 'ptOther') party.push({ e, v, holder: m.key, castBlocked });
         continue;
       }
-      if (e.kind === 'gainNp') gauge = charge(m.npLv, gauge, v.value);
+      // At every turn end, from this one on (Aoko's bond CE).
+      if (e.deferred) { if (!castBlocked) pending.push({ e, v, wait: 1, times: e.deferred.turns }); }
+      else if (e.kind === 'gainNp') gauge = charge(m.npLv, gauge, v.value);
       // An entry trigger's buff is an ordinary (removable) buff, as in game.
       else if (isBuffKind(e.kind) && keeps(svt, e) && !castBlocked) buffs.push(e.entry ? toBuff(e, e.kind, v) : { ...toBuff(e, e.kind, v), passive: true });
     }
     return {
       key: m.key, svt, lv: m.lv, npLv: m.npLv, skillLv: [...m.skillLv],
       atk: m.svt.atkGrowth[m.lv - 1] + m.fou + (m.grand ? GRAND_ATK : 0) + (m.ce ? m.ce.atkGrowth[m.ceLv - 1] : 0),
-      gauge, cd: startCd(svt, m.skillLv), buffs, pending: NO_PENDING,
+      gauge, cd: startCd(svt, m.skillLv), buffs, pending: pending.length ? pending : NO_PENDING,
       ...(reload > 0 && { reload, reloaded: 0 }),
       ...(m.svt.hp && { hp: Math.max(1, m.svt.hp[m.lv - 1] - hpLost) }),
       ...(m.svt.points && !m.support && { points: Math.min(m.svt.points.phases.at(-1)!, (m.bond5 ? m.svt.points.bond : 0) + start.reduce((n, e) => n + (e.kind === 'points' && e.gauge === m.svt.points!.id ? e.lv[0]!.value : 0), 0) + (mi < 3

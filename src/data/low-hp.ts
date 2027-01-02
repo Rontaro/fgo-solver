@@ -30,11 +30,12 @@ export function hpChanges(functions: readonly any[], triggers?: ReadonlyMap<numb
   return out;
 }
 
-const asks = (es: readonly Effect[] | undefined): boolean => !!es?.some((e) => e.hpBelow !== undefined);
+/** A buff for low HP among them. */
+export const asksLowHp = (es: readonly Effect[] | undefined): boolean => !!es?.some((e) => e.hpBelow !== undefined);
 const known = new WeakMap<CompactServant, boolean>();
 /** Somebody who gives a buff for low HP, or whose NP is stronger with it. */
 export function hasLowHp(svt: CompactServant): boolean {
   let r = known.get(svt);
-  if (r === undefined) known.set(svt, r = svt.skills.some((k) => asks(k.effects)) || !!svt.np?.low || asks(svt.np?.extra) || asks(svt.supportNp?.extra));
+  if (r === undefined) known.set(svt, r = svt.skills.some((k) => asksLowHp(k.effects)) || !!svt.np?.low || asksLowHp(svt.np?.extra) || asksLowHp(svt.supportNp?.extra));
   return r;
 }

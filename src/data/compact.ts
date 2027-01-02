@@ -729,6 +729,20 @@ function fieldCond(f: any, ownFields?: Set<number>, npStates?: Set<number>): { f
   const { INDIVIDUALITIE: _i, ...rest } = b.script;
   return { f: { ...f, buffs: [{ ...b, script: rest }, ...f.buffs.slice(1)] }, ...(state ? { whenState: t.id } : field ? { whenField: [t.id] } : { asClass }) };
 }
+/**
+ * A card up that asks its holder for a trait besides the card (checkIndvType 1), which the same CE gives while the quest has
+ * one of some fields (the Arts up of CE 1312, on a shore or in imaginary space): that condition instead, as Effect.whenField.
+ */
+function onSomeField(f: any, funcs: any[]): any {
+  const b = f.buffs?.[0], on: any[] = b?.ckSelfIndv ?? [];
+  if (b?.type !== 'upCommandall' || on.length !== 2 || b.script?.checkIndvType !== 1) return f;
+  const mark = on.find((t) => !CARD_BY_TRAIT[t.id]), by = mark ? funcs.filter((g) => g.buffs?.[0]?.type === 'addIndividuality' && g.svals?.every((v: any) => v.Value === mark.id)) : [];
+  const fields: number[] = by.map((g) => g.buffs[0].script?.INDIVIDUALITIE?.id);
+  if (!by.length || !by.every((g, i) => FIELD_TRAITS.has(fields[i]!) && !g.buffs[0].script.INDIVIDUALITIE.negative && g.funcTargetType === f.funcTargetType && !g.functvals?.length && !g.funcquestTvals?.length
+    && g.svals.every((v: any) => (v.Rate ?? 1000) >= 1000 && (v.Turn ?? -1) < 0 && (v.Count ?? -1) < 0 && !isChancy(v)))) return f;
+  const { checkIndvType: _, ...script } = b.script;
+  return { ...f, buffs: [{ ...b, script, ckSelfIndv: on.filter((t) => t !== mark) }, ...f.buffs.slice(1)], whenField: fields };
+}
 /** The fields a quest can have (sunlight, shore, forest, burning, city, imaginary space, castle, air, darkness, heaven, hell). */
 const FIELD_TRAITS = new Set([2038, 2039, 2073, 2121, 2392, 2730, 2829, 2878, 2884, 2949, 2950]);
 /** In ConvOpts.ownFields: a skill of the servant changes its class (ownClass), so its own class is a condition too. */
@@ -913,6 +927,8 @@ function nearBy(f: any, funcs: any[]): { f: any; allies: Effect['allies']; near:
  * with a trait (Kazuradrop S2). Returned without the keys, so plain() takes it.
  */
 function allyTrigger(f: any, funcs: any[]): { f: any; allies?: Effect['allies']; near?: true } {
+  const friend = f.funcTargetType === 'self' && f.functvals?.length === 1 ? FRIEND_ON_FIELD[f.functvals[0].id] : undefined;
+  if (friend) return { f: { ...f, functvals: [] }, allies: { traits: [friend] } };
   const beasts = nearBy(f, funcs);
   if (beasts) return beasts;
   const all = svalSets(f).flat(), pos = all[0]?.TriggeredFuncPosition;
@@ -927,6 +943,9 @@ function allyTrigger(f: any, funcs: any[]): { f: any; allies?: Effect['allies'];
   for (const k of ['svals', ...OC_SVALS]) if (f[k]) out[k] = f[k].map(({ TriggeredFuncPosition: _p, DisplayLastFuncInvalidType: _d, ...v }: any) => v);
   return { f: out, allies: tag ? { traits: tv, ...(g.funcTargetType === 'ptOther' && { others: true as const }) } : { traits: g.traitVals.map((t: any) => t.id), others: true, none: true } };
 }
+
+/** Traits of who has somebody beside it, which no servant has by itself: Atlas shutenOnField, for shuten (Ibaraki-Douji S2). */
+const FRIEND_ON_FIELD: Record<number, number> = { 2733: 2734 };
 
 /** A charge per target with some trait, for the caster; sval Value2 says who counts: 2 the enemies, 3 everybody on the field, 4 everybody else. */
 function perTarget(f: any): Effect | null {
@@ -1128,6 +1147,19 @@ function deferredOf(f: any, at: Deferred['at'], opts: ConvOpts): Effect[] | stri
   if (typeof out === 'string') return out;
   const group: number = f.buffs?.[0]?.buffGroup ?? 0;
   return out.map((e, i) => ({ ...e, target, deferred: { at, turns }, ...(group > 0 && { group: group * 100 + i }) }));
+}
+
+/** More turn ends than a battle has. */
+const ALWAYS = 99;
+/** A CE that gives its holder one more trait buff we count at every turn end, as long as the battle lasts (Aoko's bond CE: a Magic Bullet), or null. */
+function everyTurnEnd(f: any, opts: ConvOpts): Effect[] | null {
+  const svals: any[] = f.svals ?? [], v0 = svals[0], skill = opts.triggers?.get(v0?.Value);
+  if (!skill || !svals.every((v) => v.Value === v0.Value && v.Value2 === v0.Value2 && (v.Rate ?? 1000) >= 1000 && !isChancy(v) && (v.Turn ?? -1) < 0 && (v.Count ?? -1) < 0)) return null;
+  if (!plain({ ...f, svals: svals.map(({ Value2: _l, ...v }) => v) }, opts.selfTraits)) return null;
+  const none: string[] = [], inner: any[] = (skill.functions ?? []).filter((g: any) => g.funcTargetTeam !== 'enemy').map((g: any) => ({ ...g, svals: [g.svals?.[(v0.Value2 ?? 1) - 1] ?? g.svals?.[0]] }));
+  const es = inner.every((g) => g.svals[0]) ? convertFunctions(inner, none, { selfTraits: new Set() }) : [];
+  if (none.length || !es.length || !es.every((e) => e.kind === 'traitBuff' && e.target === 'self' && !e.deferred && !e.holderTraits && e.lv[0]!.value > 0)) return null;
+  return es.map((e) => ({ ...e, lv: svals.map(() => e.lv[0]!), deferred: { at: 'turnEnd', turns: ALWAYS } }));
 }
 
 /**
@@ -1357,7 +1389,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
   // Where the effects of each function start: the ones for the first other ally only are marked at the end.
   const from: number[] = [];
   for (const g0 of funcs) {
-    const f0 = surelyFeared(inState(fieldBuff(atFullHp(g0), funcs), funcs));
+    const f0 = surelyFeared(inState(onSomeField(fieldBuff(atFullHp(g0), funcs), funcs), funcs));
     from.push(out.length);
     if (f0.copied) {
       prevOk = false;
@@ -1420,7 +1452,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     }
     const { f: f2, stackMax } = traitBuffKeys(f1);
     const { f: f3, grow } = growKeys(f2, !!opts.start);
-    const { f: f4, scale, per: each } = scaleKeys(f3), { f: f5, stars } = starKeys(f4), { f: f6, hpBelow } = opts.start ? { f: f5, hpBelow: undefined } : hpKeys(f5);
+    const { f: f4, scale, per: each } = scaleKeys(f3), { f: f5, stars } = starKeys(f4), { f: f6, hpBelow } = hpKeys(f5);
     const { f, skill: only } = oneSkill(f6);
     // A state of its own another skill asks for: a mark that lasts as long (never spent).
     if (opts.ownStates && givesState(f) && opts.ownStates.has(f.svals[0].Value) && plain(f, opts.selfTraits)) {
@@ -1551,6 +1583,10 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
       if (d) { out.push(...d); continue; }
     }
     const at = isState && bt ? DEFER[bt] : undefined;
+    if (at === 'turnEnd' && opts.start && f.funcTargetType === 'self') {
+      const d = everyTurnEnd(f, opts);
+      if (d) { out.push(...d); continue; }
+    }
     if (at && opts.npExtras && f.funcTargetType === 'self') {
       // Miyu's NP: charge for the party at the end of three turns (as much as at 100% overcharge).
       const d = deferredOf(f, at, opts);
@@ -1678,7 +1714,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     if (onField) e.onField = true;
     if (holderTraits) e.holderTraits = holderTraits;
     if (unlike) e.unlike = unlike;
-    if (whenField) e.whenField = whenField;
+    if (whenField ?? f0.whenField) e.whenField = whenField ?? f0.whenField;
     if (asClass) e.asClass = asClass;
     if (whenState !== undefined) e.whenState = whenState;
     if (f0.beside) e.beside = f0.beside;
