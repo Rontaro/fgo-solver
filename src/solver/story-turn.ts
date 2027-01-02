@@ -1,5 +1,5 @@
 import type { Card, CompactMC, Constants } from '../data/types';
-import { cardDamage } from '../engine/damage';
+import { cardDamage, extraDamage } from '../engine/damage';
 import { npGainPerHit } from '../engine/npgain';
 import type { StoryQuest } from '../engine/story';
 import { affKey, charge, debuffSum, mods, triangleOf, type BattleState, type Unit } from '../engine/state';
@@ -28,9 +28,21 @@ function hitNext(q: StoryQuest, st: Pick<State, 'wave' | 'foes'>, s: BattleState
   return on && moreBars(q, st.wave, st.foes[aim]!, aim) ? -1 : standing(s, big)[0];
 }
 
-/** Mean damage and charge of the best cards out of five, played after the NPs. */
-function playCards(q: StoryQuest, st: State, big: boolean, aim: number): { st: State; damage: number; played: number } {
-  let s = st.s;
+/** Chance that all of the best `picks` cards of a hand are of a kind (is), for a deck in order of worth. */
+function chanceAll(n: number, picks: number, is: (i: number) => boolean): number {
+  let before = 0, ways = 0;
+  for (let i = 0; i < n; i++) if (is(i)) { ways += choose(before, picks - 1) * choose(n - 1 - i, HAND - picks); before++; }
+  return ways / choose(n, HAND);
+}
+
+/**
+ * Mean damage and charge of the best cards out of five, played after the NPs. fired: the card of each NP of this turn and whose
+ * it was. The first card counts for the others (Atlas NiceCard): 50% more damage after a Buster, more charge after an Arts.
+ * Without an NP it is a Buster whenever one of the best three is. All of one servant, and an Extra attack follows.
+ */
+function playCards(q: StoryQuest, st: State, big: boolean, aim: number, fired: readonly { unit: string; card: Card }[]): { st: State; damage: number; played: number } {
+  let s = st.s, lead = fired[0]?.card === 'buster' ? 1 : 0;
+  const artsLead = fired[0]?.card === 'arts', who = new Set(fired.map((f) => f.unit)), extra = new Map<string, number>();
   const plays = 3 - s.npsFired;
   let damage = 0, played = 0;
   const gauge = new Map<string, number>();
@@ -39,17 +51,18 @@ function playCards(q: StoryQuest, st: State, big: boolean, aim: number): { st: S
     if (ei === undefined) break;
     if (ei < 0) { played++; continue; }
     aim = ei;
-    const t = s.enemies[ei]!, place = s.npsFired + j, deck: { u: Unit; card: Card; dmg: number; gain: number }[] = [];
+    const t = s.enemies[ei]!, place = s.npsFired + j, deck: { u: Unit; card: Card; dmg: number; led: number; gain: number }[] = [];
     for (const u of s.front) {
       if (!u?.svt.cards || u.buffs.some((b) => b.kind === 'stun')) continue;
       const a = s.aff[affKey(u)]?.[ei];
       if (!a) continue;
       for (const card of u.svt.cards) {
         const m = mods(u, t, card), cardMod = m.cardMod + debuffSum(t, 'cardResDown', card), np = u.svt.np ?? u.svt.supportNp;
-        const dmg = t.invincible ? 0 : cardDamage({ atk: u.atk, card, cardMod, classAtk: a.classAtk, triangle: triangleOf(u, t, a.triangle), attribute: a.attribute,
-          atkMod: m.atkMod, defMod: (t.defUp ?? 0) - debuffSum(t, 'defDown', card), powerMod: m.powerMod, dmgPlus: m.dmgPlus - (t.dmgCut ?? 0) }, place, false);
-        const gain = np ? npGainPerHit({ npRate: np.npRate[u.npLv - 1] ?? 0, card, cardMod, tdRate: t.tdRate, npGainMod: m.npGainMod, overkill: false }) * (u.svt.cardHits?.[card] ?? 2) * GAIN_AT[place]! : 0;
-        deck.push({ u, card, dmg, gain });
+        const at = { atk: u.atk, card, cardMod, classAtk: a.classAtk, triangle: triangleOf(u, t, a.triangle), attribute: a.attribute,
+          atkMod: m.atkMod, defMod: (t.defUp ?? 0) - debuffSum(t, 'defDown', card), powerMod: m.powerMod, dmgPlus: m.dmgPlus - (t.dmgCut ?? 0) }, dmg = t.invincible ? 0 : cardDamage(at, place, false), led = t.invincible ? 0 : cardDamage(at, place, true);
+        const gain = np ? npGainPerHit({ npRate: np.npRate[u.npLv - 1] ?? 0, card, cardMod, tdRate: t.tdRate, npGainMod: m.npGainMod, overkill: false }) * (u.svt.cardHits?.[card] ?? 2) * GAIN_AT[place]!
+          + (artsLead ? Math.floor((np.npRate[u.npLv - 1] ?? 0) * t.tdRate / 1000 * (1 + m.npGainMod / 1000)) * (u.svt.cardHits?.[card] ?? 2) : 0) : 0;
+        deck.push({ u, card, dmg, led, gain });
       }
     }
     const n = deck.length;
@@ -57,17 +70,39 @@ function playCards(q: StoryQuest, st: State, big: boolean, aim: number): { st: S
     // damage first, and the charge of who is not full yet
     const top = Math.max(1, ...deck.map((d) => d.dmg)), worth = (d: (typeof deck)[number]) => d.dmg / top + (d.u.gauge < 10000 && (d.u.svt.np || d.u.svt.supportNp) ? Math.min(d.gain, 10000 - d.u.gauge) / 2500 : 0);
     deck.sort((a, b) => worth(b) - worth(a));
+    if (j === 0) {
+      if (!fired.length) lead = 1 - chanceAll(n, plays, (i) => deck[i]!.card !== 'buster');
+      for (const u of s.front) if (u && (!who.size || (who.size === 1 && who.has(u.key)))) extra.set(u.key, chanceAll(n, plays, (i) => deck[i]!.u.key === u.key));
+    }
     // chance that the card of rank i is the j-th best of the five in hand
     let dmg = 0;
     for (let i = j; i < n; i++) {
       const p = choose(i, j) * choose(n - 1 - i, HAND - 1 - j) / choose(n, HAND);
       if (!p) continue;
-      dmg += p * deck[i]!.dmg;
+      dmg += p * (deck[i]!.dmg * (1 - lead) + deck[i]!.led * lead);
       gauge.set(deck[i]!.u.key, (gauge.get(deck[i]!.u.key) ?? 0) + p * deck[i]!.gain);
     }
     dmg = Math.floor(dmg);
     damage += dmg; played++;
     s = { ...s, enemies: s.enemies.map((e, i) => (i === ei ? { ...e, hp: e.hp - dmg } : e)) };
+  }
+  const last = extra.size && played === plays ? hitNext(q, st, s, big, aim) : undefined;
+  if (last !== undefined && last >= 0 && !s.enemies[last]!.invincible) {
+    const t = s.enemies[last]!;
+    let dmg = 0;
+    for (const u of s.front) {
+      const p = u ? extra.get(u.key) : 0, a = p ? s.aff[affKey(u!)]?.[last] : undefined;
+      if (!p || !a) continue;
+      // no card of its own: what is for one colour only does not count (the lowest of the three)
+      const all = (['arts', 'buster', 'quick'] as const).map((card) => {
+        const m = mods(u!, t, card), at = { atk: u!.atk, card, cardMod: 0, classAtk: a.classAtk, triangle: triangleOf(u!, t, a.triangle), attribute: a.attribute, atkMod: m.atkMod, defMod: (t.defUp ?? 0) - debuffSum(t, 'defDown', card), powerMod: m.powerMod, dmgPlus: m.dmgPlus - (t.dmgCut ?? 0) };
+        return extraDamage(at, false, false) * (1 - lead) + extraDamage(at, true, false) * lead;
+      });
+      dmg += p * Math.min(...all);
+    }
+    dmg = Math.floor(dmg);
+    damage += dmg;
+    s = { ...s, enemies: s.enemies.map((e, i) => (i === last ? { ...e, hp: e.hp - dmg } : e)) };
   }
   const front = s.front.map((u) => (u && gauge.get(u.key) ? { ...u, gauge: charge(u.npLv, u.gauge, Math.floor(gauge.get(u.key)!)) } : u));
   return { st: { ...st, s: { ...s, front } }, damage, played };
@@ -154,16 +189,17 @@ const views = (q: StoryQuest, wave: number, foes: readonly Foe[], field: readonl
 export function finish(q: StoryQuest, start: State, st0: State, steps: readonly Step[], nps: readonly string[], big: boolean, mc: CompactMC, mcLv: number, constants: Constants): Played {
   let st = st0;
   const line = [...steps], choice = standing(st.s, big), first = st.s.field.filter((ei) => ei >= 0 && st.s.enemies[ei]!.hp > 0);
+  const fired: { unit: string; card: Card }[] = [];
   let aimed = false;
   for (const unit of nps) {
     const to = st.s.npsFired === 0 && first.length > 1 ? { targetIndex: st.s.field.indexOf(choice[0]!) } : {};
     const step: Step = { kind: 'np', unit, ...to }, r = standing(st.s, big).length ? move(q, st, step, mc, mcLv) : null, np = st.s.front.find((u) => u?.key === unit)?.svt;
-    if (r) { st = r; line.push(step); aimed ||= !!np?.np && (!np.np.aoe || np.np.extra.some((e) => e.target === 'enemy')); }
+    if (r) { fired.push({ unit, card: (np?.np ?? np?.supportNp)!.card }); st = r; line.push(step); aimed ||= !!np?.np && (!np.np.aoe || np.np.extra.some((e) => e.target === 'enemy')); }
   }
   // no NP needs the target: it is set for the cards, on somebody who is still there after the NPs
   const aim = aimed ? choice[0]! : standing(st.s, big)[0] ?? choice[0]!, np1 = line.findIndex((x) => x.targetIndex !== undefined);
   if (np1 >= 0) line[np1] = { ...line[np1]!, targetIndex: st.s.field.indexOf(aim) };
-  const c = playCards(q, st, big, aim);
+  const c = playCards(q, st, big, aim, fired);
   st = c.st;
   const wave = q.waves[st.wave]!, before = start.foes, breaks: string[] = [];
   const hit = st.foes.map((f, i) => ({ ...f, hp: Math.max(0, st.s.enemies[i]!.hp) }));

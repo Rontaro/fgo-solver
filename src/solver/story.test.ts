@@ -3,12 +3,15 @@ import ivanRaw from '../../test/fixtures/quest-ivan.json';
 import koyRaw from '../../test/fixtures/koyanskaya-light.json';
 import kamaRaw from '../../test/fixtures/kama.json';
 import { compactServant } from '../data/compact';
-import type { Guard } from '../data/types';
+import type { Card, CompactServant, Guard } from '../data/types';
+import { fireNp } from '../engine/np';
+import type { BattleState } from '../engine/state';
 import { questFromAtlas, type RawEnemy, type RawQuest } from '../engine/quest';
 import { storyFromAtlas } from '../engine/story';
 import { altria, castoria, constants, kaleidoscope, mcCombat, member } from '../engine/test-helpers';
 import { simulate } from './solve';
-import { playStory, solveStory } from './story';
+import { playStory, solveStory, startStory } from './story';
+import { finish } from './story-turn';
 import { handleMessage, type OutMsg } from './worker-handler';
 
 const ks = { ce: kaleidoscope, ceLv: 100, ceMlb: true };
@@ -46,6 +49,37 @@ describe('the cards after a bar breaks', () => {
   it('go to the next enemy when that one is really dead', () => {
     const t = play(raw(foe(1), other), [small]).turns[0]!;
     expect(t.left.find((f) => f.name === 'Other')!.hp).toBeLessThan(10_000_000);
+  });
+});
+
+describe('the face cards', () => {
+  // Atlas NiceCard (test/fixtures/card.json): a Buster in first place adds 500 to the damage of every card, an Arts 1000 to their charge.
+  // Alone on the field: the five cards of the deck (one Quick, one Arts, three Busters with an Arts NP; or two and two) are the hand, so nothing is left to chance.
+  const solo = (card: Card) => ({ ...altria, passives: [], cards: ['quick', 'arts', card === 'arts' ? 'buster' : 'arts', 'buster', 'buster'], np: { ...altria.np!, card, extra: [] } }) as CompactServant;
+  const q = storyFromAtlas(raw(foe(100_000_000)));
+  const turn = (card: Card, nps: string[]) => {
+    const s0 = startStory(q, [member(solo(card), 'A', { append2Lv: 0 })], mcCombat, 10, constants), st = { ...s0, s: { ...s0.s, front: s0.s.front.map((u) => u && { ...u, gauge: 10000 }) } };
+    return { u: st.s.front[0]!, ...finish(q, st, st, [], nps, true, mcCombat, 10, constants) };
+  };
+  const k = (constants.classAtk['saber']! / 1000) * (constants.attrRel[altria.attribute]!['earth']! / 1000) * 0.23 * 0.9;
+  it('without an NP: a Buster first, and the Extra attack of a servant who plays all three', () => {
+    const t = turn('buster', []), atk = t.u.atk * k;
+    // Buster, Buster, Arts, then the Extra attack (x2 after cards of two colours), all with the 50%
+    expect(t.turn.cards / atk).toBeCloseTo((1.5 + 0.5) + (1.5 * 1.2 + 0.5) + (1.4 + 0.5) + (1 + 0.5) * 2, 2);
+  });
+  it('after an NP, the first card is the NP: 50% more after a Buster one only', () => {
+    const b = turn('buster', ['A']), a = turn('arts', ['A']), atk = b.u.atk * k;
+    // a Buster, an Arts to charge the next NP, and the Extra attack
+    expect(b.turn.cards / atk).toBeCloseTo((1.5 * 1.2 + 0.5) + (1.4 + 0.5) + (1 + 0.5) * 2, 2);
+    // here the Arts comes first: with the shared charge on top it is worth more
+    expect(a.turn.cards / atk).toBeCloseTo(1.2 + 1.5 * 1.4 + 2, 2);
+  });
+  it('the first Arts card charges the others, Busters too', () => {
+    const left = (card: Card) => turn(card, ['A']).st.s.front[0]!.gauge, rate = altria.np!.npRate[0]!, hits = altria.cardHits!;
+    // without what the NP itself gives: an Arts card in third place has x6 its rate a hit, in second x4.5; the Buster nothing, unless the first card shares (x1 a hit to all)
+    const gain = (x: number, card: Card) => x - fireNp({ ...startStory(q, [member(solo(card), 'A', { append2Lv: 0 })], mcCombat, 10, constants).s, front: [{ ...turn(card, []).u }] } as BattleState, 'A').state.front[0]!.gauge;
+    expect(gain(left('buster'), 'buster')).toBe(6 * rate * hits.arts!);
+    expect(gain(left('arts'), 'arts')).toBe(4.5 * rate * hits.arts! + rate * (hits.arts! + hits.buster!));
   });
 });
 

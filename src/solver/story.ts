@@ -14,7 +14,7 @@ export type { FoeView, StoryResult, StorySolution, StoryTurn } from './story-sta
  * Long battles (story bosses): several turns on the same enemies, HP bars that break, enemies that hit back.
  *
  * A 3T is exact; this is an estimate. Sure, as everywhere in the engine: our skills and NPs, at the lowest damage roll.
- * Averages: the face cards (the best of five drawn from the deck, no crits and no chains) and the enemies' attacks
+ * Averages: the face cards (the best of five drawn from the deck, with the bonus of the first card and the Extra attack, no crits) and the enemies' attacks
  * (every servant on the field is as likely to be the target, average card and roll, crits at their own rate). The worst
  * is assumed for what the enemies may do for themselves. Not modelled: what they do to our side besides damage
  * (named as risks), debuffs kept from a turn to the next, NP gained when hit, stars, HP fous.
