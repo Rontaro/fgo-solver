@@ -2,14 +2,14 @@ import { scoreKey } from '../data/boards';
 import type { Card, CompactMC, Constants, Effect, Skill } from '../data/types';
 import { inForm } from '../data/forms';
 import { npsOf, typesOf } from '../data/np-types';
-import { ANY_DEBUFF, PIERCE, STATUS_TRAITS, SURE } from '../data/status';
+import { ANY_DEBUFF, GUTS, PIERCE, STATUS_TRAITS, SURE } from '../data/status';
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
 import { givesHp, takesHp } from '../engine/low-hp';
 import { CARD_BUFF, countsDebuffs, grantUp, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, lacks, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
 import { canSlay, fireNp, ignoresInvincible } from '../engine/np';
 import { npGainPerHit } from '../engine/npgain';
-import { cutUntil, damageBound, grantMost, mcUpMost, statusMost, usesUntil, forDamage, type BoundCtx } from './bound';
+import { cutUntil, damageBound, dotMost, grantMost, mcUpMost, statusMost, usesUntil, forDamage, type BoundCtx } from './bound';
 import type { UpgradeHints } from './upgrades';
 
 /*
@@ -111,7 +111,9 @@ export interface Solution { turns: Step[][]; margins: number[]; actions: number;
   /** How often it works (0-1), when it needs debuffs an enemy may resist (solver/likely.ts); absent = always. */
   chance?: number;
   /** What the chance hangs on: a debuff that must land, a damage roll above the lowest, or both. */
-  luck?: Luck; }
+  luck?: Luck;
+  /** Waves (1-based) that damage over time finishes at the end of the turn: the enemies left attack before (engine/dots.ts). */
+  dots?: number[]; }
 /** wave and turn are 1-based. */
 export interface Partial { wave: number; turn: number; reason: string; missingDamagePct?: number; gaugeShort?: number; }
 /** Who fires on which waves (0 = the first), by member key; a member that is not there never fires. */
@@ -231,7 +233,7 @@ function tryStep(s: BattleState, st: Step, mc: CompactMC, mcLv: number): BattleS
   try { return applyStep(s, st, mc, mcLv); } catch { return null; }
 }
 
-export type Simulation = { ok: true; margins: number[] } | { ok: false; reason: string };
+export type Simulation = { ok: true; margins: number[]; dots?: number[] } | { ok: false; reason: string };
 
 /** Re-runs a solution through the engine; ok when every turn clears its wave. */
 export function simulate(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants,
@@ -239,7 +241,7 @@ export function simulate(team: readonly TeamMember[], mc: CompactMC, mcLv: numbe
   if (turns.length !== quest.waves.length) return { ok: false, reason: `${turns.length} turns for ${quest.waves.length} waves` };
   try {
     let s = initBattle(team, mc, mcLv, quest, constants);
-    const margins: number[] = [];
+    const margins: number[] = [], dots: number[] = [];
     for (let t = 0; t < turns.length; t++) {
       for (const st of turns[t]) {
         const why = blocker(s, st);
@@ -249,9 +251,10 @@ export function simulate(team: readonly TeamMember[], mc: CompactMC, mcLv: numbe
       seen?.(s, t);
       if (!allDead(s)) return { ok: false, reason: `wave ${t + 1} not cleared` };
       margins.push(waveMargin(s, quest.waves[t]));
+      if (s.enemies.some((e) => e.byDots)) dots.push(t + 1);
       if (t < turns.length - 1) s = nextWave(endTurn(s), quest, constants);
     }
-    return { ok: true, margins };
+    return { ok: true, margins, ...(dots.length && { dots }) };
   } catch (e) {
     return { ok: false, reason: (e as Error).message };
   }
@@ -525,22 +528,37 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   };
   // A deferred seal / sleep lands at the turn end: it blocks nothing this turn.
   const seals = (s: BattleState, m: Move) => effectsOf(s, m).some((e) => (e.kind === 'sealSkill' || e.kind === 'stun') && !e.deferred && e.target !== 'enemy' && e.target !== 'enemyAll');
+  // After the (single) swap a back unit only comes in for a unit that dies or
+  // retreats (Arash's NP): without one, only its identity counts.
+  const leaves = (m: Pick<TeamMember, 'svt'>) => [m.svt, ...(m.svt.forms ? [inForm(m.svt, 'low'), inForm(m.svt, 'high')] : [])].some((v) =>
+    [...v.skills.flatMap(skillEffects), ...(v.np?.extra ?? []), ...(v.supportNp?.extra ?? [])].some((e) => e.kind === 'selfDeath' || e.kind === 'retreat' || e.kind === 'allyDeath'));
+  const mayLeave = team.some(leaves);
   // Traits that conditions of the team check (Effect.holderTraits): marks carrying them matter.
   const markChecked = new Set(team.flatMap((m) => [...m.svt.skills.flatMap((k) => skillEffects(k)), ...(m.svt.np?.extra ?? []), ...(m.svt.supportNp?.extra ?? [])].flatMap((e) => e.holderTraits ?? [])));
   // Ignoring invincible matters beside an NP that leaves the enemies invincible (Oberon).
   if (team.some((m) => npsOf(m.svt).some((np) => np.extra.some((e) => e.kind === 'enemyInvincible')))) markChecked.add(PIERCE);
+  // So does a guts beside an NP or skill that kills one of ours (Arash, Chen Gong).
+  if (mayLeave) markChecked.add(GUTS);
   /** Traits some skill of the team looks for among the allies on the field (Effect.allies). */
   const alliesAsked = new Set(team.flatMap((m) => m.svt.skills.flatMap(skillEffects).flatMap((e) => e.allies?.traits ?? [])));
   /** A card up counts for whoever has it, whatever its NP, when somebody's NP asks for one (Yui Shousetsu). */
   const cardAsked = (e: { kind: Effect['kind']; cards?: readonly Card[] }) => markChecked.size > 0 && e.kind === 'cardUp' && e.cards?.length === 1 && markChecked.has(CARD_BUFF[e.cards[0]!]);
   const kitsOf = (m: TeamMember) => (m.svt.forms ? [m.svt, inForm(m.svt, 'low'), inForm(m.svt, 'high')] : [m.svt]);
   const kits = team.flatMap(kitsOf);
+  /** Traits that skills and NPs of the team give to enemies. */
+  const given = new Set([...mc.skills.flatMap((k) => k.effects), ...kits.flatMap((v) => [...v.skills.flatMap(skillEffects), ...npsOf(v).flatMap((np) => np.extra), ...(v.supportNp?.extra ?? [])])]
+    .flatMap((e) => (e.kind === 'enemyStatus' ? e.buffTraits ?? [] : [])).filter((t) => !STATUS_TRAITS.has(t)));
   // Enemy statuses some buff of the team checks (Effect.opTraits), wherever it comes from.
   const statusChecked = new Set(team.flatMap((m) => [...kitsOf(m).flatMap((v) => [...v.skills.flatMap(skillEffects), ...(v.np?.extra ?? []), ...(v.supportNp?.extra ?? []), ...v.passives]),
     ...(m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : [])]).concat(mc.skills.flatMap((k) => k.effects)).flatMap((e) => [...(e.opTraits ?? []), ...(e.per?.traits ?? [])])
     // ... or some NP hits harder for (Locusta: each poison).
     .concat(kits.flatMap((v) => npsOf(v)).flatMap((np) => [...(np.state ? [np.state.trait] : []), ...(np.sum?.onEnemy ? np.sum.traits : [])]))
-    .filter((t) => STATUS_TRAITS.has(t)));
+    .concat(kits.flatMap((v) => npsOf(v)).flatMap((np) => np.seTraits ?? []))
+    .filter((t) => STATUS_TRAITS.has(t) || given.has(t)));
+  /** Damage over time worth a move: at least this share of the HP of the strongest enemy on the field, which has nobody behind it. */
+  const DOT_SHARE = 0.02;
+  const dotMatters = (s: BattleState, e: Effect, v: { dot?: number } | undefined): boolean => !!e.dot && !!v?.dot && !s.noDots && !s.reserve.length
+    && (e.dot.up ? s.enemies.some((en) => en.hp > 0 && en.dots?.some((d) => d.trait === e.dot!.trait)) : v.dot >= DOT_SHARE * Math.max(...s.enemies.map((en) => en.hp)));
   // Field traits some effect of the team asks for, and that the team itself can bring (Tenochtitlan S1, then Nemo S1).
   const teamFx = [...mc.skills.flatMap((k) => k.effects), ...team.flatMap((m) => kitsOf(m).flatMap((v) => [...v.skills.flatMap(skillEffects), ...(v.np?.extra ?? []), ...(v.supportNp?.extra ?? [])]))];
   const fields = [...new Set(teamFx.flatMap((e) => (e.kind === 'addField' ? e.addTraits ?? [] : [])))];
@@ -660,7 +678,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   };
   const boundCtx: BoundCtx = {
     ...(fire && { fires }), quest, constants, mc, mcLv, swapMcs, hasShorten,
-    statusMost: (traits) => mostOf(traits.join()),
+    statusMost: (traits) => mostOf(traits.join()), ...(given.size && { given }), dotMost: dotMost(kits, mc),
     grantMost: grantMost(kits, team.map((m) => (m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : []))),
     ...(fields.length && { fields }),
     // Every MC skill is a buff source, the order-change ones included: their
@@ -708,7 +726,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     let k = buffKeys[wave].get(b);
     if (k === undefined) {
       const turns = b.turns < 0 ? -1 : Math.min(b.turns, left(wave));
-      k = intern(`${b.kind},${b.value},${turns},${b.count},${b.cards?.join('') ?? ''},${b.opTraits?.join('.') ?? ''}${b.opAll ? '&' : ''},${b.rateOf ?? ''},${b.buffTraits ?? ''}${b.hpBelow ? `h${b.hpBelow}` : ''}${b.grow ? `~${b.grow.add}.${b.grow.max}` : ''}${b.scale ? `x${b.scale.own?.join('.') ?? ''}/${b.scale.foe?.join('.') ?? ''}` : ''}${b.addTraits ? `^${b.addTraits.join('.')}` : ''}${b.className ? `c${b.className}` : ''}${b.then ? `>${b.then.map((x) => `${x.e.kind}.${x.e.target}.${x.e.cards?.join('') ?? ''}.${x.e.buffTraits?.join('') ?? ''}.${x.v.value}.${x.v.turns}`).join('/')}${b.once ? '1' : ''}${b.before ? '<' : ''}` : ''}`);
+      k = intern(`${b.kind},${b.value},${turns},${b.count},${b.cards?.join('') ?? ''},${b.opTraits?.join('.') ?? ''}${b.opAll ? '&' : ''},${b.rateOf ?? ''},${b.buffTraits ?? ''}${b.hpBelow ? `h${b.hpBelow}` : ''}${b.hp ? `g${b.hp}` : ''}${b.grow ? `~${b.grow.add}.${b.grow.max}` : ''}${b.scale ? `x${b.scale.own?.join('.') ?? ''}/${b.scale.foe?.join('.') ?? ''}` : ''}${b.addTraits ? `^${b.addTraits.join('.')}` : ''}${b.className ? `c${b.className}` : ''}${b.then ? `>${b.then.map((x) => `${x.e.kind}.${x.e.target}.${x.e.cards?.join('') ?? ''}.${x.e.buffTraits?.join('') ?? ''}.${x.v.value}.${x.v.turns}`).join('/')}${b.once ? '1' : ''}${b.before ? '<' : ''}` : ''}`);
       buffKeys[wave].set(b, k);
     }
     return k;
@@ -754,7 +772,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const mcUp = u.buffs.filter((b) => b.kind === 'mcValueUp');
       if (mcUp.length) h += `:m${mcUp.map((b) => `${b.value}.${b.turns < 0 ? -1 : Math.min(b.turns, left(wave))}`).sort().join('_')}`;
       const sure = resisting ? u.buffs.filter((b) => b.kind === 'debuffUp' && b.turns > 0) : [];
-      if (sure.length) h += `:g${sure.map((b) => `${b.value}.${Math.min(b.turns, left(wave))}`).sort().join('_')}`;
+      if (sure.length) h += `:g${sure.map((b) => `${b.value}.${Math.min(b.turns, left(wave))}${b.buffTraits ? `t${b.buffTraits}` : ''}`).sort().join('_')}`;
       if (u.hp !== undefined) h += `:h${u.hp}`;
       if (u.hpLeft !== undefined || u.mends || u.hpTo) h += `:w${u.hpLeft ?? ''}${u.mends ? 'm' : ''}${u.hpTo ? `${u.hpTo.hp}.${u.hpTo.wait}` : ''}`;
       if (u.points !== undefined && firesFrom(u.key, wave)) h += `:p${u.points}`;
@@ -764,11 +782,6 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     }
     return h;
   };
-  // After the (single) swap a back unit only comes in for a unit that dies or
-  // retreats (Arash's NP): without one, only its identity counts.
-  const leaves = (m: Pick<TeamMember, 'svt'>) => [m.svt, ...(m.svt.forms ? [inForm(m.svt, 'low'), inForm(m.svt, 'high')] : [])].some((v) =>
-    [...v.skills.flatMap(skillEffects), ...(v.np?.extra ?? []), ...(v.supportNp?.extra ?? [])].some((e) => e.kind === 'selfDeath' || e.kind === 'retreat' || e.kind === 'allyDeath'));
-  const mayLeave = team.some(leaves);
   const line = (xs: string[], canon: boolean) => (canon ? xs.sort() : xs).join('/');
   const backHash = (s: BattleState, canon: boolean) => line(s.swapped && !mayLeave
     ? s.back.map((u) => String(buildOf.get(u.key)))
@@ -781,7 +794,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     if (h === undefined) {
       h = es.map((e) => (e.debuffs?.length
         ? `${e.hp}~${e.debuffs.map((d) => `${d.kind}:${d.value}:${d.count}:${d.cards?.join('/') ?? ''}`).sort().join(';')}`
-        : `${e.hp}`) + (e.status?.length ? `!${e.status.join('.')}` : '') + (e.invincible ? '#' : '')).join(',');
+        : `${e.hp}`) + (e.status?.length ? `!${e.status.join('.')}` : '') + (e.dots ? `d${e.dots.map((d) => `${d.trait}${d.up ? 'u' : ':'}${d.value}`).sort().join('.')}` : '') + (e.invincible ? '#' : '')).join(',');
       enemyHashes.set(es, h);
     }
     return h;
@@ -868,7 +881,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     let r = traitCache[wave].get(traits);
     if (r === undefined) {
       // A status trait (data/status.ts): our skills / NPs may put it on an enemy.
-      r = traits.some((t) => STATUS_TRAITS.has(t)) || quest.waves.slice(wave).some((w) => w.some((en) => en.traits.some((t) => traits.includes(t))));
+      r = traits.some((t) => STATUS_TRAITS.has(t) || given.has(t)) || quest.waves.slice(wave).some((w) => w.some((en) => en.traits.some((t) => traits.includes(t))));
       traitCache[wave].set(traits, r);
     }
     return r;
@@ -880,11 +893,13 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
    */
   /** Felt by the whole party though put on one: its holder need not be one of those firing. */
   const forAll = (k: Effect['kind']) => k === 'mcValueUp' || k === 'subField' || k === 'debuffUp';
-  /** Some enemy resists debuffs, but not all of them. */
-  const resisting = quest.waves.some((w) => w.some((en) => en.noDebuff && en.resist));
+  /** Some enemy resists debuffs, but not all of them; or some debuff of ours lands below 100%. */
+  const resisting = quest.waves.some((w) => w.some((en) => en.noDebuff && en.resist)) || team.some((m) => [...m.svt.skills.flatMap(skillEffects), ...npsOf(m.svt).flatMap((np) => np.extra), ...(m.svt.supportNp?.extra ?? [])]
+    .some((e) => [e.lv, ...(e.oc ?? [])].some((row) => row.some((v) => v.rate !== undefined))));
   /** Some enemy can die by instant death. */
   const mortal = quest.waves.some((w) => w.some((en) => en.death));
   const helps = (e: { kind: Effect['kind']; cards?: readonly Card[]; buffTraits?: readonly number[] }, u: Unit): boolean =>
+    (e.kind === 'mark' && mayLeave && !!e.buffTraits?.includes(GUTS)) ||
     // A stronger Mystic Code (Abigail (Santa), who has no NP of her own to buff) is felt by whoever it is cast on.
     e.kind === 'mcValueUp' ||
     (e.kind === 'debuffUp' ? resisting : false) ||
@@ -939,8 +954,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         // some front-line NP is of a card it applies to.
         if (e.kind === 'enemyStatus') {
           // Counts when some buff of the team checks one of its traits.
-          const tr = e.buffTraits ?? [];
-          if (tr.some((t) => statusChecked.has(t))) relevant = true;
+          const tr = e.buffTraits ?? [], by = caster === null ? null : s.front.find((u) => u?.key === caster);
+          if (v.rate !== undefined && !s.enemies.some((en) => v.rate! + grantUp(by, en, e) >= 1000)) continue;
+          if (tr.some((t) => statusChecked.has(t)) || dotMatters(s, e, v)) relevant = true;
           continue;
         }
         if (!isEnemyDebuff(e.kind)) continue;
@@ -948,7 +964,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         if (e.kind === 'deathResDown' && !(s.front.some((u) => !!u && npsOf(u.svt).some(canSlay)) && quest.waves.slice(s.wave).some((w) => w.some((en) => en.death)))) continue;
         const hit = e.target === 'enemyAll' ? s.field.filter((ei) => ei >= 0 && s.enemies[ei].hp > 0) : s.field.filter((ei) => ei >= 0 && s.enemies[ei].hp > 0 && (soleTarget(s) < 0 || ei === soleTarget(s)));
         if (e.deferred && s.wave + 1 <= lastWave && team.some((m) => npsOf(m.svt).some((np) => !e.cards || e.cards.includes(np.card)))) relevant = true;
-        if (!e.deferred && hit.some((ei) => debuffLands(s.enemies[ei], e, grantUp(caster === null ? null : s.front.find((u) => u?.key === caster), s.enemies[ei]))) && s.front.some((u) => !!u && npsOf(u.svt).some((np) => statusChecked.has(ANY_DEBUFF) || !e.cards || e.cards.includes(np.card)))) relevant = true;
+        if (!e.deferred && hit.some((ei) => debuffLands(s.enemies[ei], e, grantUp(caster === null ? null : s.front.find((u) => u?.key === caster), s.enemies[ei], e), v.rate ?? e.rate)) && s.front.some((u) => !!u && npsOf(u.svt).some((np) => statusChecked.has(ANY_DEBUFF) || !e.cards || e.cards.includes(np.card)))) relevant = true;
         continue;
       }
       // A deferred effect runs at the end of turn wave + wait - 1: too late if that is the last turn or later.
@@ -1050,7 +1066,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
 
   /** The enemies a skill is worth aiming at (field slots): one of each kind on the field; [undefined] when nothing in it hits a single enemy, or there is one only. */
   function aimsOf(s: BattleState, effects: readonly Effect[]): (number | undefined)[] {
-    if (!effects.some((e) => e.target === 'enemy' ? isEnemyDebuff(e.kind) || !!e.buffTraits?.some((t) => statusChecked.has(t)) : e.kind === 'ownClass')) return [undefined];
+    if (!effects.some((e) => e.target === 'enemy' ? isEnemyDebuff(e.kind) || !!e.buffTraits?.some((t) => statusChecked.has(t)) || dotMatters(s, e, e.lv.at(-1)) : e.kind === 'ownClass')) return [undefined];
     const slots = livingSlots(s);
     if (slots.length < 2) return [undefined];
     const kinds = new Set<string>();
@@ -1890,7 +1906,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     if (!r.ok) { stats.replayFailures++; return; }
     const steps = turns.flat();
     const sol: Solution = {
-      turns, margins: r.margins,
+      turns, margins: r.margins, ...(r.dots && { dots: r.dots }),
       actions: steps.filter((x) => x.kind !== 'np').length,
       usesSwap: steps.some((x) => x.swap !== undefined),
     };

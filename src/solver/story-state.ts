@@ -104,7 +104,7 @@ export function startStory(q: StoryQuest, team: readonly TeamMember[], mc: Compa
   const wave = q.waves[0]!, foes = newWave(q, 0), at = enter(wave.field, wave.reserve, foes, wave.refill);
   const quest: Quest = { waves: [wave.foes.map((f) => f.bars[0]!.enemy)], layouts: [{ field: at.field, reserve: wave.immediate ? at.reserve : [], refill: wave.refill, retarget: wave.foes.map((_, i) => i) }], fieldTraits: q.fieldTraits, eventId: q.eventId };
   // never "the last turn": skills that need it have effects we cannot follow
-  const s = { ...initBattle(team, mc, mcLv, quest, constants), lastWave: Number.MAX_SAFE_INTEGER };
+  const s = { ...initBattle(team, mc, mcLv, quest, constants), lastWave: Number.MAX_SAFE_INTEGER, noDots: true as const };
   let bodies: Bodies = Object.fromEntries(team.map((m) => { const hp = memberHp(m); return [m.key, { hp, max: hp, guards: [] }]; }));
   for (const m of team) bodies = applyGuards({ bodies, foes }, s, (m.ceMlb ? m.ce?.guardMlb : m.ce?.guard)?.filter((g) => g.target === 'self' || s.front.some((u) => u?.key === m.key)), 0, m.key).bodies;
   return { s, bodies, foes, wave: 0, reserve: at.reserve, turns: [], deaths: 0 };

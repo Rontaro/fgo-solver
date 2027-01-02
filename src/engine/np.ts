@@ -2,6 +2,7 @@ import type { Enemy as Foe } from './state';
 import { PIERCE } from '../data/status';
 import type { Effect, LevelVal, NoblePhantasm } from '../data/types';
 import { npDamage } from './damage';
+import { afterDots } from './dots';
 import { changeHp } from './low-hp';
 import { splitHits, hitsOnEnemy, npGainPerHit } from './npgain';
 import { MAX_STARS, addPoints, phaseAt, playCards, affKey, effectActive, applyEffect, canNp, syncAuras, hasTrait, triangleOf, mods, buffApplies, charge, livingSlots, refillField, chooseTarget, npTarget, debuffSum, consumeDebuffs, type BattleState, type Buff, type EffectDraft, type Enemy, type Unit } from './state';
@@ -41,7 +42,8 @@ const extraVal = (e: Effect, ocLv: number, npLv: number): LevelVal => (e.oc ? e.
 export function specificRate(np: NoblePhantasm, selfTraits: readonly number[], enemy: Pick<Enemy, 'traits' | 'rarity' | 'status'>, pick: (t: number[][]) => number,
   selfRarity?: number, ownBuffs?: readonly Buff[] | 'max',
   statuses = (traits: readonly number[]) => enemy.status?.filter((t) => traits.includes(t)).length ?? 0): number {
-  if (np.seTraits && np.seMult && np.seTraits[np.seAll ? 'every' : 'some']((tr) => enemy.traits.includes(tr))) return pick(np.seMult);
+  // Its own traits, and the ones we gave it (Romulus-Quirinus: Roman).
+  if (np.seTraits && np.seMult && np.seTraits[np.seAll ? 'every' : 'some']((tr) => enemy.traits.includes(tr) || !!enemy.status?.includes(tr))) return pick(np.seMult);
   if (np.rare) {
     const r = np.rare.onEnemy ? enemy.rarity : selfRarity;
     if (r !== undefined && np.rare.rarities.includes(r)) return pick(np.rare.mult);
@@ -152,7 +154,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
 
   // The turn's target (single-target debuffs of the NP land on it).
   const turnTarget = np.aoe ? npTarget(state) : targets[0];
-  const pre: EffectDraft = { front, cond: state.cond, enemies: state.enemies, field: state.field, mcCd: state.mcCd };
+  const pre: EffectDraft = { front, cond: state.cond, enemies: state.enemies, field: state.field, mcCd: state.mcCd, lowHp: state.lowHp };
   // Whoever it heals may lose a buff for low HP before the damage; what it costs comes too late for it.
   if (state.lowHp) changeHp(front, np.hp?.filter((c) => c.does !== 'hurt'), npLv - 1, unitKey);
   applyExtras(pre, np.extra, true, ocLv, npLv, unitKey, turnTarget);
@@ -166,7 +168,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   const u = front[ui]!;
   const aff = state.aff[affKey(u)];
   if (!aff) throw new Error(`no affinity for ${unitKey}`);
-  const mult = np.mult[ocLv - 1][npLv - 1];
+  const mult = np.mult[ocLv - 1][npLv - 1] + (np.low && u0.hpLeft !== undefined ? Math.floor(np.low[ocLv - 1]![npLv - 1]! * (1000 - u0.hpLeft) / 1000) : 0);
   const used = new Set<Buff>();
   const enemies: Enemy[] = pre.enemies!.slice();
   const pierces = ignoresInvincible(u), level = phaseAt(u.svt, u.points), noDef = fromLevel(u, np.levels?.pierce);
@@ -218,7 +220,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
 
   // As the attack left them: what its own extras do comes too late for a trigger.
   const struck = enemies;
-  const post: EffectDraft = { front, cond: pre.cond, enemies, field: state.field, mcCd: pre.mcCd };
+  const post: EffectDraft = { front, cond: pre.cond, enemies, field: state.field, mcCd: pre.mcCd, lowHp: state.lowHp };
   applyExtras(post, np.extra, false, ocLv, npLv, unitKey, turnTarget);
   // After-NP triggers on the shooter (afterNp buffs it had when it fired): once
   // per target hit, while the NP spends one count of the buff, as above
@@ -236,7 +238,7 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
 
   // enemies holds the reserve too (full HP until it enters): every enemy dead
   // means field and reserve are empty.
-  const after = post.enemies!;
+  const after = afterDots(state, post.enemies!);
   const back = stepsBack(state, front, np, unitKey);
   // A unit that died (selfDeath) takes its auras with it.
   const died = front.some((x, i) => !x && state.front[i]);
@@ -257,14 +259,14 @@ function fireEffectsOnly(state: BattleState, front: (BattleState['front'][number
   const u0 = front[ui]!;
   const ocLv = Math.max(1, Math.min(5, Math.floor(u0.gauge / 10000) + state.npsFired));
   front[ui] = { ...u0, gauge: 0 };
-  const d: EffectDraft = { front, cond: state.cond, enemies: state.enemies, field: state.field, mcCd: state.mcCd };
+  const d: EffectDraft = { front, cond: state.cond, enemies: state.enemies, field: state.field, mcCd: state.mcCd, lowHp: state.lowHp };
   const target = npTarget(state);
   applyExtras(d, np.extra, true, ocLv, u0.npLv, u0.key, target);
   applyExtras(d, np.extra, false, ocLv, u0.npLv, u0.key, target);
   if (state.lowHp) changeHp(front, np.hp, u0.npLv - 1, u0.key);
   shareSpent(front, u0);
   const back = stepsBack(state, front, np, u0.key);
-  const died = front.some((x, i) => !x && state.front[i]);
-  const next = refillField({ ...state, front, back, mcCd: d.mcCd!, cond: d.cond, enemies: d.enemies!, npsFired: state.npsFired + 1, starsNext: npStars(state, np.extra, ocLv, u0.npLv) });
-  return { state: died ? syncAuras(next) : next, killedAll: false, minMargin: Infinity };
+  const died = front.some((x, i) => !x && state.front[i]), after = afterDots(state, d.enemies!);
+  const next = refillField({ ...state, front, back, mcCd: d.mcCd!, cond: d.cond, enemies: after, npsFired: state.npsFired + 1, starsNext: npStars(state, np.extra, ocLv, u0.npLv) });
+  return { state: died ? syncAuras(next) : next, killedAll: after.every((e) => e.hp <= 0), minMargin: Infinity };
 }

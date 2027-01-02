@@ -16,6 +16,7 @@ export function hpChanges(functions: readonly any[], triggers?: ReadonlyMap<numb
     if (f.funcTargetTeam === 'enemy' || !svals.length) continue;
     const inner: any[] = t && t.endsWith('Function') ? triggers?.get(svals[0].Value)?.functions ?? [] : [];
     const own = svals.map((v) => v.Value ?? 0), sure = svals.every((v) => Math.abs(v.Rate ?? 1000) >= 1000 && !('ActSet' in v) && !('ActSelectIndex' in v));
+    if (t === 'addMaxhp' && target) out.push({ does: 'more', target, lv: own });
     if (heals(f)) out.push({ does: 'heal', target: target ?? 'ptAll', lv: [1] });
     else if (t === 'regainHp' || inner.some((g) => heals(g) || state(g) === 'regainHp')) out.push({ does: 'mend', target: inner.length ? 'ptAll' : target ?? 'ptAll', lv: [1] });
     else if ((f.funcType === 'lossHpSafe' || f.funcType === 'lossHp') && target && sure && (svals[0].Rate ?? 1000) > 0 && !f.functvals?.length && !f.funcquestTvals?.length && own.every((v) => v > 0)) out.push({ does: 'hurt', target, lv: own });
@@ -30,9 +31,9 @@ export function hpChanges(functions: readonly any[], triggers?: ReadonlyMap<numb
 
 const asks = (es: readonly Effect[] | undefined): boolean => !!es?.some((e) => e.hpBelow !== undefined);
 const known = new WeakMap<CompactServant, boolean>();
-/** Somebody who gives a buff for low HP. */
+/** Somebody who gives a buff for low HP, or whose NP is stronger with it. */
 export function hasLowHp(svt: CompactServant): boolean {
   let r = known.get(svt);
-  if (r === undefined) known.set(svt, r = svt.skills.some((k) => asks(k.effects)) || asks(svt.np?.extra) || asks(svt.supportNp?.extra));
+  if (r === undefined) known.set(svt, r = svt.skills.some((k) => asks(k.effects)) || !!svt.np?.low || asks(svt.np?.extra) || asks(svt.supportNp?.extra));
   return r;
 }
