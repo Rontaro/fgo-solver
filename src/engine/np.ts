@@ -194,7 +194,11 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
       seMult: se, dmgPlus: m.dmgPlus - (t.dmgCut ?? 0),
     });
     minMargin = Math.min(minMargin, damage / t.hp);
-    const split = splitHits(damage, np.hits), { hits, hpLeft } = hitsOnEnemy(t.full ?? t.hp, split);
+    const more = np.again?.[ocLv - 1]?.[npLv - 1] ?? 0, later = more ? Math.floor((damage * more) / mult) : 0;
+    const first = hitsOnEnemy(t.full ?? t.hp, splitHits(damage - later, np.hits));
+    // The second attack is for who is still standing after the first (Atlas CheckDead: for everybody); its damage counts anyway, past 0.
+    const second = hitsOnEnemy(first.hpLeft, more ? splitHits(later, np.hits) : []);
+    const hits = more && (np.againDead || first.hpLeft > 0) ? [...first.hits, ...second.hits] : first.hits, hpLeft = second.hpLeft;
     if (!safe) {
       const gain = { npRate: np.npRate[npLv - 1], card: np.card, cardMod: m.cardMod, tdRate: t.tdRate, npGainMod: m.npGainMod };
       for (const h of hits) gauge = charge(npLv, gauge, npGainPerHit({ ...gain, overkill: h.overkill }));

@@ -313,7 +313,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
         if (f === undefined || (x.cards && !x.cards.includes(np.card))) return;
         const tr = x.opTraits;
         // A status trait (data/status.ts) may be put on any enemy by then: counted (optimistic).
-        for (let i = 0; i < ne; i++) if (!tr || tr.some((t) => enemies[i]!.traits.includes(t) || STATUS_TRAITS.has(t) || c.given?.has(t))) sum[i * FIELDS + f]! += v;
+        for (let i = 0; i < ne; i++) if (!tr || tr.some((t) => (t < 0 && !enemies[i]!.traits.includes(-t)) || enemies[i]!.traits.includes(t) || STATUS_TRAITS.has(t) || c.given?.has(t))) sum[i * FIELDS + f]! += v;
       };
       // Our debuffs on the enemies (not scaled by buffRate, which only acts on
       // its holder's buffs): any we may still cast reaches every debuffable

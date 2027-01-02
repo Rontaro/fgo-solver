@@ -15,10 +15,10 @@ const KITS: Record<number, { own: number; by: Record<number, { limit: number; na
   4000100: { own: 3, by: { 0: { limit: 0 }, 4000130: { limit: 11 } } },
   306200: { own: 3, by: { 0: { limit: 0 } } },
 };
-/** Skills that become others while a buff lasts (skillRankUp; the exports do not link the two): Mash's S2 with the sword in hand. */
-export const RANKED: Record<number, number> = { 2550: 2477450 };
+/** What a skill becomes with 1, 2... states of skill rank up (Atlas svt.script.SkillRankUp: Mash's S2 with the sword in hand, Kiara (Moon Cancer) S2 and S3). */
+export const ranksOf = (svt: any, id: number): number[] => svt.script?.SkillRankUp?.[id] ?? [];
 /** They have to be fetched on their own (scripts/build-data.mjs, like the skills of the triggers). */
-export const rankedIds = (svt: any): number[] => (svt.skills ?? []).flatMap((s: any) => RANKED[s.id] ?? []);
+export const rankedIds = (svt: any): number[] => [...new Set<number>((svt.skills ?? []).flatMap((s: any) => ranksOf(svt, s.id)))];
 
 /** Costume numbers an entry asks for, and the priority it has with them. */
 const asked = (e: any): number[] => (e.releaseConditions ?? []).filter((c: any) => c.condType === 'equipWithTargetCostume').map((c: any) => c.condNum);

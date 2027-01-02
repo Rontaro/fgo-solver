@@ -150,7 +150,7 @@ export interface Effect {
   target: TargetKind;
   lv: LevelVal[];          // index = skill level - 1 (or 0 for passives/CE)
   cards?: Card[];          // cardUp: which cards it applies to
-  opTraits?: number[];     // powerUp/npDmgUp: only vs these traits
+  opTraits?: number[];     // powerUp/npDmgUp: only vs these traits (negative: vs who does not have it)
   pre?: boolean;           // NP extra only: true = runs before the damage function
   // NP extra only, set when the value depends on Overcharge: oc[ocLv-1][npLv-1]
   // (from svals..svals5). `lv` always equals oc[0] (OC1), so code that ignores
@@ -217,6 +217,8 @@ export interface Effect {
    * can target (only the ones in compact.ts RATE_TRAITS, to keep the data small).
    */
   buffTraits?: number[];
+  /** Only with this many states of skill rank up on the caster, which the skill takes off: what its stronger version adds (Kiara (Moon Cancer) S2, S3). */
+  rank?: number;
   /** debuffUp: not against enemies with one of these traits (Oberon: Foreigners). */
   notTraits?: number[];
   /** A debuff on enemies whose Rate (permille) is above 100%: it lands on an enemy that resists up to the excess (Enemy.resist). */
@@ -245,6 +247,8 @@ export interface Effect {
    * effect lands (e.g. Mary Anning S1: female or unknown gender).
    */
   holderTraits?: number[];
+  /** The target must have none of these (Kondou Isami S3: who is not of the Shinsengumi). */
+  unlike?: number[];
   /**
    * Depends on the allies on the field when the skill is used: one of them
    * (the caster too) has one of these fixed traits (UDK-Barghest S1: a 3-star
@@ -463,6 +467,10 @@ export interface NoblePhantasm {
    */
   noDamage?: true;
   hits: number[];          // npDistribution
+  /** The part of `mult` that is a second attack of its own (Chen Gong, Arash from overcharge 2 on): its hits charge the gauge again. [oc][npLv], as `mult`. */
+  again?: number[][];
+  /** ... on those the first one has killed too. */
+  againDead?: true;
   npRate: number[];        // npGain.np per npLv
   extra: Effect[];         // non-damage effects of the NP
   /** What it does to keep the party alive, by NP level, at overcharge 1; omitted when nothing. */

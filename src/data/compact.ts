@@ -1,9 +1,9 @@
 // Explicit .ts: scripts/build-data.mjs loads this file with Node directly (type stripping).
 import { guardsOf } from './guard.ts';
-import { costumed, RANKED, undressed } from './costumes.ts';
+import { costumed, ranksOf, undressed } from './costumes.ts';
 import { FORM_HIDES, formOfLimit, type FormHides } from './forms.ts';
 import { hpChanges } from './low-hp.ts';
-import { ANY_DEBUFF, GUTS, PIERCE, STATUS_TRAITS, SURE } from './status.ts';
+import { ANY_DEBUFF, GUTS, PIERCE, RANK_UP, STATUS_TRAITS, SURE } from './status.ts';
 import type {
   EventBonus, Card, Effect, EffectKind, TargetKind, Skill, NoblePhantasm, Guard,
   CompactServant, CompactCE, CompactMC, CritUp, Look, Points, LevelVal, EventPassive, Deferred, PartUnsupported, Farm, FarmKind } from './types';
@@ -576,7 +576,7 @@ function plain(f: any, selfTraits?: Set<number>, quest = false): boolean {
   if (!Object.keys(script).every((k) => BUFF_SCRIPT_KEYS.has(k))) return false;
   // Several ckOpIndv traits: all of them (checkIndvType 1 / 3) is Effect.opAll;
   // other match modes on lists, and several ckSelfIndv traits, are not modelled.
-  if ('checkIndvType' in script && ((b.ckSelfIndv?.length ?? 0) > 1 || ((b.ckOpIndv?.length ?? 0) > 1 && !ALL_MATCH.has(script.checkIndvType)))) return false;
+  if ('checkIndvType' in script && ((b.ckSelfIndv?.length ?? 0) > 1 || ((b.ckOpIndv?.length ?? 0) > 1 && !ALL_MATCH.has(script.checkIndvType) && script.checkIndvType !== 4))) return false;
   return true;
 }
 
@@ -664,6 +664,8 @@ interface ConvOpts {
   ownFields?: Set<number>;
   /** Its NP turns into an attack for some turns, and the servant into its 'high' form with it (Mash). */
   swords?: true;
+  /** The versions of a skill by skill rank up (costumes.ts), for a servant whose own skill raises it. */
+  ranks?: (id: number) => number[];
   /** The NP types a skill of the servant picks among (npTypesOf). */
   npTypes?: { of: number; list: NonNullable<CompactServant['npTypes']> };
   /** State traits the servant gives itself or its allies and asks for in another skill (ownStatesOf): Draco's Holy Grail. */
@@ -716,7 +718,7 @@ function holderCond(f: any): { f: any; holderTraits?: number[] } {
  */
 function fieldCond(f: any, ownFields?: Set<number>, npStates?: Set<number>): { f: any; whenField?: number[]; asClass?: string; whenState?: number } {
   const b = f.buffs?.[0];
-  const t = b?.script?.INDIVIDUALITIE, state = typeof t?.id === 'number' && !t.negative && f.funcTargetType === 'self' && !!npStates?.has(t.id), field = typeof t?.id === 'number' && !t.negative && (ownFields?.has(t.id) || FIELD_TRAITS.has(t.id));
+  const t = b?.script?.INDIVIDUALITIE, state = typeof t?.id === 'number' && !t.negative && f.funcTargetType === 'self' && (t.id === ANY_DEBUFF || !!npStates?.has(t.id)), field = typeof t?.id === 'number' && !t.negative && (ownFields?.has(t.id) || FIELD_TRAITS.has(t.id));
   const asClass = ownFields?.has(CLASS_CHANGES) && typeof t?.id === 'number' && !t.negative ? CLASS_BY_TRAIT[t.id] : undefined;
   if ((!field && !asClass && !state) || (f.functvals ?? []).length
     || !Object.keys(b.script).every((k: string) => k === 'INDIVIDUALITIE' || k === 'ProgressSelfTurn')) return { f };
@@ -835,9 +837,9 @@ function ownStatesOf(parts: any[], selfTraits: Set<number>): Set<number> {
  * with the functvals removed so plain() accepts the function. The engine
  * checks them against the target's fixed traits (CompactServant.traits): a
  * trait only a buff grants is never met there, so the effect is skipped, as
- * when it was dropped (conservative). Positive ids only.
+ * when it was dropped (conservative). The ones it must not have: Effect.unlike.
  */
-function allyCond(f: any, ownStates?: Set<number>): { f: any; holderTraits?: number[]; foe?: number[] } {
+function allyCond(f: any, ownStates?: Set<number>): { f: any; holderTraits?: number[]; unlike?: number[]; foe?: number[] } {
   // A debuff on the enemies with some trait (Moriarty (Ruler) S1: evil ones).
   if (SIDE[f.funcTargetType] === 'enemy' && f.functvals?.length && f.functvals.every((t: any) => t.id > 0 && !t.negative)) return { f: { ...f, functvals: [] }, foe: f.functvals.map((t: any) => t.id) };
   const tv: number[] = (f.functvals ?? []).map((t: any) => t.id);
@@ -850,7 +852,8 @@ function allyCond(f: any, ownStates?: Set<number>): { f: any; holderTraits?: num
   const strip = (v: any) => { const { IncludePassiveIndividuality: _p, ...o } = v; if (cards && o.ExcludeUnSubStateIndiv === 1) delete o.ExcludeUnSubStateIndiv; if (o.FuncCheckTargetIndividualityTargetType === 0) delete o.FuncCheckTargetIndividualityTargetType; return o; };
   const out = { ...f, functvals: [] };
   for (const k of ['svals', ...OC_SVALS]) if (f[k]) out[k] = f[k].map(strip);
-  return { f: out, holderTraits: tv };
+  const not = f.functvals.filter((t: any) => t.negative).map((t: any) => t.id), has = tv.filter((t) => !not.includes(t));
+  return { f: out, ...(has.length && { holderTraits: has }), ...(not.length && { unlike: not }) };
 }
 
 /**
@@ -1073,7 +1076,12 @@ function deferredOf(f: any, at: Deferred['at'], opts: ConvOpts): Effect[] | stri
   if (f.funcTargetType === 'self' && inner.some((g) => g.funcTargetType === 'ptAll' && (g.funcType === 'gainNp' || g.buffs?.[0]?.type === 'upChagetd'))) {
     const rest = inner.filter((g) => g.funcType !== 'gainStar' && classify(g, { triggers: opts.triggers, depth: 1, flip: false }).cls !== 'ignore'), none: string[] = [];
     const es = rest.every((g) => g.funcTargetType === 'ptAll' && atLv(g).svals.every((v: any) => v && v.Value > 0 && (v.Rate ?? 1000) >= 1000 && !isChancy(v))) ? convertFunctions(rest.map(atLv), none, { selfTraits: new Set() }) : [];
-    if (es.length === rest.length && !none.length && es.every((e) => ['gainNp', 'atkUp', 'cardUp', 'npDmgUp', 'npGainUp', 'ocUp'].includes(e.kind) && !e.holderTraits && !e.allies)) return es.map((e) => ({ ...e, deferred: { at, turns, aura: true as const } }));
+    if (es.length === rest.length && !none.length && es.every((e) => ['gainNp', 'atkUp', 'cardUp', 'npDmgUp', 'npGainUp', 'ocUp'].includes(e.kind) && !e.holderTraits && !e.unlike && !e.allies)) return es.map((e) => ({ ...e, deferred: { at, turns, aura: true as const } }));
+  }
+  // Skill rank up, one more at each turn end (Kiara (Moon Cancer) S1).
+  if (at === 'turnEnd' && f.funcTargetType === 'self' && inner.length === 1 && inner[0].buffs?.[0]?.type === 'skillRankUp' && inner[0].funcTargetType === 'self') {
+    const up: any[] = atLv(inner[0]).svals;
+    if (up.every((v) => v && v.Value === 1 && (v.Rate ?? 1000) >= 1000 && !isChancy(v))) return [{ kind: 'mark', target: 'self', lv: up.map((v) => ({ value: 1, turns: v.Turn ?? -1, count: -1 })), buffTraits: [RANK_UP], deferred: { at, turns } }];
   }
   const out = innerOf(skill, lvs, opts, 0);
   if (typeof out === 'string') return out;
@@ -1148,7 +1156,7 @@ function afterNpOf(f: any, opts: ConvOpts): Effect | string {
     if (none.length || !es.length || (sole && es.length > 1)) return typeof own === 'string' ? own : 'inner';
     then = sole ? es.map((e) => ({ ...e, group: svals[0].Value })) : es;
   }
-  const fits = (e: Effect) => !e.deferred && !e.allies && !e.holderTraits && (e.target === 'self' ? AFTER_NP_KINDS : e.target === 'ptAll' ? AFTER_NP_PARTY : e.target === 'enemy' ? AFTER_NP_FOE : null)?.has(e.kind);
+  const fits = (e: Effect) => !e.deferred && !e.allies && !e.holderTraits && !e.unlike && (e.target === 'self' ? AFTER_NP_KINDS : e.target === 'ptAll' ? AFTER_NP_PARTY : e.target === 'enemy' ? AFTER_NP_FOE : null)?.has(e.kind);
   // Before the damage (Musashi S3): only what it puts on the enemy, which its own NP feels.
   const before = b.type.startsWith('attackBefore');
   if (typeof then === 'string' || !then.length || !then.every(fits) || (before && then.some((e) => e.target !== 'enemy'))) return 'inner';
@@ -1347,7 +1355,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     // by the engine on each target when the effect lands (allyCond).
     const { f: fw, whenField, asClass, whenState } = fieldCond(markNorm(anyTraitOf(stripped.f)), opts.ownFields, opts.npStates);
     const gc = opts.start ? { f: fw } : grantedCond(fw, granted);
-    const { f: f1, holderTraits, foe }: ReturnType<typeof allyCond> = opts.start ? holderCond(fw) : gc.holderTraits ? gc : allyCond(fw, opts.ownStates);
+    const { f: f1, holderTraits, unlike, foe }: ReturnType<typeof allyCond> = opts.start ? holderCond(fw) : gc.holderTraits ? gc : allyCond(fw, opts.ownStates);
     if ((fw.funcType === 'addState' || fw.funcType === 'addStateShort') && fw.funcTargetTeam !== 'enemy') {
       const guts = ['guts', 'gutsRatio'].includes(fw.buffs?.[0]?.type) && (fw.svals ?? []).every((v: any) => (v.Rate ?? 1000) >= 1000 && !isChancy(v)) ? markTraitsOf(fw) : [];
       for (const t of [...stateTraitsOf(fw), ...guts]) granted.set(t, { type: fw.funcTargetType, turns: (fw.svals ?? []).map((v: any) => v.Turn ?? -1) });
@@ -1577,6 +1585,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
       }
       // Only on targets with one of these traits (allyCond): Charlemagne S1's NP seal when he is invincible.
       if (holderTraits) e.holderTraits = holderTraits;
+      if (unlike) e.unlike = unlike;
       // A seal / stun that gives a state trait (My Fair Soldier): conditions read it (hasTraits).
       const st = CONTROL_KINDS.has(c.kind) ? stateTraitsOf(f) : [];
       if (st.length) e.buffTraits = st;
@@ -1610,6 +1619,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     if (opts.start && (f.funcTargetType === 'ptFull' || f.funcTargetType === 'ptOtherFull')) e.full = true;
     if (onField) e.onField = true;
     if (holderTraits) e.holderTraits = holderTraits;
+    if (unlike) e.unlike = unlike;
     if (whenField) e.whenField = whenField;
     if (asClass) e.asClass = asClass;
     if (whenState !== undefined) e.whenState = whenState;
@@ -1624,7 +1634,8 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     if (isState) {
       const b = f.buffs[0];
       const self: number[] = (b.ckSelfIndv ?? []).map((t: any) => t.id);
-      const op: number[] = (b.ckOpIndv ?? []).map((t: any) => t.id);
+      // A negative id: who does not have it (Kingprotea Alter S3); checkIndvType 4: any of them (BB Dubai: Evil, or not a Servant) (Effect.opTraits).
+      const op: number[] = (b.ckOpIndv ?? []).map((t: any) => (t.negative ? -t.id : t.id));
       if (c.kind === 'enemyStatus') {
         // A condition on the enemy (charm: female only) or the attacker: dropped.
         if ((self.length && !dot?.up) || op.length) { drop('holderTrait:' + c.kind); continue; }
@@ -1807,7 +1818,7 @@ function sureEffects(functions: any[], base: ConvOpts): Effect[] {
     }
     if (f.funcTargetType !== 'self' || !svals.some((v) => v.Rate >= 600 && v.Rate < 1000)) continue;
     const es = convertFunctions([{ ...f, svals: svals.map((v) => ({ ...v, Rate: 1000 })) }], [], { ...base, restrict: [], drops: undefined });
-    for (const e of es) if (['atkUp', 'cardUp', 'npDmgUp', 'powerUp', 'npGainUp', 'dmgPlus'].includes(e.kind) && !e.holderTraits && !e.deferred) {
+    for (const e of es) if (['atkUp', 'cardUp', 'npDmgUp', 'powerUp', 'npGainUp', 'dmgPlus'].includes(e.kind) && !e.holderTraits && !e.unlike && !e.deferred) {
       for (const up of [200, 400] as const) {
         const lv = e.lv.map((x, i) => { const need = 1000 - (svals[i]?.Rate ?? 0); return { ...x, value: need > 0 && need <= up && need > up - 200 ? x.value : 0 }; });
         if (lv.some((x) => x.value)) out.push({ ...e, lv, holderTraits: [SURE[up]] });
@@ -1840,6 +1851,32 @@ const hitsOf = (svt: any): CompactServant['cardHits'] => {
   return n('1') && n('2') && n('3') ? { arts: n('1'), buster: n('2'), quick: n('3') } : undefined;
 };
 
+/**
+ * What each state of skill rank up adds to a skill (Effect.rank): the stronger versions do the same things, by more. Empty: they do not.
+ * What a version takes off is the state itself (subState of its last function, as many as its rank).
+ */
+function rankSteps(effects: readonly Effect[], ids: readonly number[], cooldown: number[], base: ConvOpts): Effect[] {
+  const out: Effect[] = [], same = (e: Effect) => JSON.stringify({ ...e, lv: e.lv.map(({ value: _, ...v }) => v) });
+  let was = effects;
+  for (const [i, id] of ids.entries()) {
+    if (id === ids[i - 1]) break;
+    const s = base.triggers?.get(id);
+    if (!s) return [];
+    const own = (f: any) => f.funcType === 'subState' && f.funcTargetType === 'self' && f.svals?.[0]?.Value === i + 1;
+    const now = skillsOf([{ ...s, functions: s.functions.filter((f: any) => !own(f)), num: 1, priority: 1, coolDown: cooldown }], { ...base, ranks: undefined })[0]!;
+    // One more of the same status is not counted.
+    const fx = now.effects.filter((e, j, l) => e.kind !== 'enemyStatus' || !l.slice(0, j).some((x) => JSON.stringify(x) === JSON.stringify(e)));
+    if (now.unsupported || now.lastTurnOnly || fx.length !== was.length) return [];
+    for (const [j, e] of fx.entries()) {
+      const b = was[j]!;
+      if (same(e) !== same(b) || e.oc || e.lv.some((v, l) => v.value < b.lv[l]!.value)) return [];
+      if (e.lv.some((v, l) => v.value > b.lv[l]!.value)) out.push({ ...e, rank: i + 1, lv: e.lv.map((v, l) => ({ ...v, value: v.value - b.lv[l]!.value })) });
+    }
+    was = fx;
+  }
+  return out;
+}
+
 function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
   // Same num appears once per upgrade (rank-up/interlude): highest priority wins.
   const byNum = new Map<number, any>();
@@ -1856,6 +1893,8 @@ function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
       if (!b) { unsupported.push('script:condBranchSkillInfo'); return; }
       for (const e of convertFunctions(b.functions, unsupported, { ...base, restrict, drops })) effects.push({ ...e, branch: i ? 'self' : 'other' });
     });
+    const ids = base.ranks?.(s.id);
+    if (ids?.length && !unsupported.length) effects.push(...rankSteps(effects, ids, s.coolDown, base));
     // Only at half HP or less: when it gets there is not known.
     if (s.script?.HP_PER_LOWER) unsupported.push('script:HP_PER_LOWER');
     const needs = needsOf(s), firstCd = s.script?.battleStartRemainingTurn;
@@ -2022,9 +2061,11 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
   // is dropped (an under-estimate too) and reported.
   const extraDmg = (f: any) => f !== dmg && f.funcType === 'damageNp' && (f.funcTargetType === 'enemy' || f.funcTargetType === 'enemyAll')
     && f.funcTargetTeam !== 'player';
+  // What only hides a miss, or a Rate of 0 where it does nothing (Bhima at overcharge 1).
+  const quiet = (f: any) => ({ ...f, ...Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map(({ HideMiss: _m, HideNoEffect: _n, CheckDead: _d, Rate, ...v }: any) => ({ ...v, Rate: v.Value === 0 ? 1000 : Rate }))])) });
   const more = np.functions.filter(extraDmg);
-  const joins = (f: any) => dmg.funcType === 'damageNp' && f.funcTargetType === dmg.funcTargetType && f.funcTargetTeam === dmg.funcTargetTeam && plain(f)
-    && OC_SVALS.every((k) => f[k]) && [f.svals, ...OC_SVALS.map((k) => f[k])].every((oc: any[]) => oc.every((v) => (v.Rate ?? 1000) >= 1000 && !isChancy(v) && (v.Value ?? 0) >= 0));
+  const joins = (f: any) => dmg.funcType === 'damageNp' && f.funcTargetType === dmg.funcTargetType && f.funcTargetTeam === dmg.funcTargetTeam && plain(quiet(f))
+    && OC_SVALS.every((k) => f[k]) && [f.svals, ...OC_SVALS.map((k) => f[k])].every((oc: any[]) => oc.every((v) => v.Value === 0 || ((v.Rate ?? 1000) >= 1000 && !isChancy(v) && v.Value > 0)));
   const joined = more.filter(joins);
   if (joined.length < more.length) drops.push('func:damageNp:extra');
   const plus = (o: number, l: number): number => joined.reduce((n: number, f: any) => n + ((o ? f[OC_SVALS[o - 1]] : f.svals)[l]?.Value ?? 0), 0);
@@ -2035,6 +2076,8 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
     aoe: dmg.funcTargetType === 'enemyAll',
     ...guarded(np.functions),
     mult: ocs.map((oc, o) => oc.map((v, l) => v.Value + plus(o, l))),
+    ...(joined.length === 1 && { again: ocs.map((oc, o) => oc.map((_, l) => plus(o, l))) }),
+    ...(joined.length === 1 && OC_SVALS.every((k) => joined[0][k].every((v: any) => v.CheckDead)) && { againDead: true as const }),
     seMult: se || seAll ? ocs.map((oc) => oc.map((v) => v.Correction)) : undefined,
     seTraits: se ? [dmg.svals[0].Target] : seAll ? and : undefined, ...(seAll && { seAll: true as const }),
     ...(phase && { phase, levels: levelsOf(np, svt.battlePoints[0].id) }), ...(sum && { sum }),
@@ -2430,6 +2473,7 @@ function compactKit(svt: any, triggers?: TriggerLookup, report?: PartDrops[], ot
     return { skills: skillsOf(raw.skills, { ...base, svtId: svt.id }, rep), np: npOf(raw, unsupported, { ...base, svtId: svt.id }, rep) };
   };
   if (types) base.npTypes = types;
+  if ((svt.skills ?? []).some((s: any) => s.functions.some((f: any) => f.buffs?.[0]?.type === 'selfturnendFunction' && triggers?.get(f.svals?.[0]?.Value)?.functions.some((g: any) => g.buffs?.[0]?.type === 'skillRankUp')))) base.ranks = (id) => ranksOf(svt, id);
   const sword = hides || cross || types ? null : swordOf(svt);
   if (sword) base.swords = true;
   const high = kit(hides?.high, report);
@@ -2458,7 +2502,7 @@ function compactKit(svt: any, triggers?: TriggerLookup, report?: PartDrops[], ot
   }
   if (sword) {
     const ranked = high.skills.map((k) => {
-      const id = RANKED[svt.skills.filter((s: any) => s.num === k.num).sort((a: any, b: any) => b.priority - a.priority)[0]?.id], s = id ? triggers?.get(id) : undefined;
+      const id = ranksOf(svt, svt.skills.filter((s: any) => s.num === k.num).sort((a: any, b: any) => b.priority - a.priority)[0]?.id)[0], s = id ? triggers?.get(id) : undefined;
       if (!s) return k;
       return skillsOf([{ ...s, num: k.num, priority: 1, coolDown: k.cooldown }], { ...base, svtId: svt.id })[0]!;
     });

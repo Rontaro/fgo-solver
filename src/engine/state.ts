@@ -1,4 +1,4 @@
-import { ANY_DEBUFF, GUTS, STATUS_TRAITS } from '../data/status';
+import { ANY_DEBUFF, GUTS, RANK_UP, STATUS_TRAITS } from '../data/status';
 import { GRAND_ATK, scoreEffects, type ClassScore } from '../data/boards';
 import { formOf, inForm } from '../data/forms';
 import { dressed } from './looks';
@@ -466,6 +466,8 @@ export const CARD_BUFF: Record<Card, number> = { arts: 3092, buster: 3093, quick
 const cardBuffIn = (b: Buff, ts: readonly number[]) => b.kind === 'cardUp' && !b.passive && b.value > 0 && b.cards?.length === 1 && ts.includes(CARD_BUFF[b.cards[0]!]);
 export const hasTraits = (u: Unit, ts: readonly number[]): boolean =>
   u.svt.traits.some((t) => ts.includes(t)) || u.buffs.some((b) => ((b.kind === 'mark' || b.kind === 'traitBuff' || CONTROL.has(b.kind)) && !!b.buffTraits?.some((t) => ts.includes(t))) || cardBuffIn(b, ts));
+/** It is one of those the effect is for (Effect.holderTraits, unlike). */
+export const bears = (u: Unit, e: Effect): boolean => (!e.holderTraits || hasTraits(u, e.holderTraits)) && (!e.unlike || !hasTraits(u, e.unlike));
 export const isBuffKind = (k: EffectKind): k is BuffKind => k in MOD_FIELD || k === 'buffRate' || k === 'classRel' || k === 'traitBuff' || k === 'regainStar' || k === 'regainNp' || k === 'mcValueUp' || k === 'mark' || k === 'afterNp' || k === 'deathUp' || k === 'npShare' || k === 'debuffUp' || k === 'ownClass' || CONTROL.has(k);
 const NO_PENDING: readonly Pending[] = [];
 
@@ -520,6 +522,8 @@ const sub3 = (cd: readonly [number, number, number], n: number): [number, number
 /** Its NP hits harder for each debuff on itself (Typhon Ephemeros). */
 export const countsDebuffs = (svt: CompactServant): boolean => !!svt.np?.sum?.buffs && svt.np.sum.traits.includes(ANY_DEBUFF);
 /** What a cleanse takes away. */
+/** It holds a debuff we follow, or what will put it to sleep at the turn end (Oberon S3: a debuff from the moment it is cast). */
+const debuffed = (u: Unit): boolean => u.buffs.some(isDebuff) || u.pending.some((p) => p.e.kind === 'stun' && p.e.target === 'ptOne');
 export const isDebuff = (b: Buff) => !!b.debuff || b.kind === 'traitBuff' && !!b.buffTraits?.includes(ANY_DEBUFF);
 /** A debuff on our own side: only kept where somebody counts it. */
 const keeps = (svt: CompactServant, e: Effect) => !e.buffTraits?.includes(ANY_DEBUFF) || countsDebuffs(svt);
@@ -764,7 +768,7 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
   if (casterKey !== null && (isBuffKind(e.kind) || (e.deferred && e.kind !== 'lossNp')) && castBlocked(f, f.find((x) => x?.key === casterKey))) return;
   // Effect.holderTraits: only targets with one of these fixed traits take it.
   const on = (i: number) => {
-    if (e.holderTraits && !hasTraits(f[i]!, e.holderTraits)) return;
+    if (!bears(f[i]!, e)) return;
     f[i] = effectOn(f[i]!, e, v);
   };
   if (e.kind === 'subField') {
@@ -1004,6 +1008,8 @@ function aimAt(s: BattleState, slot: number | undefined): number | undefined {
   if (!(ei >= 0 && s.enemies[ei]!.hp > 0)) throw new Error(`enemy slot ${slot} is not alive`);
   return ei;
 }
+/** States of skill rank up it holds. */
+export const ranksUp = (u: Unit): number => u.buffs.reduce((n, b) => n + (b.kind === 'mark' && b.buffTraits?.includes(RANK_UP) ? 1 : 0), 0);
 /** What a skill needs (Skill.needs) and is not there. */
 export const lacks = (s: Pick<BattleState, 'stars'>, u: Unit, k: Skill): string | null =>
   (k.needs?.gauge && u.gauge < k.needs.gauge ? 'NP gauge too low' : k.needs?.stars && s.stars < k.needs.stars ? 'not enough stars' : null);
@@ -1041,7 +1047,10 @@ export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, ta
   } else d.front[ui] = { ...u, cd };
   if (u.points !== undefined) d.front[ui] = addPoints(d.front[ui]!, u.svt.points!.skill + (d.acted ? 0 : u.svt.points!.first));
   else d.acted = true;
-  for (const e of skill.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey, foe);
+  // Its version of this rank, which takes off as many states of skill rank up (Effect.rank).
+  const rank = Math.min(ranksUp(u), Math.max(0, ...skill.effects.map((e) => e.rank ?? 0)));
+  if (rank) { let n = rank; d.front[ui] = { ...d.front[ui]!, buffs: d.front[ui]!.buffs.filter((b) => !(b.buffTraits?.includes(RANK_UP) && n-- > 0)) }; }
+  for (const e of skill.effects) if ((e.rank ?? 0) <= rank) applyEffect(d, e, e.lv[idx], unitKey, targetKey, foe);
   if (opt) for (const e of skill.starOption!.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey, foe);
   if (skill.options && pick !== undefined) {
     const choice = skill.options.find((o) => o.pick === pick);
@@ -1236,7 +1245,7 @@ export function nextWave(state: BattleState, quest: Quest, constants: Constants)
 
 /** An enemy's traits plus our statuses on it (Chaldea: its buff traits too). */
 export function hasTrait(enemy: Enemy, ts: readonly number[]): boolean {
-  return ts.some((t) => enemy.traits.includes(t) || !!enemy.status?.includes(t) || (t === ANY_DEBUFF && !!enemy.debuffs?.length));
+  return ts.some((t) => (t < 0 && !enemy.traits.includes(-t)) || enemy.traits.includes(t) || !!enemy.status?.includes(t) || (t === ANY_DEBUFF && !!enemy.debuffs?.length));
 }
 
 /** Up to `most` of each other unit's gauge goes to the caster (Chaldea GainNpFromTargets: what they really lose). */
@@ -1278,7 +1287,7 @@ export function mods(unit: Unit, enemy: Enemy, card: Card): Mods {
   for (const b of unit.buffs) {
     if (b.asClass && b.asClass !== classOf(unit)) continue;
     if (b.hpBelow !== undefined && !(unit.hpLeft !== undefined && unit.hpLeft <= b.hpBelow)) continue;
-    if (b.whenState !== undefined && !unit.svt.traits.includes(b.whenState)) continue;
+    if (b.whenState !== undefined && !(b.whenState === ANY_DEBUFF ? debuffed(unit) : unit.svt.traits.includes(b.whenState))) continue;
     if (b.kind === 'buffRate' || b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun' || b.kind === 'classRel' || b.kind === 'traitBuff' || b.kind === 'regainStar' || b.kind === 'regainNp' || b.kind === 'mcValueUp' || b.kind === 'mark' || b.kind === 'afterNp' || b.kind === 'deathUp' || b.kind === 'npShare' || b.kind === 'debuffUp' || b.kind === 'ownClass' || !buffApplies(b, enemy, card)) continue;
     const v = b.scale ? { ...b, value: b.value * times(b.scale, unit, enemy) } : b;
     m[MOD_FIELD[b.kind]] += rates.length ? rated(v, rates) : v.value;
