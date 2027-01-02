@@ -631,8 +631,9 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
           <MarginBars margins={f.solution.margins} />
           {saveBtn(id, () => saveResult(id, tk, [...front], [...back], { kind: 'solution', s: f.solution }, unit))}
         </div>
-        {(!sure || bonus.length > 0) && <div className="flex flex-wrap items-center gap-2 text-xs">
+        {(!sure || bonus.length > 0 || f.solution.dots) && <div className="flex flex-wrap items-center gap-2 text-xs">
           {!sure && <span className="rounded border border-amber-400/60 px-1.5 py-0.5 text-amber-200">{t.chance(Math.floor(f.solution.chance! * 100), f.solution.luck)}</span>}
+          {f.solution.dots && <span className="rounded border border-amber-400/60 px-1.5 py-0.5 text-amber-200">{t.dots(f.solution.dots.join(', '))}</span>}
           <BonusChips lines={bonus} items={data.items} />
         </div>}
         {f.team && (

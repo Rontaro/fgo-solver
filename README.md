@@ -29,12 +29,12 @@ The [About page](https://fgo.rontaro.com/about) explains the rules of the calcul
 ## How it's tested
 
 - **Automated tests** (`npm test`) cover the battle rules, the solver and the app. Some replay whole fights and compare the numbers with Chaldea's Laplace simulator.
-- **Teams shared by players.** We replayed 2,000 teams from [Chaldea](https://chaldea.center) that clear their node in three turns in Laplace. Results on 1 January 2027:
+- **Teams shared by players.** We replayed 2,000 teams from [Chaldea](https://chaldea.center) that clear their node in three turns in Laplace. Results on 2 January 2027:
 
 | Check | Result |
 |---|---|
-| Our engine also clears the node | 1,799 of 1,987 teams it could load (91%) |
-| Same, leaving out teams that fail and use something we know is not modelled | 1,799 of 1,869 (96%) |
+| Our engine also clears the node | 1,909 of 1,987 teams it could load (96%) |
+| Same, leaving out teams that fail and use something we know is not modelled | 1,909 of 1,926 (99%) |
 | Starting from those 1,082 teams, the solver finds a 3T by itself in 10 seconds | 851 (79%) |
 
 So the solver misses some clears that exist. This comparison does not measure the opposite mistake, a 3T shown here that fails in game: if you find one, please report it. The [full report](test/laplace/report.md) lists the causes.

@@ -182,7 +182,7 @@ describe('convertFunctions', () => {
     ignored(func('lossHpSafe', 'self'));
   });
   it('only-helpful effects on enemies are ignored', () => {
-    for (const t of ['reduceHp', 'donotSkill', 'donotNoble', 'addIndividuality']) ignored(buff(t, 'enemy'));
+    for (const t of ['reduceHp', 'donotSkill', 'donotNoble']) ignored(buff(t, 'enemy'));
     ignored(func('lossNp', 'enemyAll'));
     // ...but the same effects on our side still block: they can hurt.
     // (reduceHp on our side is ignored too: a turn-end DoT cannot kill, see compact.ts.)
@@ -613,8 +613,9 @@ describe('compactCE', () => {
     it('statuses: a curse on enemies -> enemyStatus; damage vs Cursed (How To Travel the Stars) -> powerUp', () => {
       const cursed = buffFn('reduceHp', { vals: [{ id: 3026 }] }, { Turn: 3, Value: 500 }, 'enemy');
       expect(one(cursed).es[0]).toMatchObject({ kind: 'enemyStatus', target: 'enemy', buffTraits: [3026], lv: [{ value: 1, turns: 3 }] });
-      // Not guaranteed: not modelled, and not reported as a loss.
-      expect(one(buffFn('reduceHp', { vals: [{ id: 3026 }] }, { Rate: 500 }, 'enemy'))).toEqual({ es: [], report: [] });
+      // Not guaranteed: kept with its Rate (the engine counts it only with enough success rate), not reported as a loss.
+      const half = one(buffFn('reduceHp', { vals: [{ id: 3026 }] }, { Rate: 500 }, 'enemy'));
+      expect(half).toMatchObject({ es: [{ kind: 'enemyStatus', lv: [{ value: 1, rate: 500 }] }], report: [] });
       const stars = buffFn('upDamageIndividuality', { ckOpIndv: [{ id: 3026 }] });
       expect(one(stars).es[0]).toMatchObject({ kind: 'powerUp', opTraits: [3026], lv: [{ value: 200 }] });
       // Any debuff (Arjuna Alter S1), with the JP flag for unremovable ones.

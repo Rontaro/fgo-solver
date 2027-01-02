@@ -36,7 +36,7 @@ function steps(svt: CompactServant, k: Skill, from: number, to: number): Why[] {
     const gain = KINDS[e.kind], own = e.target === 'self', party = e.target === 'ptOne' || e.target === 'ptAll' || e.target === 'ptOther' || e.kind === 'defDown';
     if (!gain || (!own && !party) || (own && !attacks(svt))) continue;
     if (own && e.cards && !e.cards.includes(svt.np!.card)) continue;
-    const value = (lv: number) => e.lv[Math.min(lv, e.lv.length) - 1]?.value ?? 0;
+    const value = (lv: number) => { const v = e.lv[Math.min(lv, e.lv.length) - 1]; return v && v.rate === undefined ? v.value : 0; };
     // Charge past 100% is only overcharge.
     const at = (lv: number) => (gain === 'charge' ? Math.min(100, value(lv) / 100) : value(lv) / 10);
     if (at(to) > at(from)) out.push({ gain, party, from: at(from), to: at(to), w: weight(e, gain) });

@@ -135,6 +135,12 @@ export interface LevelVal {
   value: number; turns: number; count: number;
   /** Effect.grow at this skill level, when it is not the same at all of them. */
   grow?: { add: number; max: number };
+  /** A guts (mark): the HP it brings its holder back with. */
+  hp?: number;
+  /** enemyStatus: what it takes each turn, or how much more of it (Effect.dot). */
+  dot?: number;
+  /** A debuff on enemies that lands below 100% (permille): counted only when the caster's debuff success rate makes up the rest. */
+  rate?: number;
 }
 
 export interface Effect {
@@ -176,6 +182,12 @@ export interface Effect {
    * counted at every attack (Atlas ParamAddSelfIndividuality / ParamAddOpIndividuality: Kingprotea S3, Biscione S3).
    */
   scale?: { own?: number[]; foe?: number[]; max: number };
+  /** enemyStatus: damage over time of this kind (its status trait), or, with `up`, more damage of that kind (LevelVal.dot, permille). */
+  dot?: { trait: number; up?: true };
+  /** A death no guts saves from (Hebi Nyoubou's NP). */
+  noGuts?: true;
+  /** A buff that counts only while its holder has at most this much of its HP (permille, Atlas HP_LOWER: Aesc S2). */
+  hpBelow?: number;
   /** Only with at least this many critical stars, which stay (Atlas StarHigher: Calamity Jane S3). */
   stars?: number;
   /** A passive that counts only while its holder is in the state its NP type goes with (Jade Rabbit: npTypes). */
@@ -382,6 +394,8 @@ export interface Skill {
   needs?: { gauge?: number; stars?: number; spend?: number };
   /** Cooldown it starts the battle with (Atlas script battleStartRemainingTurn: Aesc S3). */
   firstCd?: number[];
+  /** What it does to our HP (data/low-hp.ts). */
+  hp?: HpChange[];
   /** Critical damage up it gives (4-turn search only). Omitted when none. */
   crit?: CritUp[];
   /** Whose face cards stay out of this turn's hand (Atlas donotSelectCommandcard: C.I.E.L S3, Altria (Ruler) S3). NPs are not touched. */
@@ -390,12 +404,19 @@ export interface Skill {
   npPick?: number;
 }
 
+/** What a skill or NP does to the HP of allies; lv by skill level (NP level). more: maximum HP up, which brings as much HP. guts: the HP it comes back with, after `wait` turns. */
+export interface HpChange { does: 'hurt' | 'heal' | 'mend' | 'more' | 'guts'; target: 'self' | 'ptOne' | 'ptAll' | 'ptOther'; lv: number[]; wait?: number }
+
 export interface NoblePhantasm {
+  /** What it does to our HP (data/low-hp.ts). */
+  hp?: HpChange[];
   card: Card;
   aoe: boolean;
   mult: number[][];        // [ocLv-1][npLv-1], permille
   seMult?: number[][];     // supereffective multiplier, permille
   seTraits?: number[];
+  /** damageNpHpratioLow (Hijikata): permille on top of mult, times the share of its HP the servant has lost (engine/low-hp.ts). [ocLv-1][npLv-1]. */
+  low?: number[][];
   /** seTraits must all be on the enemy (damageNpAndOrCheckIndividuality: XX Alter's Saber servants). */
   seAll?: true;
   /**
@@ -493,6 +514,8 @@ export interface CompactServant {
    * clearer reads np. Not on servants with forms. Omitted when absent.
    */
   supportNp?: NoblePhantasm;
+  /** A passive heals it or its allies. */
+  mends?: true;
   /**
    * The NPs a skill picks among (Skill.npPick), in the order the game shows
    * them: `slot` its place there, `pick` its name (the card, or the game's own
@@ -562,6 +585,8 @@ export interface CompactCE {
   atkGrowth: number[];
   /** HP it gives at level 1 and at its highest level; omitted when none. */
   hp?: [number, number];
+  /** It heals its holder or the party all along. */
+  mends?: true;
   /** What it does to keep its holder or the party alive (base / MLB); omitted when nothing. */
   guard?: Guard[];
   guardMlb?: Guard[];

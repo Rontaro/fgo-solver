@@ -1,8 +1,10 @@
-import { ANY_DEBUFF } from '../data/status';
+import { ANY_DEBUFF, GUTS, STATUS_TRAITS } from '../data/status';
 import { GRAND_ATK, scoreEffects, type ClassScore } from '../data/boards';
 import { formOf, inForm } from '../data/forms';
 import { dressed } from './looks';
 import { typesOf, withNp } from '../data/np-types';
+import type { Dot } from './dots';
+import { backWith, changeHp, tickHp, tracksHp } from './low-hp';
 import type { CompactServant, CompactCE, CompactMC, Constants, Effect, EffectKind, LevelVal, Card, Skill } from '../data/types';
 
 /*
@@ -42,6 +44,10 @@ export interface Buff {
   readonly whenField?: readonly number[];
   /** Effect.asClass. */
   readonly asClass?: string;
+  /** LevelVal.hp. */
+  readonly hp?: number;
+  /** Effect.hpBelow. */
+  readonly hpBelow?: number;
   /** Effect.scale, Effect.whenState. */
   readonly scale?: Effect['scale'];
   readonly whenState?: number;
@@ -83,6 +89,12 @@ export interface Unit {
    * so this list only depends on who is on the front line.
    */
   readonly dormant?: readonly Buff[];
+  /** The largest share of its HP it can have left (permille), when it is less than all (engine/low-hp.ts). */
+  readonly hpLeft?: number;
+  /** Something heals it at the turn ends. */
+  readonly mends?: true;
+  /** It falls and comes back with this much HP, `wait` turn ends from now. */
+  readonly hpTo?: { readonly hp: number; readonly wait: number };
 }
 export interface Enemy {
   readonly hp: number; readonly className: string; readonly attribute: string;
@@ -112,6 +124,10 @@ export interface Enemy {
   readonly debuffs?: readonly EnemyDebuff[];
   /** Traits of our statuses on it (EffectKind enemyStatus, data/status.ts), one entry per status, within its wave. */
   readonly status?: readonly number[];
+  /** Damage over time on it, within its wave (engine/dots.ts). */
+  readonly dots?: readonly Dot[];
+  /** That is what finished it. */
+  readonly byDots?: true;
   /** How easily instant death takes it (permille), its resistance to it included; absent = never. */
   readonly death?: number;
   /** Only while solver/likely.ts weighs a line: instant deaths that are almost sure count, and this is how often all of them work (0-1). */
@@ -132,14 +148,14 @@ export interface EnemyDebuff {
 export const isEnemyDebuff = (k: EffectKind): k is EnemyDebuff['kind'] => k === 'defDown' || k === 'cardResDown' || k === 'deathResDown' || k === 'npResDown';
 
 /** What a unit's debuffs have on top of their Rate against an enemy (debuffUp, permille). */
-export const grantUp = (u: Pick<Unit, 'buffs'> | null | undefined, en: Pick<Enemy, 'traits'>): number =>
-  u ? u.buffs.reduce((a, b) => a + (b.kind === 'debuffUp' && !b.notTraits?.some((t) => en.traits.includes(t)) ? b.value : 0), 0) : 0;
+export const grantUp = (u: Pick<Unit, 'buffs'> | null | undefined, en: Pick<Enemy, 'traits'>, e?: Pick<Effect, 'buffTraits'>): number =>
+  u ? u.buffs.reduce((a, b) => a + (b.kind === 'debuffUp' && !b.notTraits?.some((t) => en.traits.includes(t)) && (!b.buffTraits || b.buffTraits.some((t) => e?.buffTraits?.includes(t))) ? b.value : 0), 0) : 0;
 /**
- * Whether a debuff lands for sure: the enemy resists none, or less than what the debuff's Rate has above 100%, with the
- * caster's success rate up (grantUp) (Chaldea: Rate + up - resist >= 1000).
+ * Whether a debuff lands for sure: its Rate (the one of its level, when that is below 100%) and the caster's success
+ * rate up (grantUp) make at least 100% on top of what the enemy resists (Chaldea: Rate + up - resist >= 1000).
  */
-export const debuffLands = (en: Pick<Enemy, 'noDebuff' | 'resist' | 'immune'>, e: Pick<Effect, 'rate' | 'beside'>, up = 0): boolean =>
-  !en.immune?.some((t) => e.beside?.includes(t)) && (!en.noDebuff || (en.resist !== undefined && (e.rate ?? 1000) + up - en.resist >= 1000));
+export const debuffLands = (en: Pick<Enemy, 'noDebuff' | 'resist' | 'immune'>, e: Pick<Effect, 'rate' | 'beside'>, up = 0, rate = e.rate ?? 1000): boolean =>
+  !en.immune?.some((t) => e.beside?.includes(t)) && rate + up - (en.noDebuff ? en.resist ?? Infinity : 0) >= 1000;
 
 /** Sum of the enemy's debuffs of this kind that apply to an attack with this card. */
 export function debuffSum(e: Enemy, kind: EnemyDebuff['kind'], card: Card): number {
@@ -198,6 +214,10 @@ export interface BattleState {
   readonly aff: Readonly<Record<string, readonly Affinity[]>>;
   /** The quest's field traits and event, for quest-conditioned effects (effectActive). */
   readonly cond: QuestCond;
+  /** Damage over time finishes nobody (long battles: they act before). */
+  readonly noDots?: true;
+  /** Somebody gives a buff for low HP: what is left of it is followed (engine/low-hp.ts). */
+  readonly lowHp?: true;
   /** Index of the quest's last wave: Skill.lastTurnOnly skills are only usable on it. */
   readonly lastWave: number;
   /**
@@ -508,6 +528,8 @@ function toBuff(e: Effect, kind: BuffKind, v: LevelVal): Buff {
   if (e.once) b.once = true;
   if (e.before) b.before = true;
   if (e.scale) b.scale = e.scale;
+  if (e.hpBelow !== undefined) b.hpBelow = e.hpBelow;
+  if (v.hp) b.hp = v.hp;
   if (e.whenState !== undefined) b.whenState = e.whenState;
   if (e.opAll) b.opAll = true;
   if (e.notTraits) b.notTraits = e.notTraits;
@@ -584,6 +606,19 @@ function effectOn(u: Unit, e: Effect, v: LevelVal): Unit {
 }
 
 /**
+ * A unit that dies of a skill or NP of ours: null, or back with its guts one time fewer (Arash after his own NP, whoever
+ * Chen Gong sacrifices; buffs, gauge and cooldowns stay). Most guts do not add up: with one, the others go too.
+ */
+export function afterDeath(u: Unit, track = false): Unit | null {
+  const isGuts = (b: Buff) => b.kind === 'mark' && !!b.buffTraits?.includes(GUTS);
+  const best = u.buffs.filter(isGuts).reduce<Buff | null>((m, b) => (!m || b.value > m.value ? b : m), null);
+  if (!best) return null;
+  const { hpLeft: _, hpTo: _to, ...rest } = u, buffs = u.buffs.filter((b) => !isGuts(b));
+  if (best.value > 1) buffs.push({ ...best, value: best.value - 1 });
+  return track && best.hp ? backWith({ ...rest, buffs }, best.hp) : { ...rest, buffs };
+}
+
+/**
  * Enemy a single-target debuff lands on when no attack picks it: the turn's
  * target if it was set this turn (an NP chose it) and is alive, else the only
  * living enemy on the field; -1 when it is ambiguous (the player could still
@@ -599,6 +634,8 @@ export function soleTarget(s: Pick<BattleState, 'enemies' | 'field' | 'target' |
 /** Shell an effect writes to: the front line, plus the enemies for our debuffs (replaced, never mutated). */
 export interface EffectDraft {
   front: Front; cond: QuestCond;
+  /** BattleState.lowHp. */
+  lowHp?: true;
   /** Stars on hand (skills): gainStar adds to it. Absent: gainStar is a no-op here (NPs count theirs apart, npStars). */
   stars?: number;
   enemies?: readonly Enemy[]; field?: readonly number[]; target?: number; npsFired?: number;
@@ -673,19 +710,21 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     const caster = casterKey === null ? null : d.front.find((u) => u?.key === casterKey);
     const lands = (ei: number): boolean => {
       if (e.opTraits && !hasTrait(es[ei], e.opTraits)) return false;
-      const up = caster ? grantUp(caster, es[ei]) : 0;
+      const up = caster ? grantUp(caster, es[ei], e) : 0, rate = v.rate ?? e.rate;
       const { tries, fails = 0 } = es[ei];
-      if (tries === undefined) return debuffLands(es[ei], e, up);
+      if (tries === undefined) return debuffLands(es[ei], e, up, rate);
       // Weighing a line (solver/likely.ts): one that beats the resistance is no try.
-      if (debuffLands({ ...es[ei], noDebuff: true }, e, up)) return true;
+      if (debuffLands({ ...es[ei], noDebuff: true }, e, up, rate)) return true;
+      if (v.rate !== undefined) return false;
       es[ei] = { ...es[ei], tries: tries + 1 };
       return tries < 31 && !((fails >> tries) & 1);
     };
     if (e.kind === 'enemyStatus') {
-      const add = e.buffTraits ?? [];
+      // A trait that is no debuff is resisted by nobody.
+      const add = e.buffTraits ?? [], mark = add.length > 0 && !add.some((t) => STATUS_TRAITS.has(t));
       for (const ei of hit) {
-        if (es[ei].immune?.some((t) => add.includes(t)) || !lands(ei)) continue;
-        es[ei] = { ...es[ei], status: [...(es[ei].status ?? []), ...add].sort((a, b) => a - b) };
+        if (es[ei].immune?.some((t) => add.includes(t)) || !(mark ? !es[ei].noDebuff || es[ei].resist !== undefined : lands(ei))) continue;
+        es[ei] = { ...es[ei], status: [...(es[ei].status ?? []), ...add].sort((a, b) => a - b), ...(e.dot && v.dot && { dots: [...(es[ei].dots ?? []), { ...e.dot, value: v.dot }] }) };
       }
       d.enemies = es;
       return;
@@ -740,12 +779,13 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
   }
   if (e.kind === 'selfDeath' && !e.deferred) {
     if (e.target !== 'self' || casterKey === null) throw new Error('selfDeath on another target');
-    f[frontIndex(f, casterKey)] = null;
+    const i = frontIndex(f, casterKey);
+    f[i] = e.noGuts ? null : afterDeath(f[i]!, d.lowHp);
     return;
   }
   if (e.kind === 'allyDeath') {
     const i = f.findIndex((u) => u && u.key !== casterKey && !u.svt.traits.some((t) => e.exceptTraits?.includes(t)));
-    if (i >= 0) f[i] = null;
+    if (i >= 0) f[i] = afterDeath(f[i]!, d.lowHp);
     return;
   }
   if (e.kind === 'ownClass') {
@@ -895,7 +935,7 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
     turn: 1, wave: 0,
     front: units.slice(0, 3), back: units.slice(3),
     enemies, ...waveState(lay), mcCd: mc.skills.map(() => 0), swapped: false,
-    aff: affTable(constants, units, enemies), cond, lastWave: quest.waves.length - 1, stars: 0, starsNext: 0,
+    aff: affTable(constants, units, enemies), cond, lastWave: quest.waves.length - 1, stars: 0, starsNext: 0, ...(tracksHp(members, mc) && { lowHp: true as const }),
     ...(quest.cardPoints && { cardPoints: quest.cardPoints }),
   });
 }
@@ -989,6 +1029,7 @@ export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, ta
     if (!choice) throw new Error(`${unitKey} skill ${num} has no choice ${pick}`);
     for (const e of choice.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey, foe);
   }
+  if (d.lowHp) changeHp(d.front, skill.hp, idx, unitKey, targetKey);
   const type = skill.effects.find((e) => e.kind === 'npType');
   if (type) {
     const x = d.front[ui]!, to = pick ?? null;
@@ -1045,6 +1086,7 @@ export function useMc(state: BattleState, index: number, mc: CompactMC, mcLv: nu
     d.swapped = true;
     Object.assign(d, syncAuras(d));
   }
+  if (d.lowHp) changeHp(d.front, skill.hp, idx, null, targetKey);
   const mcCd = d.mcCd.slice();
   mcCd[index] = skill.cooldown[idx];
   d.mcCd = mcCd;
@@ -1057,7 +1099,7 @@ export function useMc(state: BattleState, index: number, mc: CompactMC, mcLv: nu
  * delayFunction skills after the turn progress, so a buff they grant with
  * turns 1 is active next turn).
  */
-function tick(u: Unit): Unit | null {
+function tick(u: Unit, track = false): Unit | null {
   let changed = u.cd[0] > 0 || u.cd[1] > 0 || u.cd[2] > 0;
   const buffs: Buff[] = [];
   for (const b0 of u.buffs) {
@@ -1086,7 +1128,12 @@ function tick(u: Unit): Unit | null {
     due.sort((x, y) => Number(x.e.deferred?.at === 'delay') - Number(y.e.deferred?.at === 'delay'));
     for (const p of due) {
       // A deferred death: the unit leaves the field (the back line fills the slot at the next wave).
-      if (p.e.kind === 'selfDeath') return null;
+      if (p.e.kind === 'selfDeath') {
+        const left = p.e.noGuts ? null : afterDeath(out, track);
+        if (!left) return null;
+        out = left;
+        continue;
+      }
       if (p.e.kind === 'retreat' || p.e.deferred?.aura) continue; // done by endTurn
       out = effectOn(out, { ...p.e, deferred: undefined }, p.v);
     }
@@ -1114,7 +1161,7 @@ export function endTurn(state: BattleState): BattleState {
   // Star regeneration of the units on the field this turn (before buffs tick).
   let stars = state.starsNext;
   for (const u of state.front) for (const b of u?.buffs ?? []) if (b.kind === 'regainStar') stars += b.value;
-  const front: Front = state.front.map((u) => (u ? tick(regainNp(u)) : null));
+  const front: Front = state.front.map((u) => (u ? tick(regainNp(state.lowHp ? tickHp(u) : u), state.lowHp) : null));
   // Charge taken from the others (Amor S1), before any charge for the party: the least is left.
   for (const u of state.front) for (const p of u?.pending ?? []) if (p.e.deferred?.aura && p.e.kind === 'absorbNp' && p.wait <= 1) absorbNp(front, u!.key, p.v.value);
   // Buffs for everybody on the field (Miyu's NP).
@@ -1207,6 +1254,7 @@ export function mods(unit: Unit, enemy: Enemy, card: Card): Mods {
   const rates = unit.buffs.filter((b) => b.kind === 'buffRate');
   for (const b of unit.buffs) {
     if (b.asClass && b.asClass !== classOf(unit)) continue;
+    if (b.hpBelow !== undefined && !(unit.hpLeft !== undefined && unit.hpLeft <= b.hpBelow)) continue;
     if (b.whenState !== undefined && !unit.svt.traits.includes(b.whenState)) continue;
     if (b.kind === 'buffRate' || b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun' || b.kind === 'classRel' || b.kind === 'traitBuff' || b.kind === 'regainStar' || b.kind === 'regainNp' || b.kind === 'mcValueUp' || b.kind === 'mark' || b.kind === 'afterNp' || b.kind === 'deathUp' || b.kind === 'npShare' || b.kind === 'debuffUp' || b.kind === 'ownClass' || !buffApplies(b, enemy, card)) continue;
     const v = b.scale ? { ...b, value: b.value * times(b.scale, unit, enemy) } : b;

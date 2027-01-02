@@ -12,6 +12,8 @@
  * 3005 (ANY_DEBUFF): any debuff at all, DEF down and card resist down included
  * (Arjuna Alter S1, whose NP puts Buster resist down before it hits). On our own side only Typhon Ephemeros's NP counts it.
  */
+/** Trait of a guts buff. */
+export const GUTS = 3024;
 /** "Ignore Invincible" (pierceInvincible), kept as a mark: its holder's NP hurts enemies Oberon's NP made invincible. */
 export const PIERCE = 3059;
 /**

@@ -42,6 +42,10 @@ export interface BoundCtx {
   grantMost?: number;
   /** The most statuses with one of these traits the team can put on an enemy in a turn (statusMost). */
   statusMost?: (traits: readonly number[]) => number;
+  /** Traits our skills and NPs give to enemies (enemyStatus with one that is no status of data/status.ts). */
+  given?: ReadonlySet<number>;
+  /** The most damage over time the team can put on an enemy in a turn (dotMost). */
+  dotMost?: number;
   /** Field traits the team can add during the battle (Effect.addTraits): what asks for them counts. */
   fields?: readonly number[];
   /** A firing plan (solve.ts): whether this unit's NP may be used on this wave. Absent: always. */
@@ -65,6 +69,16 @@ export function statusMost(svts: readonly Unit['svt'][], mc: CompactMC, traits: 
     a + (e.kind === 'enemyStatus' && e.buffTraits?.some((t) => traits.includes(t)) ? times * (e.deferred?.turns ?? 1) : 0) + (e.then ? count(e.then, times * 3) : 0), 0);
   return count(mc.skills.flatMap((k) => k.effects), 2) + svts.reduce((a, v) => a + count([...v.passives, ...v.skills.flatMap(skillEffects)], 2)
     + count([...npsOf(v).flatMap((np) => np.extra), ...(v.supportNp?.extra ?? [])], 1), 0);
+}
+
+/** The same for damage over time (engine/dots.ts), every state as strong as all the ones that make it stronger allow. */
+export function dotMost(svts: readonly Unit['svt'][], mc: CompactMC): number {
+  const sum = (up: boolean) => {
+    const top = (e: Effect) => Math.max(0, ...[e.lv, ...(e.oc ?? [])].flat().map((v) => v.dot ?? 0));
+    const count = (es: readonly Effect[], times: number): number => es.reduce((a, e) => a + (e.dot && !!e.dot.up === up ? times * (e.deferred?.turns ?? 1) * top(e) : 0) + (e.then ? count(e.then, times * 3) : 0), 0);
+    return count(mc.skills.flatMap((k) => k.effects), 2) + svts.reduce((a, v) => a + count([...v.passives, ...v.skills.flatMap(skillEffects)], 2) + count([...npsOf(v).flatMap((np) => np.extra), ...(v.supportNp?.extra ?? [])], 1), 0);
+  };
+  return sum(false) * (1000 + sum(true)) / 1000;
 }
 
 /** NPs per turn: 3 front units, each fires at most once (MAX_NP_PER_TURN in solve.ts). */
@@ -269,6 +283,8 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
     const shooters = pool.filter((u) => u.svt.np && !u.svt.np.noDamage && (!c.fires || c.fires(u.key, W)) && (!rest || W !== T || rest.mayFire(u.key)));
     const enemies = W === T ? s.enemies : quest.waves[W];
     const ne = enemies.length;
+    // What the NPs may leave standing for the end of the turn (not with a reserve to come).
+    const last = (W === T ? s.reserve : layoutOf(quest, W).reserve).length ? 0 : c.dotMost ?? 0, marked = c.given?.size ? [...c.given] : null;
     // The best NPs on each enemy, strongest first, and how many of the turn can still hit it (see the header).
     if (hitsRoom.length < ne) { topsRoom = new Float64Array(ne * MAX_NPS); sumRoom = new Float64Array(ne * FIELDS); hitsRoom = new Int8Array(ne); }
     const tops = topsRoom.fill(0), sum = sumRoom, hits = hitsRoom.fill(MAX_NPS);
@@ -284,21 +300,22 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
       const np = u.svt.np!;
       sum.fill(0);
       let rate = 0;
-      const put = (x: Pick<Effect, 'kind' | 'cards' | 'opTraits'> | Buff, v: number) => {
+      const put = (x: Pick<Effect, 'kind' | 'cards' | 'opTraits' | 'hpBelow'> | Buff, v: number) => {
+        if (x.hpBelow !== undefined && !s.lowHp) return;
         if (x.kind === 'buffRate') { rate += v; return; }
         const f = FIELD[x.kind as DmgKind];
         if (f === undefined || (x.cards && !x.cards.includes(np.card))) return;
         const tr = x.opTraits;
         // A status trait (data/status.ts) may be put on any enemy by then: counted (optimistic).
-        for (let i = 0; i < ne; i++) if (!tr || tr.some((t) => enemies[i]!.traits.includes(t) || STATUS_TRAITS.has(t))) sum[i * FIELDS + f]! += v;
+        for (let i = 0; i < ne; i++) if (!tr || tr.some((t) => enemies[i]!.traits.includes(t) || STATUS_TRAITS.has(t) || c.given?.has(t))) sum[i * FIELDS + f]! += v;
       };
       // Our debuffs on the enemies (not scaled by buffRate, which only acts on
       // its holder's buffs): any we may still cast reaches every debuffable
       // enemy (optimistic); the ones already on the wave's enemies count there.
-      const putDebuff = (x: { kind: string; cards?: readonly string[]; rate?: number }, v: number, only = -1) => {
+      const putDebuff = (x: { kind: string; cards?: readonly string[]; rate?: number }, v: number, only = -1, rate = x.rate) => {
         if (!isEnemyDebuff(x.kind as Effect['kind']) || (x.cards && !x.cards.includes(np.card))) return;
         const f = x.kind === 'defDown' ? DEF : x.kind === 'deathResDown' ? DEATH : x.kind === 'npResDown' ? NP_RES : RES;
-        for (let i = 0; i < ne; i++) if ((only === i || (only < 0 && debuffLands(enemies[i]!, x, c.grantMost)))) sum[i * FIELDS + f]! += v;
+        for (let i = 0; i < ne; i++) if ((only === i || (only < 0 && debuffLands(enemies[i]!, x, c.grantMost, rate)))) sum[i * FIELDS + f]! += v;
       };
       if (W === T) enemies.forEach((en, i) => { for (const d of en.debuffs ?? []) if (d.count !== 0) putDebuff(d, d.value, i); });
       // Live buffs still active on wave W (a buff on a back unit is frozen there: counted).
@@ -315,7 +332,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
       for (const b of u.dormant ?? []) put(b, b.value);
       const cond = c.fields?.length ? { ...s.cond, fieldTraits: [...s.cond.fieldTraits, ...c.fields] } : s.cond;
       for (const x of pool0) for (const p of x.pending) if (x !== u && p.e.deferred?.aura && p.v.value > 0) put(p.e, p.v.value * Math.max(1, Math.min(p.times, W - T)));
-      for (const x of pool0) for (const p of x.pending) if (p.v.value > 0 && isEnemyDebuff(p.e.kind)) putDebuff(p.e, p.v.value * Math.max(1, Math.min(p.times, W - T)));
+      for (const x of pool0) for (const p of x.pending) if (p.v.value > 0 && isEnemyDebuff(p.e.kind)) putDebuff(p.e, p.v.value * Math.max(1, Math.min(p.times, W - T)), -1, p.v.rate ?? p.e.rate);
       for (const p of u.pending) if (p.v.value > 0) put(p.e, p.v.value * Math.max(1, Math.min(p.times, W - T)));
       for (const cu of pool) {
         const kit = kitOf(cu.svt), slot = rest ? s.front.findIndex((x) => x?.key === cu.key) : -1;
@@ -328,7 +345,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
           for (const e of sk.fx) {
             const v0 = e.lv[lv]?.value ?? 0, v = (e.grow && v0 > 0 ? Math.max(v0, e.grow.max) : v0) * paid(e, W - T) * mostTimes(e);
             if (v <= 0 || !effectActive(e, cond)) continue;
-            if (reaches(e.target, cu.key, u)) put(e, v * n); else putDebuff(e, v * n);
+            if (reaches(e.target, cu.key, u)) put(e, v * n); else putDebuff(e, v * n, -1, e.lv[lv]?.rate ?? e.rate);
           }
         }
         // Its NP on this turn, unless it cannot fire any more, and on each one to come.
@@ -338,8 +355,10 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
           const debuff = isEnemyDebuff(e.kind);
           if ((!debuff && (!reaches(e.target, cu.key, u) || e.target === 'ptOne')) || !effectActive(e, cond)) continue;
           let v = 0;
-          for (const row of e.oc ?? [e.lv]) v = Math.max(v, row[cu.npLv - 1]?.value ?? 0);
-          if (v > 0) (debuff ? putDebuff : put)(e, v * shots * (e.perMc ?? 1) * paid(e, W - T) * mostTimes(e));
+          let chance = 0;
+          for (const row of e.oc ?? [e.lv]) { const x = row[cu.npLv - 1]; v = Math.max(v, x?.value ?? 0); chance = Math.max(chance, x?.rate ?? e.rate ?? 1000); }
+          const most = v * shots * (e.perMc ?? 1) * paid(e, W - T) * mostTimes(e);
+          if (v > 0) { if (debuff) putDebuff(e, most, -1, chance); else put(e, most); }
         }
       }
       for (const i of c.mcSources) {
@@ -349,7 +368,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
         for (const e of sk.effects) {
           const v = Math.ceil((e.lv[c.mcLv - 1]?.value ?? 0) * up1000 / 1000);
           if (v <= 0 || !effectActive(e, cond)) continue;
-          if (reaches(e.target, null, u)) put(e, v * n); else putDebuff(e, v * n);
+          if (reaches(e.target, null, u)) put(e, v * n); else putDebuff(e, v * n, -1, e.lv[c.mcLv - 1]?.rate ?? e.rate);
         }
       }
       // Its own gauge at the most it can hold by then: every skill, every Mystic Code skill on it, full overcharge each turn.
@@ -362,7 +381,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
         for (let t = T; t <= W; t++) points += s.cardPoints?.[t] ?? 0;
       }
       const level = phaseAt(u.svt, points), noDef = np.levels?.pierce !== undefined && level >= np.levels.pierce;
-      const mult = maxRow(np.mult, u.npLv), k = Math.min(5000, 1000 + rate) / 1000;
+      const mult = maxRow(np.mult, u.npLv) + (np.low && s.lowHp ? maxRow(np.low, u.npLv) : 0), k = Math.min(5000, 1000 + rate) / 1000;
       const up = (v: number) => (rate > 0 && v > 0 ? v * k : v);
       for (let i = 0; i < ne; i++) {
         const en = enemies[i]!, o = i * FIELDS;
@@ -371,7 +390,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
         const d = npDamage({
           atk: u.atk, mult, card: np.card, cardMod: up(sum[o + 1]!) + sum[o + RES]!, classAtk: a.classAtk, triangle: bestTriangle(u, en, a.triangle, pool),
           attribute: a.attribute, atkMod: up(sum[o]!), defMod: (noDef ? 0 : en.defUp ?? 0) - sum[o + DEF]!, npDmgMod: up(sum[o + 2]!) + sum[o + NP_RES]!, powerMod: up(sum[o + 3]!),
-          seMult: np.phase ? phaseRate(np, level, (tab) => maxRow(tab, u.npLv)) : specificRate(np, u.svt.traits, en, (tab) => maxRow(tab, u.npLv), u.svt.rarity, 'max', c.statusMost), dmgPlus: up(sum[o + 4]!) - (en.dmgCut ?? 0),
+          seMult: np.phase ? phaseRate(np, level, (tab) => maxRow(tab, u.npLv)) : specificRate(np, u.svt.traits, marked ? { ...en, status: marked } : en, (tab) => maxRow(tab, u.npLv), u.svt.rarity, 'max', c.statusMost), dmgPlus: up(sum[o + 4]!) - (en.dmgCut ?? 0),
         });
         // Keep the strongest MAX_NPS, in order. An instant death that counts takes all it has.
         const slays = canSlay(np) && [1, 2, 3, 4, 5].some((oc) => deathChances(np, level, oc, en, sum[o + DEATH]!).some((p) => deathCounts(p, en)));
@@ -382,7 +401,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
     let missing = 0;
     for (let i = 0; i < ne; i++) {
       if (enemies[i]!.hp <= 0) continue;
-      let best = 0;
+      let best = last;
       for (let q = 0; q < hits[i]!; q++) best += tops[i * MAX_NPS + q]!;
       missing = Math.max(missing, 1 - best / enemies[i]!.hp);
     }

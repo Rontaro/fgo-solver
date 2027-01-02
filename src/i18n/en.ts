@@ -382,6 +382,7 @@ export const en = {
     noSolutionStopped: 'No solution found before the search was stopped (search not exhaustive).',
     longer: (s: number) => `Search longer (${s} s)`,
     chance: (n: number, luck?: 'debuff' | 'damage' | 'both' | 'cards' | 'death' | 'mixed') => `works ${n}% of the time: ${luck === 'cards' ? 'play the cards of Space Ereshkigal whenever they come, and enough of them must come' : luck === 'death' ? 'an instant death must work' : luck === 'mixed' ? 'it hangs on the cards, instant deaths, debuffs or damage rolls together; play the cards of Space Ereshkigal whenever they come' : luck === 'damage' ? 'the lowest damage rolls fall a bit short' : luck === 'both' ? 'a debuff must land, and the lowest damage rolls fall a bit short' : 'a debuff must land'}`,
+    dots: (waves: string) => `wave ${waves}: curses, burns or poison finish it at the end of the turn, after the enemies left have attacked`,
     otherMc: (name: string) => `Try with ${name}`,
     holdTry: 'Try in 4 turns',
     holdAbout: 'One wave stays alive for a turn more, and the face cards or another NP finish it.',
