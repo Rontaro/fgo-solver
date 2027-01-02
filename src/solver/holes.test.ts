@@ -71,6 +71,20 @@ describe('lines the search missed', () => {
     const cut = { kind: 'mc', num: 1, target: 'a' } as Step;
     expect(finds(team, mcOf(eff('shortenSkill', 'ptOne', 2)), [[use('a', 1), use('a', 2), use('a', 3), cut, np('a')], [use('x', 1, 'a'), use('a', 1), use('a', 2), np('a')]])).toBe(true);
   });
+  it('the one going out cuts a cooldown: after the skill of the one who stays, before the swap (Koyanskaya of Light S1: 68659)', () => {
+    const swap = { kind: 'mc', num: 1, swap: [1, 0] } as Step, mc = mcOf(eff('orderChange', 'orderChange', 1)), cut = (by: number) => skill(1, 8, eff('shortenSkill', 'ptOne', by));
+    // Who comes in (the stronger buff) is needed on the first wave, the third one on the second; the charge back on the second asks for a cut of 2 on a cooldown of 3.
+    const atk = (by: number) => skill(2, 8, eff('atkUp', 'ptAll', by, 1));
+    const team = [shooter('a', 9821, [full()]), aide('out', 9822, [cut(2)]), aide('x', 9823, [atk(300)]), aide('in', 9824, [atk(400)])];
+    expect(finds(team, mc, [[use('a', 1), use('out', 1, 'a'), swap, use('in', 2), np('a')], [use('a', 1), use('x', 2), np('a')]])).toBe(true);
+    // Or 1 from each of the two (26653).
+    const both = [team[0]!, aide('out', 9825, [cut(1)]), team[2]!, aide('in', 9826, [cut(1), atk(400)])];
+    expect(finds(both, mc, [[use('a', 1), use('out', 1, 'a'), swap, use('in', 1, 'a'), use('in', 2), np('a')], [use('a', 1), use('x', 2), np('a')]])).toBe(true);
+  });
+  it('skills back after a cut keep their order: the one that gives the trait first (Ozymandias S3, then S2: 24575)', () => {
+    const team = [shooter('a', 9827, [full(), skill(2, 3, eff('atkUp', 'self', 400, 1, { holderTraits: [GUTS] })), skill(3, 3, eff('mark', 'self', 1, 1, { buffTraits: [GUTS] }))])], all = [use('a', 1), use('a', 3), use('a', 2), np('a')];
+    expect(finds(team, mcOf(eff('shortenSkill', 'ptOne', 2)), [all, [{ kind: 'mc', num: 1, target: 'a' } as Step, ...all]])).toBe(true);
+  });
   it('a death that brings the back line in, with the guts on one who gets nothing from it (Habetrot S3: 12844)', () => {
     const s3 = skill(3, 10, eff('mark', 'ptOne', 1, 5, { holderTraits: [2], buffTraits: [GUTS] }), eff('selfDeath', 'self', 1, -1, { deferred: { at: 'delay', turns: 1 } }));
     const team = [shooter('a', 9813, [full()]), aide('h', 9814, [s3], [2]), aide('x', 9815, []), aide('next', 9816, [skill(1, 6, eff('gainNp', 'ptOne', 10_000))])];
