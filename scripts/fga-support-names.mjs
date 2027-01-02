@@ -21,7 +21,7 @@ const OVERRIDES = {
 const norm = (s) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
   .replace(/artoria/g, 'altria').replace(/\.png$/, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
-const res = await fetch(TREE, { headers: { 'User-Agent': 'fgo-solver-script' } });
+const res = await fetch(TREE, { headers: { 'User-Agent': 'node' } });
 if (!res.ok) throw new Error(`tree: ${res.status}`);
 const { tree, truncated } = await res.json();
 if (truncated) console.warn('warning: tree truncated');

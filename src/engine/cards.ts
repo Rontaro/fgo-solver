@@ -43,7 +43,7 @@ const critUp = (u: Unit, card: Card, turn: CardTurn) =>
   (turn.crits ?? []).reduce((a, c) => a + (c.key === u.key && (!c.cards || c.cards.includes(card)) ? c.value : 0), 0);
 
 /** The attack of a unit's card on an enemy; extra: of its Extra attack (only buffs for every card). Null when it cannot hit it. */
-function attackOn(s: BattleState, u: Unit, card: Card, ei: number, extra = false) {
+export function attackOn(s: BattleState, u: Unit, card: Card, ei: number, extra = false) {
   const t = s.enemies[ei]!, a = s.aff[affKey(u)]?.[ei];
   if (!a) return null;
   const m = mods(extra ? { ...u, buffs: u.buffs.filter((b) => !b.cards) } : u, t, card);

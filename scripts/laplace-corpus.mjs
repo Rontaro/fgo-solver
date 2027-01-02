@@ -9,19 +9,21 @@
 //
 // Needs public/data (npm run data). Usage: node scripts/laplace-corpus.mjs [maxTeams]
 // QUESTS=id,id PER_QUEST=n CANDIDATES=n: a closer look at a few quests.
+// CARDS=1: the teams that play face cards, on every JP quest, to cards.json (src/laplace/cards.laplace.ts).
 import { readFile, writeFile, mkdir, access } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 
 const CHALDEA = 'https://api.chaldea.center/api/v1/teams/';
 const ATLAS = 'https://api.atlasacademy.io';
-const HEADERS = { 'User-Agent': 'fgo-solver-laplace-corpus' };
+const HEADERS = { 'User-Agent': 'node' };
+const CARDS = process.env.CARDS === '1';
 const OUT = 'test/laplace';
 const CACHE = `${OUT}/cache`;
 const BATCH = 25;
 const PER_QUEST = Number(process.env.PER_QUEST ?? 8);
 const CANDIDATES = Number(process.env.CANDIDATES ?? 30);
 const PAGES = 5; // per batch of quests, 200 teams a page
-const MAX_TEAMS = Number(process.argv[2] ?? 2000);
+const MAX_TEAMS = Number(process.argv[2] ?? (CARDS ? 6000 : 2000));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let last = 0;
@@ -61,6 +63,7 @@ function unreplayable(d, quest) {
   if (firstNull === 0) return 'empty front slot';
   if (firstNull > 0 && (front.slice(firstNull).some((s) => s?.svtId) || back.length)) return 'empty front slot';
   for (const s of [...front, ...back].filter((x) => x?.svtId)) {
+    if (CARDS && (s.cardStrengthens?.some(Boolean) || s.disabledExtraSkills?.length || s.allowedExtraSkills?.length)) return 'custom servant data';
     if (s.fixedAtk || s.grandSvt || s.classBoardData || s.customPassives?.length || s.commandCodeIds?.some(Boolean)) return 'custom servant data';
     if (s.equip2?.id || s.equip3?.id) return 'extra equip slot';
   }
@@ -71,8 +74,9 @@ function unreplayable(d, quest) {
     if (a.options && (a.options.threshold ?? 1000) !== 1000) return 'probability threshold';
     if (a.type !== 'attack') continue;
     turns++;
-    if (!a.attacks?.length || a.attacks.some((c) => !c.isTD || c.critical)) return 'face cards';
+    if (!a.attacks?.length || (!CARDS && a.attacks.some((c) => !c.isTD || c.critical))) return 'face cards';
   }
+  if (CARDS) return d.actions.some((a) => a.attacks?.some((c) => !c.isTD)) ? turns < quest.waves ? 'fewer turns than waves' : null : 'no face cards';
   if (turns !== quest.waves) return `${turns} turns for ${quest.waves} waves`;
   return null;
 }
@@ -86,11 +90,11 @@ async function cached(file, url) {
   await writeFile(file, JSON.stringify(data));
 }
 
-const index = JSON.parse(await readFile('public/data/NA/quests.json', 'utf8'));
+const index = JSON.parse(await readFile(`public/data/${CARDS ? 'JP' : 'NA'}/quests.json`, 'utf8'));
 // QUESTS=id,id: only these.
 const only = process.env.QUESTS?.split(',').map(Number);
 const questIds = [...new Set(index.flatMap((w) => w.quests.map((q) => q.id)))].filter((id) => !only || only.includes(id));
-console.log(`${questIds.length} quests in the NA index`);
+console.log(`${questIds.length} quests in the index`);
 
 const byQuest = new Map();
 const skipped = {};
@@ -158,6 +162,7 @@ const slim = corpus.map((t) => ({
   },
   delegate: t.data.delegate ?? {}, actions: t.data.actions,
 }));
-await writeFile(`${OUT}/corpus.json`, JSON.stringify({ fetchedAt: new Date().toISOString().slice(0, 10), seen, skipped, teams: slim }, null, 1));
+const file = `${OUT}/${CARDS ? 'cards' : 'corpus'}.json`;
+await writeFile(file, JSON.stringify({ fetchedAt: new Date().toISOString().slice(0, 10), seen, skipped, teams: slim }, null, 1));
 console.log('skipped:', skipped);
-console.log(`wrote ${OUT}/corpus.json`);
+console.log(`wrote ${file}`);
