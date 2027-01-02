@@ -1,4 +1,5 @@
-import type { CompactCE, CompactServant } from '../data/types';
+import { hpAt } from './low-hp';
+import type { CompactCE } from '../data/types';
 import { waveHolds, type Risk, type Standing, type Why } from './enemy-turn';
 import { fieldTraitsOf, questFromAtlas, UnsupportedQuestError, type RawEnemy, type RawQuest, type RawStage } from './quest';
 import type { Enemy, TeamMember } from './state';
@@ -95,11 +96,7 @@ export function storyFromAtlas(raw: RawQuest): StoryQuest {
   return { waves, fieldTraits: fieldTraitsOf(raw), eventId: raw.eventId ?? 0, notes };
 }
 
-/** A servant's HP at a level: it grows along the same curve as its ATK. */
-export function hpAt(svt: CompactServant, lv: number): number {
-  const top = svt.hpMax ?? 10_000, low = svt.hpBase ?? Math.floor(top / 7), a0 = svt.atkGrowth[0] ?? 0, a1 = svt.atkMax ?? svt.atkGrowth.at(-1) ?? 0;
-  return Math.floor(low + (top - low) * (a1 > a0 ? ((svt.atkGrowth[lv - 1] ?? a1) - a0) / (a1 - a0) : 1));
-}
+export { hpAt };
 const ceHp = (ce: CompactCE, lv: number): number => {
   if (!ce.hp) return 0;
   const n = ce.atkGrowth.length;

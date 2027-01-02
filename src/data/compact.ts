@@ -1,6 +1,7 @@
 // Explicit .ts: scripts/build-data.mjs loads this file with Node directly (type stripping).
 import { guardsOf } from './guard.ts';
 import { FORM_HIDES, formOfLimit, type FormHides } from './forms.ts';
+import { hpChanges } from './low-hp.ts';
 import { ANY_DEBUFF, PIERCE, STATUS_TRAITS, SURE } from './status.ts';
 import type {
   EventBonus, Card, Effect, EffectKind, TargetKind, Skill, NoblePhantasm, Guard,
@@ -888,6 +889,15 @@ function starKeys(f: any): { f: any; stars?: number } {
   return { f: { ...f, ...Object.fromEntries(['svals', ...OC_SVALS].filter((k) => f[k]).map((k) => [k, f[k].map(({ StarHigher: _, ...v }: any) => v)])) }, stars: n };
 }
 
+const HP_KINDS: Partial<Record<EffectKind, true>> = { atkUp: true, cardUp: true, npDmgUp: true, powerUp: true, npGainUp: true };
+/** A buff of ours that asks for little HP, and nothing else (Aesc S2): EffectKind as usual, with Effect.hpBelow. */
+function hpKeys(f: any): { f: any; hpBelow?: number } {
+  const b = f.buffs?.[0], n = b?.script?.HP_LOWER;
+  if (!(n > 0) || SIDE[f.funcTargetType] !== 'ally' || !Object.keys(b.script).every((k: string) => k === 'HP_LOWER' || k === 'ProgressSelfTurn')) return { f };
+  const { HP_LOWER: _, ...script } = b.script;
+  return { f: { ...f, buffs: [{ ...b, script }, ...f.buffs.slice(1)] }, hpBelow: n };
+}
+
 /** A cooldown cut of one skill only (sval Value2: Aesc's NP cuts S3). */
 function oneSkill(f: any): { f: any; skill?: 1 | 2 | 3 } {
   const n = f.svals?.[0]?.Value2;
@@ -1283,8 +1293,8 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     }
     const { f: f2, stackMax } = traitBuffKeys(f1);
     const { f: f3, grow } = growKeys(f2, !!opts.start);
-    const { f: f4, scale, per: each } = scaleKeys(f3), { f: f5, stars } = starKeys(f4);
-    const { f, skill: only } = oneSkill(f5);
+    const { f: f4, scale, per: each } = scaleKeys(f3), { f: f5, stars } = starKeys(f4), { f: f6, hpBelow } = opts.start ? { f: f5, hpBelow: undefined } : hpKeys(f5);
+    const { f, skill: only } = oneSkill(f6);
     // A state of its own another skill asks for: a mark that lasts as long (never spent).
     if (opts.ownStates && givesState(f) && opts.ownStates.has(f.svals[0].Value) && plain(f, opts.selfTraits)) {
       prevOk = true;
@@ -1601,6 +1611,7 @@ export function convertFunctions(funcs: any[], unsupported: string[], opts: Conv
     if (scale) e.scale = scale;
     if (each) e.per = each;
     if (stars) e.stars = stars;
+    if (hpBelow) { if (!(c.kind in HP_KINDS)) { drop('cond:' + c.kind); continue; } e.hpBelow = hpBelow; }
     if (c.kind === 'gainNpPerBuff') e.buffTraits = (f.traitVals as any[]).map((t) => t.id).filter((id) => SUM_BUFF_TRAITS.has(id));
     if (c.kind === 'traitBuff') {
       // Its value is only "present" (Atlas Value is the trait it adds, or 0: not ours).
@@ -1784,6 +1795,7 @@ function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
     const crit = critsOf(choice?.own ?? s.functions, base.selfTraits, base.triggers), noCards = noCardsOf(s.functions);
     return {
       num: s.num, cooldown: s.coolDown, effects,
+      ...((h) => h.length > 0 && { hp: h })(hpChanges(s.functions, base.triggers)),
       ...guarded(s.functions),
       ...(unsupported.length && { unsupported: uniq(unsupported) }),
       ...(restrict.length && { lastTurnOnly: uniq(restrict) }),
@@ -1807,10 +1819,14 @@ function effectsOnlyNp(np: any, card: Card, base: ConvOpts, report?: PartDrops[]
   const zero = [0, 1, 2, 3, 4].map(() => [0, 0, 0, 0, 0]);
   return {
     card, aoe: true, mult: zero, hits: [], npRate: np.npGain.np, extra, noDamage: true,
+    ...((h) => h.length > 0 && { hp: h })(hpChanges(np.functions, base.triggers)),
     ...guarded(np.functions),
     ...(unsupported.length && { unsupported: uniq(unsupported) }),
   };
 }
+
+/** Healing that goes on from the battle start (a passive, a CE). */
+const mends = (functions: any[], triggers?: TriggerLookup): boolean => hpChanges(functions, triggers).some((h) => h.does === 'mend');
 
 /** The highest priority NP is the current one (last wins ties). */
 function currentNp(svt: any): any {
@@ -1948,6 +1964,7 @@ function npOf(svt: any, servantLevel: string[], base: ConvOpts, report?: PartDro
     ...(rare && { rare }),
     ...(state && { state }),
     hits: np.npDistribution,
+    ...((h) => h.length > 0 && { hp: h })(hpChanges(np.functions, base.triggers)),
     npRate: np.npGain.np,
     extra,
     ...(unsupported.length && { unsupported: uniq(unsupported) }),
@@ -2383,6 +2400,7 @@ export function compactServant(svt: any, triggers?: TriggerLookup, report?: Part
     np,
     ...(types && { npTypes: types.list }),
     ...(supportNp && { supportNp }),
+    ...(mends((svt.classPassive ?? []).flatMap((p: any) => p.functions ?? []), triggers) && { mends: true as const }),
     unsupported: uniq(unsupported),
     ...(points && { points }),
     ...(castBlock.size && { castBlockTraits: [...castBlock] }),
@@ -2455,6 +2473,7 @@ export function compactCE(ce: any, triggers?: TriggerLookup, report?: PartDrops[
   };
   const bonusOf = (mlb: boolean) => bonusesOf(nums.flatMap((num) => group(num, mlb).flatMap((s: any) => s.functions)));
   const bonus = bonusOf(false), bonusMlb = bonusOf(true);
+  if ((ce.skills ?? []).some((s: any) => mends(s.functions ?? [], triggers))) out.mends = true;
   if (bonus.length) out.bonus = bonus;
   if (bonusMlb.length) out.bonusMlb = bonusMlb;
   const farm = (mlb: boolean) => farmOf(nums.flatMap((num) => group(num, mlb).flatMap((s: any) => s.functions)));
@@ -2480,6 +2499,7 @@ export function compactMC(mc: any, triggers?: TriggerLookup): CompactMC {
   // MC skills all have num 0 in Atlas: order in the array is the in-game order.
   const skills: Skill[] = mc.skills.map((s: any, i: number) => ({
     num: (i + 1) as Skill['num'], cooldown: s.coolDown, effects: convertFunctions(s.functions, unsupported, { triggers }), ...guarded(s.functions),
+    ...((h) => h.length > 0 && { hp: h })(hpChanges(s.functions, triggers)),
     ...((c) => c.length && { crit: c })(critsOf(s.functions)),
   }));
   return { id: mc.id, name: mc.name, skills, unsupported: [...new Set(unsupported)] };

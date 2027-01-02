@@ -176,6 +176,8 @@ export interface Effect {
    * counted at every attack (Atlas ParamAddSelfIndividuality / ParamAddOpIndividuality: Kingprotea S3, Biscione S3).
    */
   scale?: { own?: number[]; foe?: number[]; max: number };
+  /** A buff that counts only while its holder has at most this much of its HP (permille, Atlas HP_LOWER: Aesc S2). */
+  hpBelow?: number;
   /** Only with at least this many critical stars, which stay (Atlas StarHigher: Calamity Jane S3). */
   stars?: number;
   /** A passive that counts only while its holder is in the state its NP type goes with (Jade Rabbit: npTypes). */
@@ -382,6 +384,8 @@ export interface Skill {
   needs?: { gauge?: number; stars?: number; spend?: number };
   /** Cooldown it starts the battle with (Atlas script battleStartRemainingTurn: Aesc S3). */
   firstCd?: number[];
+  /** What it does to our HP (data/low-hp.ts). */
+  hp?: HpChange[];
   /** Critical damage up it gives (4-turn search only). Omitted when none. */
   crit?: CritUp[];
   /** Whose face cards stay out of this turn's hand (Atlas donotSelectCommandcard: C.I.E.L S3, Altria (Ruler) S3). NPs are not touched. */
@@ -390,7 +394,12 @@ export interface Skill {
   npPick?: number;
 }
 
+/** What a skill or NP does to the HP of allies; lv by skill level (NP level). guts: the HP it comes back with, after `wait` turns. */
+export interface HpChange { does: 'hurt' | 'heal' | 'mend' | 'guts'; target: 'self' | 'ptOne' | 'ptAll' | 'ptOther'; lv: number[]; wait?: number }
+
 export interface NoblePhantasm {
+  /** What it does to our HP (data/low-hp.ts). */
+  hp?: HpChange[];
   card: Card;
   aoe: boolean;
   mult: number[][];        // [ocLv-1][npLv-1], permille
@@ -493,6 +502,8 @@ export interface CompactServant {
    * clearer reads np. Not on servants with forms. Omitted when absent.
    */
   supportNp?: NoblePhantasm;
+  /** A passive heals it or its allies. */
+  mends?: true;
   /**
    * The NPs a skill picks among (Skill.npPick), in the order the game shows
    * them: `slot` its place there, `pick` its name (the card, or the game's own
@@ -562,6 +573,8 @@ export interface CompactCE {
   atkGrowth: number[];
   /** HP it gives at level 1 and at its highest level; omitted when none. */
   hp?: [number, number];
+  /** It heals its holder or the party all along. */
+  mends?: true;
   /** What it does to keep its holder or the party alive (base / MLB); omitted when nothing. */
   guard?: Guard[];
   guardMlb?: Guard[];

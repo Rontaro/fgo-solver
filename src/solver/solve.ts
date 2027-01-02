@@ -5,6 +5,7 @@ import { npsOf, typesOf } from '../data/np-types';
 import { ANY_DEBUFF, PIERCE, STATUS_TRAITS, SURE } from '../data/status';
 // The engine's useSkill / useMc are imported as castSkill / castMc: they are not
 // React hooks, and the lint rule goes by the name.
+import { givesHp, takesHp } from '../engine/low-hp';
 import { CARD_BUFF, countsDebuffs, grantUp, initBattle, useSkill as castSkill, useMc as castMc, endTurn, nextWave, livingSlots, isEnemyDebuff, hasTraits, soleTarget, canNp, canSkill, isHarmful, lacks, skillEffects, type BattleState, type Buff, type Enemy, type Quest, type TeamMember, type Unit, GAUGE_FULL_FROM, debuffLands } from '../engine/state';
 import { canSlay, fireNp, ignoresInvincible } from '../engine/np';
 import { npGainPerHit } from '../engine/npgain';
@@ -707,7 +708,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     let k = buffKeys[wave].get(b);
     if (k === undefined) {
       const turns = b.turns < 0 ? -1 : Math.min(b.turns, left(wave));
-      k = intern(`${b.kind},${b.value},${turns},${b.count},${b.cards?.join('') ?? ''},${b.opTraits?.join('.') ?? ''}${b.opAll ? '&' : ''},${b.rateOf ?? ''},${b.buffTraits ?? ''}${b.grow ? `~${b.grow.add}.${b.grow.max}` : ''}${b.scale ? `x${b.scale.own?.join('.') ?? ''}/${b.scale.foe?.join('.') ?? ''}` : ''}${b.addTraits ? `^${b.addTraits.join('.')}` : ''}${b.className ? `c${b.className}` : ''}${b.then ? `>${b.then.map((x) => `${x.e.kind}.${x.e.target}.${x.e.cards?.join('') ?? ''}.${x.e.buffTraits?.join('') ?? ''}.${x.v.value}.${x.v.turns}`).join('/')}${b.once ? '1' : ''}${b.before ? '<' : ''}` : ''}`);
+      k = intern(`${b.kind},${b.value},${turns},${b.count},${b.cards?.join('') ?? ''},${b.opTraits?.join('.') ?? ''}${b.opAll ? '&' : ''},${b.rateOf ?? ''},${b.buffTraits ?? ''}${b.hpBelow ? `h${b.hpBelow}` : ''}${b.grow ? `~${b.grow.add}.${b.grow.max}` : ''}${b.scale ? `x${b.scale.own?.join('.') ?? ''}/${b.scale.foe?.join('.') ?? ''}` : ''}${b.addTraits ? `^${b.addTraits.join('.')}` : ''}${b.className ? `c${b.className}` : ''}${b.then ? `>${b.then.map((x) => `${x.e.kind}.${x.e.target}.${x.e.cards?.join('') ?? ''}.${x.e.buffTraits?.join('') ?? ''}.${x.v.value}.${x.v.turns}`).join('/')}${b.once ? '1' : ''}${b.before ? '<' : ''}` : ''}`);
       buffKeys[wave].set(b, k);
     }
     return k;
@@ -755,6 +756,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const sure = resisting ? u.buffs.filter((b) => b.kind === 'debuffUp' && b.turns > 0) : [];
       if (sure.length) h += `:g${sure.map((b) => `${b.value}.${Math.min(b.turns, left(wave))}`).sort().join('_')}`;
       if (u.hp !== undefined) h += `:h${u.hp}`;
+      if (u.hpLeft !== undefined || u.mends || u.hpTo) h += `:w${u.hpLeft ?? ''}${u.mends ? 'm' : ''}${u.hpTo ? `${u.hpTo.hp}.${u.hpTo.wait}` : ''}`;
       if (u.points !== undefined && firesFrom(u.key, wave)) h += `:p${u.points}`;
       if (u.reload) h += `:r${u.reload}.${u.reloaded}`;
       if (u.pending.length) h += `:${pendingHash(u, wave)}`;
@@ -979,6 +981,15 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     return [s.front.find((u) => u)!.key];
   }
 
+  /** targetsOf, and what takes HP from somebody a buff for low HP may be for (engine/low-hp.ts). */
+  function targetsFor(s: BattleState, sk: Skill, idx: number, caster: string | null, last: boolean, effects: readonly Effect[] = sk.effects): (string | undefined)[] | null {
+    const r = targetsOf(s, effects, idx, caster, last);
+    if (r || !s.lowHp || !takesHp(sk) || !s.front.some((u) => u && firesFrom(u.key, s.wave))) return r;
+    return effects.some((e) => e.target === 'ptOne' || e.branch) || sk.hp!.some((h) => h.target === 'ptOne') ? s.front.flatMap((u) => (u ? [u.key] : [])) : [undefined];
+  }
+  /** A demerit, or a heal that spoils a buff for low HP: never forced. */
+  const spoils = (s: BattleState, sk: Skill, effects: readonly Effect[] = sk.effects): boolean => effects.some(isHarmful) || (!!s.lowHp && givesHp(sk));
+
   function expand(s: BattleState, m: Move, last: boolean): Option[] {
     const out: Option[] = [];
     if (m.kind === 'skill') {
@@ -986,7 +997,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       if (!u || u.cd[m.num - 1] > 0) return out;
       const sk = u.svt.skills.find((k) => k.num === m.num);
       if (!sk || lacks(s, u, sk)) return out;
-      const targets = targetsOf(s, sk.effects, u.skillLv[m.num - 1] - 1, u.key, last);
+      const targets = targetsFor(s, sk, u.skillLv[m.num - 1] - 1, u.key, last);
       // The skill asks for the NP type: every type where it can matter, else the one it starts with.
       const types = sk.npPick ? (u.svt.npBase ?? u.svt).npTypes ?? [] : [], picks = !sk.npPick ? [undefined]
         : typesOf(u.svt).length && firesFrom(u.key, s.wave) ? types.map((x) => x.pick) : types.filter((x) => !x.np).map((x) => x.pick);
@@ -996,7 +1007,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         for (const o of useful.length ? useful : targets ? sk.options.slice(0, 1) : []) for (const target of targetsOf(s, [...sk.effects, ...o.effects], lv, u.key, last) ?? []) for (const aim of aimsOf(s, [...sk.effects, ...o.effects])) {
           try {
             out.push({ state: castSkill(s, u.key, m.num, target, undefined, o.pick, aim), step: { kind: 'skill', ...(aim !== undefined && { aim }), unit: u.key, num: m.num, ...(target !== undefined && { target }), pick: o.pick },
-              ...([...sk.effects, ...o.effects].some(isHarmful) && { optional: true }) });
+              ...(spoils(s, sk, [...sk.effects, ...o.effects]) && { optional: true }) });
           } catch { /* unavailable */ }
         }
         return out;
@@ -1006,7 +1017,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
           out.push({
             state: castSkill(s, u.key, m.num, target, undefined, typesOf(u.svt).length ? pick : undefined, aim),
             step: { kind: 'skill', ...(aim !== undefined && { aim }), unit: u.key, num: m.num, ...(target !== undefined && { target }), ...(pick !== undefined && { pick }) },
-            ...(sk.effects.some(isHarmful) && { optional: true }),
+            ...(spoils(s, sk) && { optional: true }),
           });
         } catch { /* engine refused the move: treat it as unavailable */ }
       }
@@ -1020,7 +1031,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
           try {
             out.push({
               state: castSkill(s, u.key, m.num, target, true, undefined, aim), step: { kind: 'skill', ...(aim !== undefined && { aim }), unit: u.key, num: m.num, ...(target !== undefined && { target }), opt: true },
-              ...(all.some(isHarmful) && { optional: true }),
+              ...(spoils(s, sk, all) && { optional: true }),
             });
           } catch { /* unavailable */ }
         }
@@ -1031,8 +1042,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       return out;
     }
     if (s.mcCd[m.index] > 0) return out;
-    for (const target of targetsOf(s, mc.skills[m.index].effects, mcIdx, null, last) ?? []) for (const aim of aimsOf(s, mc.skills[m.index].effects)) {
-      try { out.push({ state: castMc(s, m.index, mc, mcLv, target, undefined, aim), step: mcStep(m.index, target, undefined, aim) }); } catch { /* unavailable */ }
+    for (const target of targetsFor(s, mc.skills[m.index], mcIdx, null, last) ?? []) for (const aim of aimsOf(s, mc.skills[m.index].effects)) {
+      try { out.push({ state: castMc(s, m.index, mc, mcLv, target, undefined, aim), step: mcStep(m.index, target, undefined, aim), ...(spoils(s, mc.skills[m.index]) && { optional: true }) }); } catch { /* unavailable */ }
     }
     return out;
   }
@@ -1357,7 +1368,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const x = steps[i];
       const sk = x.kind === 'mc' ? mc.skills[x.num! - 1] : s.front.find((u) => u?.key === x.unit)?.svt.skills.find((k) => k.num === x.num);
       // Star effects count only when stars matter (then the step is not pure charge).
-      if (!sk || x.opt || !sk.effects.every((e) => (e.kind === 'gainNp' && !e.deferred) || (!starsMatter && (e.kind === 'gainStar' || e.kind === 'regainStar')))) continue;
+      if (!sk || x.opt || (s.lowHp && takesHp(sk)) || !sk.effects.every((e) => (e.kind === 'gainNp' && !e.deferred) || (!starsMatter && (e.kind === 'gainStar' || e.kind === 'regainStar')))) continue;
       const caster = x.kind === 'mc' ? null : s.front.find((u) => u?.key === x.unit)!;
       const idx = caster ? caster.skillLv[x.num! - 1] - 1 : mcIdx;
       if (s.wave + sk.cooldown[idx] < quest.waves.length || (caster && mute(caster))) continue;
@@ -1661,7 +1672,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     if (x.opt) return true;
     const u = x.kind === 'mc' ? null : [...s.front, ...s.back].find((v) => v?.key === x.unit)!;
     const sk = u ? u.svt.skills.find((k) => k.num === x.num) : mc.skills[x.num! - 1];
-    return !!sk?.effects.some((e) => e.deferred || isHarmful(e) || e.grow || e.kind === 'regainNp' || (starsMatter && e.kind === 'regainStar'));
+    return (!!s.lowHp && !!sk?.hp?.length) || !!sk?.effects.some((e) => e.deferred || isHarmful(e) || e.grow || e.kind === 'regainNp' || (starsMatter && e.kind === 'regainStar'));
   }
   /**
    * A skill that puts its target to sleep at this turn's end (Oberon S3),

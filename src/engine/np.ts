@@ -2,6 +2,7 @@ import type { Enemy as Foe } from './state';
 import { PIERCE } from '../data/status';
 import type { Effect, LevelVal, NoblePhantasm } from '../data/types';
 import { npDamage } from './damage';
+import { changeHp } from './low-hp';
 import { splitHits, hitsOnEnemy, npGainPerHit } from './npgain';
 import { MAX_STARS, addPoints, phaseAt, playCards, affKey, effectActive, applyEffect, canNp, syncAuras, hasTrait, triangleOf, mods, buffApplies, charge, livingSlots, refillField, chooseTarget, npTarget, debuffSum, consumeDebuffs, type BattleState, type Buff, type EffectDraft, type Enemy, type Unit } from './state';
 
@@ -152,6 +153,8 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
   // The turn's target (single-target debuffs of the NP land on it).
   const turnTarget = np.aoe ? npTarget(state) : targets[0];
   const pre: EffectDraft = { front, cond: state.cond, enemies: state.enemies, field: state.field, mcCd: state.mcCd };
+  // Whoever it heals may lose a buff for low HP before the damage; what it costs comes too late for it.
+  if (state.lowHp) changeHp(front, np.hp?.filter((c) => c.does !== 'hurt'), npLv - 1, unitKey);
   applyExtras(pre, np.extra, true, ocLv, npLv, unitKey, turnTarget);
 
   // What an attack of its sets off before the damage (attackBeforeFunction): on each enemy it is about to hit.
@@ -227,6 +230,8 @@ export function fireNp(state: BattleState, unitKey: string, targetIndex?: number
     }
   }
 
+  if (state.lowHp) changeHp(front, np.hp?.filter((c) => c.does === 'hurt'), npLv - 1, unitKey);
+
   shareSpent(front, u0);
 
   // enemies holds the reserve too (full HP until it enters): every enemy dead
@@ -256,6 +261,7 @@ function fireEffectsOnly(state: BattleState, front: (BattleState['front'][number
   const target = npTarget(state);
   applyExtras(d, np.extra, true, ocLv, u0.npLv, u0.key, target);
   applyExtras(d, np.extra, false, ocLv, u0.npLv, u0.key, target);
+  if (state.lowHp) changeHp(front, np.hp, u0.npLv - 1, u0.key);
   shareSpent(front, u0);
   const back = stepsBack(state, front, np, u0.key);
   const died = front.some((x, i) => !x && state.front[i]);

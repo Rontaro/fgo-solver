@@ -29,7 +29,7 @@ interface CachedData {
 // 8: story quests, HP, card hits and what keeps the party alive,
 // 9: servants' own gauge, buff groups, instant death), so
 // data cached under the same Atlas hash is refetched.
-const SCHEMA = 10;
+const SCHEMA = 11;
 const cacheKey = (region: Region) => `data:v${SCHEMA}:${region}`;
 
 async function fetchJson<T>(region: Region, file: string, init?: RequestInit): Promise<T> {

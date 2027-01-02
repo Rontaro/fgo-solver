@@ -284,7 +284,8 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
       const np = u.svt.np!;
       sum.fill(0);
       let rate = 0;
-      const put = (x: Pick<Effect, 'kind' | 'cards' | 'opTraits'> | Buff, v: number) => {
+      const put = (x: Pick<Effect, 'kind' | 'cards' | 'opTraits' | 'hpBelow'> | Buff, v: number) => {
+        if (x.hpBelow !== undefined && !s.lowHp) return;
         if (x.kind === 'buffRate') { rate += v; return; }
         const f = FIELD[x.kind as DmgKind];
         if (f === undefined || (x.cards && !x.cards.includes(np.card))) return;

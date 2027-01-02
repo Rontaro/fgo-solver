@@ -3,6 +3,7 @@ import { GRAND_ATK, scoreEffects, type ClassScore } from '../data/boards';
 import { formOf, inForm } from '../data/forms';
 import { dressed } from './looks';
 import { typesOf, withNp } from '../data/np-types';
+import { changeHp, tickHp, tracksHp } from './low-hp';
 import type { CompactServant, CompactCE, CompactMC, Constants, Effect, EffectKind, LevelVal, Card, Skill } from '../data/types';
 
 /*
@@ -42,6 +43,8 @@ export interface Buff {
   readonly whenField?: readonly number[];
   /** Effect.asClass. */
   readonly asClass?: string;
+  /** Effect.hpBelow. */
+  readonly hpBelow?: number;
   /** Effect.scale, Effect.whenState. */
   readonly scale?: Effect['scale'];
   readonly whenState?: number;
@@ -83,6 +86,12 @@ export interface Unit {
    * so this list only depends on who is on the front line.
    */
   readonly dormant?: readonly Buff[];
+  /** The largest share of its HP it can have left (permille), when it is less than all (engine/low-hp.ts). */
+  readonly hpLeft?: number;
+  /** Something heals it at the turn ends. */
+  readonly mends?: true;
+  /** It falls and comes back with this much HP, `wait` turn ends from now. */
+  readonly hpTo?: { readonly hp: number; readonly wait: number };
 }
 export interface Enemy {
   readonly hp: number; readonly className: string; readonly attribute: string;
@@ -198,6 +207,8 @@ export interface BattleState {
   readonly aff: Readonly<Record<string, readonly Affinity[]>>;
   /** The quest's field traits and event, for quest-conditioned effects (effectActive). */
   readonly cond: QuestCond;
+  /** Somebody gives a buff for low HP: what is left of it is followed (engine/low-hp.ts). */
+  readonly lowHp?: true;
   /** Index of the quest's last wave: Skill.lastTurnOnly skills are only usable on it. */
   readonly lastWave: number;
   /**
@@ -508,6 +519,7 @@ function toBuff(e: Effect, kind: BuffKind, v: LevelVal): Buff {
   if (e.once) b.once = true;
   if (e.before) b.before = true;
   if (e.scale) b.scale = e.scale;
+  if (e.hpBelow !== undefined) b.hpBelow = e.hpBelow;
   if (e.whenState !== undefined) b.whenState = e.whenState;
   if (e.opAll) b.opAll = true;
   if (e.notTraits) b.notTraits = e.notTraits;
@@ -895,7 +907,7 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
     turn: 1, wave: 0,
     front: units.slice(0, 3), back: units.slice(3),
     enemies, ...waveState(lay), mcCd: mc.skills.map(() => 0), swapped: false,
-    aff: affTable(constants, units, enemies), cond, lastWave: quest.waves.length - 1, stars: 0, starsNext: 0,
+    aff: affTable(constants, units, enemies), cond, lastWave: quest.waves.length - 1, stars: 0, starsNext: 0, ...(tracksHp(members, mc) && { lowHp: true as const }),
     ...(quest.cardPoints && { cardPoints: quest.cardPoints }),
   });
 }
@@ -989,6 +1001,7 @@ export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, ta
     if (!choice) throw new Error(`${unitKey} skill ${num} has no choice ${pick}`);
     for (const e of choice.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey, foe);
   }
+  if (d.lowHp) changeHp(d.front, skill.hp, idx, unitKey, targetKey);
   const type = skill.effects.find((e) => e.kind === 'npType');
   if (type) {
     const x = d.front[ui]!, to = pick ?? null;
@@ -1045,6 +1058,7 @@ export function useMc(state: BattleState, index: number, mc: CompactMC, mcLv: nu
     d.swapped = true;
     Object.assign(d, syncAuras(d));
   }
+  if (d.lowHp) changeHp(d.front, skill.hp, idx, null, targetKey);
   const mcCd = d.mcCd.slice();
   mcCd[index] = skill.cooldown[idx];
   d.mcCd = mcCd;
@@ -1114,7 +1128,7 @@ export function endTurn(state: BattleState): BattleState {
   // Star regeneration of the units on the field this turn (before buffs tick).
   let stars = state.starsNext;
   for (const u of state.front) for (const b of u?.buffs ?? []) if (b.kind === 'regainStar') stars += b.value;
-  const front: Front = state.front.map((u) => (u ? tick(regainNp(u)) : null));
+  const front: Front = state.front.map((u) => (u ? tick(regainNp(state.lowHp ? tickHp(u) : u)) : null));
   // Charge taken from the others (Amor S1), before any charge for the party: the least is left.
   for (const u of state.front) for (const p of u?.pending ?? []) if (p.e.deferred?.aura && p.e.kind === 'absorbNp' && p.wait <= 1) absorbNp(front, u!.key, p.v.value);
   // Buffs for everybody on the field (Miyu's NP).
@@ -1207,6 +1221,7 @@ export function mods(unit: Unit, enemy: Enemy, card: Card): Mods {
   const rates = unit.buffs.filter((b) => b.kind === 'buffRate');
   for (const b of unit.buffs) {
     if (b.asClass && b.asClass !== classOf(unit)) continue;
+    if (b.hpBelow !== undefined && !(unit.hpLeft !== undefined && unit.hpLeft <= b.hpBelow)) continue;
     if (b.whenState !== undefined && !unit.svt.traits.includes(b.whenState)) continue;
     if (b.kind === 'buffRate' || b.kind === 'sealNp' || b.kind === 'sealSkill' || b.kind === 'stun' || b.kind === 'classRel' || b.kind === 'traitBuff' || b.kind === 'regainStar' || b.kind === 'regainNp' || b.kind === 'mcValueUp' || b.kind === 'mark' || b.kind === 'afterNp' || b.kind === 'deathUp' || b.kind === 'npShare' || b.kind === 'debuffUp' || b.kind === 'ownClass' || !buffApplies(b, enemy, card)) continue;
     const v = b.scale ? { ...b, value: b.value * times(b.scale, unit, enemy) } : b;
