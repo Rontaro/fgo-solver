@@ -16,7 +16,8 @@ export type { FoeView, StoryResult, StorySolution, StoryTurn } from './story-sta
  * A 3T is exact; this is an estimate. Sure, as everywhere in the engine: our skills and NPs, at the lowest damage roll.
  * Averages: the face cards (the best of five drawn from the deck, with the bonus of the first card, the Extra attack and critical hits by the stars on hand) and the enemies' attacks
  * (every servant on the field is as likely to be the target, average card and roll, crits at their own rate). The worst
- * is assumed for what the enemies may do for themselves. Not modelled: what they do to our side besides damage
+ * is assumed for what the enemies may do for themselves. Of what their NPs do to us besides damage, only the sure things on everybody
+ * count (engine/story.ts StoryNp). Not modelled: the rest of it, and what their skills do
  * (named as risks), debuffs kept from a turn to the next, the stars our NPs' hits drop, HP fous.
  *
  * The search is a beam: in every turn skills are added one at a time, keeping the best few lines; then NPs, cards and

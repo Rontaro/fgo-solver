@@ -8,7 +8,9 @@ export interface RawFunc {
     /** overwriteClassRelation: attacker class -> defender class, for its holder's attacks (atkSide) and the ones it takes (defSide). */
     script?: { relationId?: { defSide?: Readonly<Record<string, Readonly<Record<string, { damageRate: number; type: string }>>>> } } | null }[];
   /** Per skill level. */
-  svals?: readonly { Value?: number }[];
+  svals?: readonly { Value?: number; Rate?: number; Turn?: number; Value2?: number }[];
+  /** subState: the buffs it takes off */
+  traitVals?: readonly { id: number }[];
 }
 export interface RawSkill { name?: string; functions: readonly RawFunc[]; coolDown?: readonly number[] }
 export interface RawEnemy {

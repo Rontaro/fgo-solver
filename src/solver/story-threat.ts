@@ -1,6 +1,6 @@
 import type { Constants, Guard } from '../data/types';
 import { canNp, canSkill, type BattleState, type Unit } from '../engine/state';
-import type { StoryBar } from '../engine/story';
+import type { StoryBar, StoryNp } from '../engine/story';
 
 /*
  * The enemy NP that is about to come: the search (solver/story.ts) plays one turn at a time, and
@@ -29,14 +29,15 @@ function npDue({ bar, charge, acted }: Charging): number {
   return AHEAD + 1;
 }
 const SAVES = new Set<Guard['kind']>(['invincible', 'evade', 'guts', 'gutsRatio']);
-const saves = (g: Pick<Guard, 'kind' | 'count'>) => SAVES.has(g.kind) && g.count !== 0;
+/** Whether a protection stops this NP: not when it takes the buffs off first, or goes through it. */
+const saves = (g: Pick<Guard, 'kind' | 'count'>, np: StoryNp) => SAVES.has(g.kind) && g.count !== 0 && !np.before && !np.through?.[g.kind as 'evade' | 'invincible'];
 
 /** Who can still be saved by a skill or NP that will be ready in `due` of our turns. */
-function coverable(s: BattleState, bodies: Readonly<Record<string, Kept>>, due: number): { all: boolean; self: Set<string>; one: number } {
+function coverable(s: BattleState, bodies: Readonly<Record<string, Kept>>, due: number, foe: StoryNp): { all: boolean; self: Set<string>; one: number } {
   const self = new Set<string>();
   let all = false, one = 0;
   const count = (gs: readonly Guard[] | undefined, key: string) => {
-    const g = gs?.filter(saves) ?? [];
+    const g = gs?.filter((x) => saves(x, foe)) ?? [];
     if (g.some((x) => x.target === 'ptAll')) all = true;
     else if (g.some((x) => x.target === 'ptOne')) one++;
     else if (g.some((x) => x.target === 'self')) self.add(key);
@@ -62,12 +63,12 @@ export function npThreat(foes: readonly Charging[], s: BattleState, bodies: Read
     if (!bar.np || bar.charge <= 0) continue;
     const due = npDue(f);
     if (due > AHEAD) continue;
-    const ready = coverable(s, bodies, due);
+    const ready = coverable(s, bodies, due, bar.np);
     if (ready.all) continue;
     const lost = s.front.flatMap((u) => {
       const b = u && bodies[u.key];
-      if (!u || !b || b.hp <= 0 || ready.self.has(u.key) || b.guards.some((g) => saves(g) && (g.turns < 0 || g.turns >= due))) return [];
-      const def = b.guards.reduce((x, g) => x + (g.kind === 'defUp' && (g.turns < 0 || g.turns >= due) ? g.value : 0), 0) / 1000;
+      if (!u || !b || b.hp <= 0 || ready.self.has(u.key) || b.guards.some((g) => saves(g, bar.np!) && (g.turns < 0 || g.turns >= due))) return [];
+      const def = bar.np!.before || bar.np!.through?.def ? 0 : b.guards.reduce((x, g) => x + (g.kind === 'defUp' && (g.turns < 0 || g.turns >= due) ? g.value : 0), 0) / 1000;
       return [Math.min(1, plainHit(bar, u, constants, atkMod) * (bar.np!.mult / 1000) * Math.max(0, 1 - def) / b.hp)];
     }).sort((a, b) => b - a);
     // one at a time: the worst off is covered first

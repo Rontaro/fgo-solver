@@ -2,10 +2,10 @@ import type { Card, CompactMC, Constants } from '../data/types';
 import { critChances } from '../engine/cards';
 import { cardDamage, extraDamage } from '../engine/damage';
 import { npGainPerHit } from '../engine/npgain';
-import type { StoryQuest } from '../engine/story';
-import { affKey, charge, debuffSum, mods, triangleOf, type BattleState, type Unit } from '../engine/state';
+import type { StoryNp, StoryQuest, Strip, Through } from '../engine/story';
+import { affKey, charge, debuffSum, isDebuff, mods, triangleOf, type BattleState, type Unit } from '../engine/state';
 import type { Step } from './solve';
-import { barOf, moreBars, move, tick, type Bodies, type Body, type Foe, type FoeView, type Played, type State, type StoryTurn } from './story-state';
+import { barOf, moreBars, move, tick, type Active, type Bodies, type Body, type Foe, type FoeView, type Played, type State, type StoryTurn } from './story-state';
 import { hastened, plainHit } from './story-threat';
 
 /* Long battles (see story.ts): one turn played, our NPs and cards, then the enemies. */
@@ -127,20 +127,25 @@ function choose(n: number, k: number): number {
   return r;
 }
 
+interface Hit { dmg: number; weight: number; through?: Through; before?: Strip; after?: Strip }
+/** What stays of the protections after a strip: the ones of passives and CEs, which have no turns. */
+const kept = (guards: readonly Active[]) => guards.filter((g) => g.turns < 0);
 /** A hit on a body: what evade, invincible and defence leave of it. */
-function hurt(b: Body, hits: readonly { dmg: number; weight: number }[], defence = true): Body {
+function hurt(b: Body, hits: readonly Hit[]): Body {
   let guards = b.guards.slice(), hp = b.hp;
-  const def = defence ? guards.reduce((n, g) => n + (g.kind === 'defUp' ? g.value : 0), 0) / 1000 : 0, cut = guards.reduce((n, g) => n + (g.kind === 'dmgCut' ? g.value : 0), 0);
   for (const h of hits) {
+    if (h.before) guards = kept(guards);
+    const def = h.through?.def ? 0 : guards.reduce((n, g) => n + (g.kind === 'defUp' ? g.value : 0), 0) / 1000, cut = guards.reduce((n, g) => n + (g.kind === 'dmgCut' ? g.value : 0), 0);
     let weight = h.weight;
     guards = guards.map((g) => {
-      if (weight <= 0 || (g.kind !== 'invincible' && g.kind !== 'evade')) return g;
+      if (weight <= 0 || (g.kind !== 'invincible' && g.kind !== 'evade') || h.through?.[g.kind]) return g;
       if (g.count < 0) { weight = 0; return g; }
       const used = Math.min(weight, g.count);
       weight -= used;
       return { ...g, count: g.count - used };
     }).filter((g) => g.count === -1 || g.count > 0.001 || (g.kind !== 'invincible' && g.kind !== 'evade'));
     hp -= weight * Math.max(0, h.dmg * Math.max(0, 1 - def) - cut);
+    if (h.after) guards = kept(guards);
   }
   if (hp <= 0) {
     const i = guards.findIndex((g) => g.kind === 'guts' || g.kind === 'gutsRatio');
@@ -149,23 +154,23 @@ function hurt(b: Body, hits: readonly { dmg: number; weight: number }[], defence
   return { ...b, hp: Math.max(0, Math.floor(hp)), guards };
 }
 
-interface Attack { /** NP got from the hits taken */ gauge: Map<string, number>; bodies: Bodies; foes: Foe[]; nps: string[]; atRisk: string[]; deaths: string[] }
+interface Attack { /** what the NPs on everybody did besides the damage */ done: StoryNp[]; /** NP got from the hits taken */ gauge: Map<string, number>; bodies: Bodies; foes: Foe[]; nps: string[]; atRisk: string[]; deaths: string[] }
 /** The enemies' turn, on average. foes: after the next bars have come up. */
 function enemyTurn(q: StoryQuest, st: State, foes: readonly Foe[], constants: Constants): Attack {
   const { s } = st, wave = q.waves[st.wave]!, units = s.front.filter((u): u is Unit => !!u), next = foes.map((f) => ({ ...f })), nps: string[] = [];
   const on = s.field.filter((ei) => ei >= 0 && foes[ei]!.hp > 0);
-  const hits = new Map(units.map((u) => [u.key, [] as { dmg: number; weight: number }[]])), all = new Map(units.map((u) => [u.key, 0]));
+  const hits = new Map(units.map((u) => [u.key, [] as Hit[]])), all = new Map(units.map((u) => [u.key, 0]));
   const taunt = units.filter((u) => st.bodies[u.key]!.guards.some((g) => g.kind === 'taunt')), aimed = taunt.length ? taunt : units;
-  const gauge = new Map<string, number>();
+  const gauge = new Map<string, number>(), done: StoryNp[] = [];
   let acts = wave.acts;
   const left = new Map(on.map((ei) => [ei, barOf(q, { wave: st.wave, foes }, ei).acts]));
-  const strike = (ei: number, mult: number, onAll: boolean) => {
+  const strike = (ei: number, mult: number, onAll: boolean, np?: StoryNp) => {
     const b = barOf(q, { wave: st.wave, foes }, ei), down = foes[ei]!.down.reduce((n, d) => n + d.value, 0), up = foes[ei]!.acted ? b.atkUp : 0;
     for (const u of onAll ? units : aimed) {
       const plain = plainHit(b, u, constants, up - down);
       // one hit for each attack, the least there is: how many the enemy's cards have is not in the quest's data
       gauge.set(u.key, (gauge.get(u.key) ?? 0) + Math.floor((u.svt.npDef ?? 0) * b.tdAttack / 1000) / (onAll ? 1 : aimed.length));
-      hits.get(u.key)!.push({ dmg: plain * (mult || AVG_CARD * (1 + b.crit / 1000)), weight: onAll ? 1 : 1 / aimed.length });
+      hits.get(u.key)!.push({ dmg: plain * (mult || AVG_CARD * (1 + b.crit / 1000)), weight: onAll ? 1 : 1 / aimed.length, ...(np && { through: np.through, before: np.before, after: np.after }) });
       all.set(u.key, all.get(u.key)! + plain * (mult ? mult * 1.1 : WORST_CARD));
     }
   };
@@ -173,7 +178,8 @@ function enemyTurn(q: StoryQuest, st: State, foes: readonly Foe[], constants: Co
     const b = barOf(q, { wave: st.wave, foes }, ei), f = next[ei]!;
     f.charge = hastened(b, f.charge, f.acted);
     if (b.np && b.charge > 0 && f.charge >= b.charge && acts > 0) {
-      strike(ei, b.np.mult / 1000, b.np.aoe);
+      strike(ei, b.np.mult / 1000, b.np.aoe, b.np);
+      done.push(b.np);
       nps.push(b.name); f.charge = 0; acts--; left.set(ei, left.get(ei)! - 1);
     } else if (b.charge > 0) f.charge = Math.min(b.charge, f.charge + 1);
     if (!f.acted) { f.hp = Math.min(b.enemy.hp, f.hp + b.after.heal + Math.ceil(b.enemy.hp * b.after.healPer / 1000)); }
@@ -187,13 +193,13 @@ function enemyTurn(q: StoryQuest, st: State, foes: readonly Foe[], constants: Co
   const bodies: Record<string, Body> = { ...st.bodies }, atRisk: string[] = [], deaths: string[] = [];
   for (const u of units) {
     const b = st.bodies[u.key]!, after = hurt(b, hits.get(u.key)!);
-    const def = b.guards.reduce((n, g) => n + (g.kind === 'defUp' ? g.value : 0), 0) / 1000, sure = b.guards.some((g) => (g.kind === 'invincible' || g.kind === 'evade') && g.count < 0) || b.guards.some((g) => g.kind === 'guts' || g.kind === 'gutsRatio');
+    const def = b.guards.reduce((n, g) => n + (g.kind === 'defUp' ? g.value : 0), 0) / 1000, open = done.some((n) => n.before || n.through), sure = !open && (b.guards.some((g) => (g.kind === 'invincible' || g.kind === 'evade') && g.count < 0) || b.guards.some((g) => g.kind === 'guts' || g.kind === 'gutsRatio'));
     if (after.hp <= 0) deaths.push(u.key);
     else if (!sure && all.get(u.key)! * Math.max(0, 1 - def) >= b.hp) atRisk.push(u.key);
     const regen = b.guards.reduce((n, g) => n + (g.kind === 'regen' ? g.value : 0), 0);
     bodies[u.key] = { ...after, hp: after.hp > 0 ? Math.min(after.max, after.hp + regen) : 0, guards: tick(after.guards) };
   }
-  return { gauge, bodies, foes: next, nps, atRisk, deaths };
+  return { done, gauge, bodies, foes: next, nps, atRisk, deaths };
 }
 
 const views = (q: StoryQuest, wave: number, foes: readonly Foe[], field: readonly number[]): FoeView[] => field.filter((ei) => ei >= 0).flatMap((ei) => {
@@ -238,6 +244,13 @@ export function finish(q: StoryQuest, start: State, st0: State, steps: readonly 
   }
   const a = enemyTurn(q, st, up, constants);
   const party = st.s.front.flatMap((u) => (u ? [{ key: u.key, hp: a.bodies[u.key]!.hp, max: a.bodies[u.key]!.max }] : []));
-  const front = st.s.front.map((u) => (u && (u.svt.np ?? u.svt.supportNp) && a.bodies[u.key]!.hp > 0 && a.gauge.get(u.key) ? { ...u, gauge: charge(u.npLv, u.gauge, Math.floor(a.gauge.get(u.key)!)) } : u));
+  const drain = a.done.reduce((n, x) => n + (x.drain ?? 0), 0), strips = a.done.some((x) => x.before === 'all' || x.after === 'all'), lock = a.done.flatMap((x) => x.lock ?? []);
+  const front = st.s.front.map((u) => {
+    if (!u || a.bodies[u.key]!.hp <= 0) return u;
+    const got = u.svt.np ?? u.svt.supportNp ? Math.floor(a.gauge.get(u.key) ?? 0) : 0, gauge = charge(u.npLv, charge(u.npLv, u.gauge, got), -drain);
+    if (!strips && !lock.length) return gauge === u.gauge ? u : { ...u, gauge };
+    // its own side's turn is not over yet for the count of turns (advance): one more
+    return { ...u, gauge, buffs: [...(strips ? u.buffs.filter((x) => x.passive || isDebuff(x)) : u.buffs), ...lock.map((l) => ({ kind: l.kind, value: 0, turns: l.turns + 1, count: -1, debuff: true as const }))] };
+  });
   return { st: { ...st, s: { ...st.s, front }, bodies: a.bodies, deaths: st.deaths + a.deaths.length }, turn: { ...turn, party, nps: a.nps, deaths: a.deaths, atRisk: a.atRisk }, won, waveOver, foes: a.foes };
 }
