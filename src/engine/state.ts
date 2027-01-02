@@ -460,7 +460,12 @@ export const OWN_CLASSES: ReadonlySet<string> = new Set(['saber', 'archer', 'lan
 /** The class it attacks with. */
 export const classOf = (u: Pick<Unit, 'svt' | 'buffs'>): string => u.buffs.reduce((c, b) => b.className ?? c, u.svt.className);
 /** Some skill of it changes its class (ownClass). */
-export const changesClass = (svt: CompactServant): boolean => svt.skills.some((k) => k.effects.some((e) => e.kind === 'ownClass'));
+const shifters = new WeakMap<Unit['svt'], boolean>();
+export const changesClass = (svt: Unit['svt']): boolean => {
+  let r = shifters.get(svt);
+  if (r === undefined) shifters.set(svt, r = svt.skills.some((k) => k.effects.some((e) => e.kind === 'ownClass')));
+  return r;
+};
 /** The unit may fire its NP (no NP seal / stun on it). */
 export const canNp = (u: Unit): boolean => !u.buffs.some((b) => b.kind === 'sealNp' || b.kind === 'stun');
 /** The unit may use skills, and its cooldowns tick (no skill seal / stun on it). */
