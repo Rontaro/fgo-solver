@@ -24,6 +24,8 @@ export type EffectKind =
   // NP gauge loss of the holder: a deferred effect (end of turn) or an
   // immediate demerit (see isHarmful).
   | 'lossNp'
+  /** Up to the value of the gauge of each other ally on the field goes to the caster (Lambda S3; Amor S1 at every turn end). */
+  | 'absorbNp'
   // Demerits on our side (Atlas donotNoble / donotSkill / donotAct): the
   // holder cannot fire its NP / use skills / do either while it lasts, and
   // its skill cooldowns do not tick (Chaldea canSkillCoolDown). A self ATK
@@ -129,7 +131,11 @@ export type EffectKind =
 // value 0 = "not guaranteed at this level" (chance-based or a failed dependent
 // follow-up): the effect does nothing there. The solver must treat orderChange
 // and shortenSkill with value 0 as unavailable at that level.
-export interface LevelVal { value: number; turns: number; count: number; }
+export interface LevelVal {
+  value: number; turns: number; count: number;
+  /** Effect.grow at this skill level, when it is not the same at all of them. */
+  grow?: { add: number; max: number };
+}
 
 export interface Effect {
   kind: EffectKind;
@@ -194,9 +200,9 @@ export interface Effect {
   /** traitBuff: the most a unit can hold of buffs with these traits. */
   stackMax?: number;
   /**
-   * Battle-start buffs only: the value grows by `add` at the end of each of
-   * the holder's turns, up to `max` (Atlas ParamAdd / ParamMax, Chaldea
-   * turnPassParamAdd: Purely Bloom starts at 0 and gains 5% per turn).
+   * The value grows by `add` at the end of each of the holder's turns, up to
+   * `max` (Atlas ParamAdd / ParamMax, Chaldea turnPassParamAdd: Purely Bloom
+   * starts at 0 and gains 5% per turn; Demon King Nobunaga S1).
    */
   grow?: { add: number; max: number };
   /** opTraits must all be on the enemy (Atlas checkIndvType 1 / 3), not just one. */
@@ -217,6 +223,8 @@ export interface Effect {
    * On gainNpPerEnemy the charge is per such ally, not per enemy (Kazuradrop S2).
    */
   allies?: { traits: number[]; others?: true; none?: true };
+  /** gainNpPerEnemy: only the enemies with one of these traits or statuses (Koji S3: the stunned ones) count; all: and the allies with one, the caster too (Kurohime S3). */
+  per?: { traits: number[]; all?: true };
   /** transform: the form the holder switches to. */
   toForm?: 'low' | 'high';
   /** allyDeath: allies with one of these traits are skipped. */

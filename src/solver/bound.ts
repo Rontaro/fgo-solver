@@ -305,6 +305,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
       // Dormant auras (holder in the back) may wake up with the order change: counted.
       for (const b of u.dormant ?? []) put(b, b.value);
       const cond = c.fields?.length ? { ...s.cond, fieldTraits: [...s.cond.fieldTraits, ...c.fields] } : s.cond;
+      for (const x of pool0) for (const p of x.pending) if (x !== u && p.e.deferred?.aura && p.v.value > 0) put(p.e, p.v.value * Math.max(1, Math.min(p.times, W - T)));
       for (const x of pool0) for (const p of x.pending) if (p.v.value > 0 && isEnemyDebuff(p.e.kind)) putDebuff(p.e, p.v.value * Math.max(1, Math.min(p.times, W - T)));
       for (const p of u.pending) if (p.v.value > 0) put(p.e, p.v.value * Math.max(1, Math.min(p.times, W - T)));
       for (const cu of pool) {
@@ -316,7 +317,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
           if (n === 0) continue;
           for (const e of sk.after) if (reaches(e.target, cu.key, u)) for (const x of e.then!) { const v = (x.lv[lv] ?? x.lv[0])?.value ?? 0; if (v > 0 && (e.lv[lv]?.value ?? 0) > 0) put(x, v * n * struck(W)); }
           for (const e of sk.fx) {
-            const v = (e.lv[lv]?.value ?? 0) * paid(e, W - T);
+            const v0 = e.lv[lv]?.value ?? 0, v = (e.grow && v0 > 0 ? Math.max(v0, e.grow.max) : v0) * paid(e, W - T);
             if (v <= 0 || !effectActive(e, cond)) continue;
             if (reaches(e.target, cu.key, u)) put(e, v * n); else putDebuff(e, v * n);
           }
@@ -329,7 +330,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
           if ((!debuff && (!reaches(e.target, cu.key, u) || e.target === 'ptOne')) || !effectActive(e, cond)) continue;
           let v = 0;
           for (const row of e.oc ?? [e.lv]) v = Math.max(v, row[cu.npLv - 1]?.value ?? 0);
-          if (v > 0) (debuff ? putDebuff : put)(e, v * shots * (e.perMc ?? 1));
+          if (v > 0) (debuff ? putDebuff : put)(e, v * shots * (e.perMc ?? 1) * paid(e, W - T));
         }
       }
       for (const i of c.mcSources) {
