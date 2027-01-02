@@ -1,3 +1,4 @@
+import type { Healing } from './heals';
 import type { ClassBoard, GrandGroup } from './boards';
 
 export type Region = 'NA' | 'JP';
@@ -103,6 +104,8 @@ export type EffectKind =
   | 'deathUp' | 'deathResDown'
   // Resistance to debuffs down on an enemy (Kama S3: to charm only, Effect.against): the ones that follow land more often.
   | 'tolDown'
+  // How full who eats Beni-Enma's dishes is (data/meals.ts): more, or less when negative.
+  | 'feed'
   // NP damage resistance of an enemy down (Atlas downDefenceNpdamage, François Prélati's NP): adds to our NP damage up.
   | 'npResDown'
   // Max HP down, or HP taken without killing (Atlas subMaxhp, lossHpPerSafe): at least 1 is left. Only read by lossHp.
@@ -221,6 +224,12 @@ export interface Effect {
   buffTraits?: number[];
   /** Only with this many states of skill rank up on the caster, which the skill takes off: what its stronger version adds (Kiara (Moon Cancer) S2, S3). */
   rank?: number;
+  /** Only for who is at most so full (permille of Unit.fed): data/meals.ts. */
+  fed?: number;
+  /** Only at this use of the skill in the battle (1 = the first), then over again after the last: Beni-Enma S1's dishes. */
+  dish?: number;
+  /** The buff counts only while the ally that gave its condition (Effect.allies) is on the field: Nemo/Noah S3. */
+  near?: true;
   /** tolDown: only for debuffs with this trait (none = every debuff). */
   against?: number;
   /** debuffUp: not against enemies with one of these traits (Oberon: Foreigners). */
@@ -372,6 +381,8 @@ export interface Guard {
 
 export interface Skill {
   num: 1 | 2 | 3; cooldown: number[]; effects: Effect[];
+  /** Its heals, for who gains NP from them (data/heals.ts). */
+  heals?: Healing[];
   /** What it does to keep the party alive; omitted when nothing. */
   guard?: Guard[];
   /**
@@ -423,6 +434,8 @@ export interface Skill {
 export interface HpChange { does: 'hurt' | 'heal' | 'mend' | 'more' | 'guts' | 'bleed'; target: 'self' | 'ptOne' | 'ptAll' | 'ptOther'; lv: number[]; wait?: number }
 
 export interface NoblePhantasm {
+  /** Skill.heals. */
+  heals?: Healing[];
   /** What it does to our HP (data/low-hp.ts). */
   hp?: HpChange[];
   card: Card;

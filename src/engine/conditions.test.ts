@@ -11,7 +11,6 @@
  * (team 88856). Mata Hari S2 2523550: 600, Count 1. Chaldea: Rate + chance up - (resistance + what lowers it) >= 1000.
  */
 import { describe, expect, it } from 'vitest';
-import castoriaRaw from '../../test/fixtures/castoria.json';
 import chenGongRaw from '../../test/fixtures/chen-gong.json';
 import oberonRaw from '../../test/fixtures/oberon.json';
 import revive from '../../test/fixtures/skill-966458.json';
@@ -19,16 +18,9 @@ import { compactServant } from '../data/compact';
 import type { CompactMC, CompactServant } from '../data/types';
 import { fireNp } from './np';
 import { initBattle, useSkill, type Enemy } from './state';
-import { altria, constants, mcCombat, member } from './test-helpers';
+import { constants, mcCombat, member } from './test-helpers';
+import { buff, func, made, t } from './test-skills';
 
-const t = (...ids: number[]) => ids.map((id) => ({ id: Math.abs(id), name: '', ...(id < 0 && { negative: true }) }));
-const func = (funcType: string, target: string, sval: object, more: object = {}) => ({ funcType, funcTargetType: target, funcTargetTeam: 'playerAndEnemy', functvals: [], funcquestTvals: [], traitVals: [], buffs: [], svals: Array(10).fill({ Rate: 1000, ...sval }), ...more });
-const buff = (type: string, target: string, sval: object, b: object = {}, more: object = {}) => func('addStateShort', target, { Turn: 3, Count: -1, ...sval }, { buffs: [{ type, buffGroup: 0, ckSelfIndv: [], ckOpIndv: [], vals: t(3004), script: {}, ...b }], ...more });
-const raw = (skills: object[][], more: object = {}) => ({
-  ...(castoriaRaw as any), id: 9935, collectionNo: 9935, appendPassive: [], classPassive: [], noblePhantasms: [],
-  skills: skills.map((functions, i) => ({ id: i + 1, num: i + 1, priority: 1, coolDown: Array(10).fill(5), functions, script: {} })), ...more,
-});
-const made = (skills: object[][], more: object = {}) => ({ ...(compactServant(raw(skills, more) as any) as CompactServant), np: { ...altria.np!, extra: [] } }) as CompactServant;
 const passive = (...functions: object[]) => ({ classPassive: [{ id: 1, functions }] });
 const foe = (hp = 1e9, traits: number[] = []): Enemy => ({ hp, className: 'assassin', attribute: 'human', traits, tdRate: 1000 });
 const noMc: CompactMC = { ...mcCombat, skills: [] };

@@ -4,6 +4,8 @@ import { formOf, inForm } from '../data/forms';
 import { dressed } from './looks';
 import { typesOf, withNp } from '../data/np-types';
 import type { Dot } from './dots';
+import { fromHeal, withHeals } from './heals';
+import { cooks, dishNow, feed, fullness } from './meals';
 import { backWith, changeHp, tickHp, tracksHp } from './low-hp';
 import type { CompactServant, CompactCE, CompactMC, Constants, Effect, EffectKind, LevelVal, Card, Skill } from '../data/types';
 
@@ -42,6 +44,8 @@ export interface Buff {
   readonly field?: readonly number[];
   /** Field traits there while its holder is on the front line (Effect.held). */
   readonly addTraits?: readonly number[];
+  /** Effect.near: the ally it needs on the field; gone with it. */
+  readonly near?: string;
   /** Effect.whenField: kept in Unit.dormant while the field lacks all of them (syncAuras). */
   readonly whenField?: readonly number[];
   /** Effect.asClass. */
@@ -85,6 +89,9 @@ export interface Unit {
   readonly npPick?: { readonly pick: string; readonly turns: number };
   /** Points of its own gauge (CompactServant.points), up to what the top level asks. Omitted without one (a friend's support too). */
   readonly points?: number;
+  /** How much it has eaten (data/meals.ts), only in a party with somebody who cooks; served: how many dishes she made, on herself. */
+  readonly fed?: number;
+  readonly served?: number;
   /** HP left, tracked only for servants with lossHp effects (CompactServant.hp, no HP fou). */
   readonly hp?: number;
   /**
@@ -473,7 +480,7 @@ const cardBuffIn = (b: Buff, ts: readonly number[]) => b.kind === 'cardUp' && !b
 export const hasTraits = (u: Unit, ts: readonly number[]): boolean =>
   u.svt.traits.some((t) => ts.includes(t)) || u.buffs.some((b) => ((b.kind === 'mark' || b.kind === 'traitBuff' || CONTROL.has(b.kind)) && !!b.buffTraits?.some((t) => ts.includes(t))) || cardBuffIn(b, ts));
 /** It is one of those the effect is for (Effect.holderTraits, unlike). */
-export const bears = (u: Unit, e: Effect): boolean => (!e.holderTraits || hasTraits(u, e.holderTraits)) && (!e.unlike || !hasTraits(u, e.unlike));
+export const bears = (u: Unit, e: Effect): boolean => (!e.holderTraits || hasTraits(u, e.holderTraits)) && (!e.unlike || !hasTraits(u, e.unlike)) && (e.fed === undefined || fullness(u) <= e.fed);
 export const isBuffKind = (k: EffectKind): k is BuffKind => k in MOD_FIELD || k === 'buffRate' || k === 'classRel' || k === 'traitBuff' || k === 'regainStar' || k === 'regainNp' || k === 'mcValueUp' || k === 'mark' || k === 'afterNp' || k === 'deathUp' || k === 'npShare' || k === 'debuffUp' || k === 'ownClass' || CONTROL.has(k);
 const NO_PENDING: readonly Pending[] = [];
 
@@ -568,6 +575,7 @@ function effectOn(u: Unit, e: Effect, v: LevelVal): Unit {
     return { ...u, pending: [...u.pending, p] };
   }
   if (e.kind === 'gainNp') return { ...u, gauge: charge(u.npLv, u.gauge, v.value) };
+  if (e.kind === 'feed') return feed(u, v.value);
   if (e.kind === 'multiplyNp') return { ...u, gauge: charge(u.npLv, u.gauge, Math.trunc(u.gauge * v.value / 1000)) };
   if (e.kind === 'lossNp') return { ...u, gauge: Math.max(0, u.gauge - v.value) };
   if (e.kind === 'clearBuffs') {
@@ -773,7 +781,7 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     if (i >= 0 && !castBlocked(d.front, d.front[i])) d.front[i] = effectOn(d.front[i]!, e, v);
     return;
   }
-  const f = d.front;
+  const f = d.front, ally = e.near && e.allies ? f.find((u) => u && u.key !== casterKey && u.svt.traits.some((t) => e.allies!.traits.includes(t)))?.key : undefined;
   // A caster whose buffs fail (castBlocked): its buffs, and the trigger buffs
   // behind deferred effects, are dropped; a deferred NP drain is kept (conservative).
   if (casterKey !== null && (isBuffKind(e.kind) || (e.deferred && e.kind !== 'lossNp')) && castBlocked(f, f.find((x) => x?.key === casterKey))) return;
@@ -781,6 +789,7 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
   const on = (i: number) => {
     if (!bears(f[i]!, e)) return;
     f[i] = effectOn(f[i]!, e, v);
+    if (ally) { const b = f[i]!.buffs; f[i] = { ...f[i]!, buffs: [...b.slice(0, -1), { ...b.at(-1)!, near: ally }] }; }
   };
   if (e.kind === 'subField') {
     // The quest loses these field traits; buffs that needed one of them go
@@ -855,7 +864,8 @@ const inRange = (v: number, lo: number, hi: number, what: string) => {
   if (!Number.isInteger(v) || v < lo || v > hi) throw new Error(`${what} out of range: ${v} (expected ${lo}..${hi})`);
 };
 
-export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants): BattleState {
+export function initBattle(party0: readonly TeamMember[], mc0: CompactMC, mcLv: number, quest: Quest, constants: Constants): BattleState {
+  const { team: members, mc } = withHeals(party0, mc0);
   inRange(mcLv, 1, 10, 'mcLv');
   if (quest.waves.length === 0) throw new Error('quest has no waves');
   const keys = new Set<string>();
@@ -963,6 +973,7 @@ export function initBattle(members: readonly TeamMember[], mc: CompactMC, mcLv: 
     });
   }
   const enemies = quest.waves[0];
+  if (members.some((m) => cooks(m.svt))) members.forEach((m, i) => { units[i] = { ...units[i]!, fed: 0, ...(cooks(m.svt) && { served: 0 }) }; });
   const lay = layoutOf(quest, 0), lowHp = tracksHp(members, mc);
   if (lowHp) members.forEach((m, i) => { if (m.ce?.bleeds) units[i] = { ...units[i]!, bleeds: [{ hp: m.ce.bleeds, wait: -1 }] }; });
   return syncAuras({
@@ -991,14 +1002,14 @@ function heldField<S extends { front: readonly (Unit | null)[]; cond?: QuestCond
 export function syncAuras<S extends { front: readonly (Unit | null)[]; back: readonly Unit[]; cond?: QuestCond }>(s0: S): S {
   const s = heldField(s0);
   const all = [...s.front, ...s.back];
-  const sleeps = (b: Buff) => !!b.src || !!b.whenField;
+  const sleeps = (b: Buff) => !!b.src || !!b.whenField || !!b.near;
   if (!all.some((u) => u && (u.dormant?.length || u.buffs.some(sleeps)))) return s;
   const onField = new Set(s.front.filter((u): u is Unit => u !== null).map((u) => u.key));
   const field = s.cond?.fieldTraits ?? NO_TRAITS;
   const awake = (b: Buff) => (!b.src || onField.has(b.src)) && (!b.whenField || b.whenField.some((t) => field.includes(t)));
   const fix = (u: Unit): Unit => {
     if (!u.dormant?.length && !u.buffs.some(sleeps)) return u;
-    const pool = [...u.buffs, ...(u.dormant ?? [])];
+    const pool = [...u.buffs, ...(u.dormant ?? [])].filter((b) => !b.near || onField.has(b.near));
     const buffs = pool.filter(awake);
     const dormant = pool.filter((b) => !awake(b));
     const { dormant: _old, ...rest } = u;
@@ -1061,7 +1072,10 @@ export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, ta
   // Its version of this rank, which takes off as many states of skill rank up (Effect.rank).
   const rank = Math.min(ranksUp(u), Math.max(0, ...skill.effects.map((e) => e.rank ?? 0)));
   if (rank) { let n = rank; d.front[ui] = { ...d.front[ui]!, buffs: d.front[ui]!.buffs.filter((b) => !(b.buffTraits?.includes(RANK_UP) && n-- > 0)) }; }
-  for (const e of skill.effects) if ((e.rank ?? 0) <= rank) applyEffect(d, e, e.lv[idx], unitKey, targetKey, foe);
+  const dish = dishNow(u, skill);
+  for (const e of skill.effects) if ((e.rank ?? 0) <= rank && (!e.dish || e.dish === dish)) applyEffect(d, e, e.lv[idx], unitKey, targetKey, foe);
+  // Who else cooks (two of her) goes on from there.
+  if (dish) { const next = (x: Unit | null) => (x?.served === undefined ? x : { ...x, served: x.served + 1 }); d.front = d.front.map(next); d.back = d.back.map((x) => next(x)!); }
   if (opt) for (const e of skill.starOption!.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey, foe);
   if (skill.options && pick !== undefined) {
     const choice = skill.options.find((o) => o.pick === pick);
@@ -1094,7 +1108,7 @@ export const mcValueUp = (s: BattleState): number => {
 // (force)instantDeath, replaceMember; buff types upChagetd, donotAct,
 // donotSkill, donotNoble. And our kinds whose value is a flag (1 = applied).
 const NO_VALUE_UP = new Set<EffectKind>(['ocUp', 'stun', 'sealSkill', 'sealNp', 'shortenSkill', 'clearBuffs', 'removeTraitBuffs',
-  'selfDeath', 'retreat', 'allyDeath', 'orderChange', 'transform', 'classRel', 'traitBuff', 'enemyStatus', 'enemyInvincible', 'subField', 'addField', 'mark', 'afterNp', 'ownClass', 'mcDelay']);
+  'selfDeath', 'retreat', 'allyDeath', 'orderChange', 'transform', 'classRel', 'traitBuff', 'enemyStatus', 'enemyInvincible', 'subField', 'addField', 'mark', 'feed', 'afterNp', 'ownClass', 'mcDelay']);
 
 /** index is 0-based (mc.skills[index], mcCd[index]). swap = [frontIdx, backIdx] for order change. */
 export function useMc(state: BattleState, index: number, mc: CompactMC, mcLv: number, targetKey?: string, swap?: [number, number], aim?: number): BattleState {
@@ -1109,7 +1123,7 @@ export function useMc(state: BattleState, index: number, mc: CompactMC, mcLv: nu
   const all = skill.effects.some((e) => e.target === 'ptAll');
   d.front.forEach((u, i) => { if (u?.svt.points && (all || u.key === targetKey)) d.front[i] = addPoints(u, u.svt.points.mc); });
   for (const e of skill.effects) {
-    if (e.kind !== 'orderChange') { applyEffect(d, e, up === 1000 || NO_VALUE_UP.has(e.kind) ? e.lv[idx] : { ...e.lv[idx], value: Math.trunc(e.lv[idx].value * up / 1000) }, null, targetKey, foe); continue; }
+    if (e.kind !== 'orderChange') { applyEffect(d, e, up === 1000 || NO_VALUE_UP.has(e.kind) || fromHeal(e) ? e.lv[idx] : { ...e.lv[idx], value: Math.trunc(e.lv[idx].value * up / 1000) }, null, targetKey, foe); continue; }
     if (e.lv[idx].value === 0) throw new Error('order change not available at this level');
     if (d.swapped) throw new Error('order change already used');
     if (!swap) throw new Error('order change needs a swap');
