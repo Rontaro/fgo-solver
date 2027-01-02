@@ -435,6 +435,12 @@ describe('compactServant NP selection', () => {
     expect(bad.np).toBeNull();
     expect(bad.unsupported).toContain('np:card:9');
   });
+  it('a placeholder without effects never takes the place of the real one (Miyamoto Iori)', () => {
+    // Atlas JP 405: 106001 (priority 101, 600% Buster on one enemy) and 106099, "???", priority 199, functions [].
+    const nps = (altria as any).noblePhantasms, empty = { ...nps[0], id: 106099, priority: 199, functions: [], npDistribution: [100] };
+    const s = compactServant({ ...(altria as any), noblePhantasms: [...nps, empty] }), plain = compactServant(altria as any);
+    expect([s.npId, s.np]).toEqual([plain.npId, plain.np]);
+  });
   it('damageNpPierce computes like damageNp', () => {
     const nps = (altria as any).noblePhantasms.map((n: any) => ({
       ...n, functions: n.functions.map((f: any) => (f.funcType === 'damageNp' ? { ...f, funcType: 'damageNpPierce' } : f)),

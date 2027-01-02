@@ -23,7 +23,7 @@ import { withAi } from './storyQuest';
 import { StoryNotes, StorySummary, StoryTurns } from './StoryResults';
 import type { UpgradeHints } from '../solver/upgrades';
 import type { CeHint } from '../solver/ces';
-import { defaultMc, describeTurns, formatTurns, otherSwapMcs, ownedToMember, slotEnemyNames, supportMember, SUPPORT_POOL_CAP, type CeChoice } from './members';
+import { defaultMc, describeTurns, formatTurns, otherSwapMcs, ownedToMember, slotEnemyNames, supportMember, friendPool, type CeChoice } from './members';
 import { QuestPicker, type PickedQuest, type QuestPreset } from './QuestPicker';
 import { cePoolFor, dropCes, eventCeFill, friendChoice, withFriendCes, usualCes, eventCesFor, eventPicksFor } from './eventCes';
 import { compareFound, spreadTeams } from './order';
@@ -314,8 +314,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
       const roster = owned.filter((o) => ok(o.collectionNo)).map((o) => add(ownedToMember(o, data.servants.get(o.collectionNo)!, `r${o.collectionNo}`)));
       // The chosen ones keep their own CE and levels under their key.
       team.forEach(add);
-      const supportPool = npcOnly ? npcs.map((n) => add(npcMember(n, `p${NPC_KEY + n.id}`, data.servants.values()))) : [...data.servants.values()].filter((s) => s.unsupported.length === 0).slice(0, SUPPORT_POOL_CAP)
-        .map((s) => add(supportMember(s, `p${s.collectionNo}`)));
+      const supportPool = npcOnly ? npcs.map((n) => add(npcMember(n, `p${NPC_KEY + n.id}`, data.servants.values()))) : friendPool(data.servants.values()).map(add);
       // A list slot: its servants, each as a member (roster stats or support defaults), with the slot's CE and form.
       const listMembers = (s: SlotState, i: number): TeamMember[] => (s.list ?? []).flatMap(({ tab, no }) => {
         const svt = data.servants.get(no);
@@ -407,7 +406,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
     const has = (k: SlotState['kind']) => slots.some((s) => s.kind === k);
     const roster = has('free') ? owned.flatMap((o) => { const x = data.servants.get(o.collectionNo); return ok(x) ? [add(ownedToMember(o, x, `r${o.collectionNo}`))] : []; }) : [];
     const lent = has('supportAuto') ? npcs.map((n) => add(npcMember(n, `p${NPC_KEY + n.id}`, all))) : [];
-    const supportPool = [...lent, ...(has('supportAuto') && !npcOnly ? all.filter(ok).map((x) => add(supportMember(x, `p${x.collectionNo}`))) : [])];
+    const supportPool = [...lent, ...(has('supportAuto') && !npcOnly ? friendPool(all).map(add) : [])];
     const team = locked.flatMap((m) => (m ? [add(m)] : []));
     const auto: Slot[] = slots.flatMap((s, i): Slot[] => (locked[i] ? [{ locked: locked[i]! }] : s.kind === 'free' ? [{ free: true }] : s.kind === 'supportAuto' ? [{ support: true }]
       : s.kind !== 'list' ? [] : [{ pool: (s.list ?? []).flatMap(({ tab, no }) => {
