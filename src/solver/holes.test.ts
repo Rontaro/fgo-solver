@@ -59,6 +59,18 @@ describe('lines the search missed', () => {
     const team = [shooter('a', 9812, [skill(1, 7, eff('shortenSkill', 'self', 2), eff('atkUp', 'self', 200, 1)), skill(2, 3, eff('gainNp', 'self', 10_000)), skill(3, 7, eff('lossNp', 'self', 30_000), eff('gainNp', 'ptOther', 3000))])];
     expect(finds(team, mcOf(), [[use('a', 2), use('a', 1), np('a')], [use('a', 2), np('a')]])).toBe(true);
   });
+  it('a loss of charge goes to who can spare it (Ryougi Shiki S3: 37332)', () => {
+    const team = [shooter('a', 9817, [skill(1, 6, eff('gainNp', 'self', 7000)), skill(3, 6, eff('gainNp', 'self', 3000), eff('lossNp', 'ptOne', 1000))]), aide('x', 9818, [])];
+    expect(finds(team, mcOf(), [[use('a', 1), use('a', 3, 'x'), np('a')]])).toBe(true);
+  });
+  it('Skill Reload (append 5) for the skills worth it, not the first in the list (Kazuradrop and the Atlas uniform: 50254)', () => {
+    // Two reloads: S1 and S2 back on the second wave (5 - 1 - 2 - 1 and the turn), S3 first would leave S2 out.
+    const svt = { ...altria, id: 9819, passives: [], traits: [], append5: [2], np: { ...altria.np!, extra: [], npRate: Array(5).fill(0) },
+      skills: [skill(1, 5, eff('gainNp', 'self', 5000)), skill(2, 5, eff('gainNp', 'self', 5000)), skill(3, 5, eff('cardUp', 'self', 500, 3, { cards: ['buster'] }), eff('mark', 'self', 1, 3, { buffTraits: [GUTS] }))] } as CompactServant;
+    const team = [member(svt, 'a', { append2Lv: 0, append5Lv: 1 }), aide('x', 9820, [skill(1, 6, eff('atkUp', 'ptOne', 10, 3, { holderTraits: [GUTS] }), eff('shortenSkill', 'ptOne', 1))])];
+    const cut = { kind: 'mc', num: 1, target: 'a' } as Step;
+    expect(finds(team, mcOf(eff('shortenSkill', 'ptOne', 2)), [[use('a', 1), use('a', 2), use('a', 3), cut, np('a')], [use('x', 1, 'a'), use('a', 1), use('a', 2), np('a')]])).toBe(true);
+  });
   it('a death that brings the back line in, with the guts on one who gets nothing from it (Habetrot S3: 12844)', () => {
     const s3 = skill(3, 10, eff('mark', 'ptOne', 1, 5, { holderTraits: [2], buffTraits: [GUTS] }), eff('selfDeath', 'self', 1, -1, { deferred: { at: 'delay', turns: 1 } }));
     const team = [shooter('a', 9813, [full()]), aide('h', 9814, [s3], [2]), aide('x', 9815, []), aide('next', 9816, [skill(1, 6, eff('gainNp', 'ptOne', 10_000))])];

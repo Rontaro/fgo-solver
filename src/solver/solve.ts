@@ -581,7 +581,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const u = s.front[m.slot], k = u?.svt.skills.find((x) => x.num === m.num);
       return !!u && !!k && k.cooldown[u.skillLv[m.num - 1]! - 1]! - (u.reload && !((u.reloaded ?? 0) & (1 << (m.num - 1))) ? 1 : 0) <= cut;
     };
-    const key = s.front.map((u, slot) => (u ? `${u.key}${u.svt.form === 'high' ? 'H' : ''}${cut ? [1, 2, 3].map((num) => { const m: Move = { kind: 'skill', slot, num: num as 1 | 2 | 3 }; return cooling(m) ? 1 : twice(m) ? 2 : 0; }).join('') : ''}` : '-')).join('/');
+    // Skill Reload (append 5) is for its first skills only, fewer than it has ready: which ones, when a cut could bring one back.
+    const spare = (u: Unit | null | undefined) => hasShorten && !!u?.reload && u.reload < u.cd.filter((c, i) => c === 0 && !((u.reloaded ?? 0) & (1 << i))).length;
+    const key = s.front.map((u, slot) => (u ? `${u.key}${u.svt.form === 'high' ? 'H' : ''}${spare(u) ? 'R' : ''}${cut ? [1, 2, 3].map((num) => { const m: Move = { kind: 'skill', slot, num: num as 1 | 2 | 3 }; return cooling(m) ? 1 : twice(m) ? 2 : 0; }).join('') : ''}` : '-')).join('/');
     let o = orders.get(key);
     if (!o) {
       // Its own caster's sealing skill gives the trait it asks for (Cnoc na Riabh S1 after S2, which seals the allies).
@@ -610,6 +612,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
           ...l.filter((m) => givesTrait(s, m)),
           ...l.filter((m) => !givesTrait(s, m) && has(s, m, 'gainNp')), ...l.filter((m) => !givesTrait(s, m) && !has(s, m, 'gainNp')),
         ]; }),
+        // The ones left without the reload, after those it was for (one that cuts cooldowns too).
+        ...[true, false].flatMap((cuts) => moves.filter((m) => m.kind === 'skill' && !late(m) && !mcUp(m) && spare(s.front[m.slot]) && has(s, m, 'shortenSkill') === cuts)),
         // What asks for a trait one of those gives, after it (Moriarty S2, which needs stars, then S3): tried again.
         ...plain.filter((m) => !spends(s, m) && effectsOf(s, m).some((e) => e.holderTraits && plain.some((x) => spends(s, x) && effectsOf(s, x).some((g) => g.target !== 'enemy' && g.target !== 'enemyAll' && g.buffTraits?.some((t) => e.holderTraits!.includes(t)))))),
         // Its own charge after what would throw it away, tried before the cuts too, which bring it back (U-Olga Marie S2, then S1).
@@ -1031,6 +1035,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     // A death that lets the back line in, and a guts that would stop it: also on somebody it does nothing for (Habetrot S3).
     const none = targets.size && targets.has(caster ?? '') && effects.some((e) => e.kind === 'selfDeath' && e.deferred) ? s.front.find((u) => u && !targets.has(u.key)) : null;
     if (targets.size) return [...targets, ...(none ? [none.key] : [])];
+    // All the one chosen gets is a loss (Ryougi Shiki S3: 10% NP less): whose, is worth trying.
+    if (effects.some((e) => e.target === 'ptOne' && isHarmful(e))) return s.front.flatMap((u) => (u ? [u.key] : []));
     return [s.front.find((u) => u)!.key];
   }
 
