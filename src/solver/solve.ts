@@ -136,7 +136,8 @@ export interface SolveOptions {
   memoCap?: number;
   /** Searches of this team that ran out of time: given again, each goes on from where it stopped (what it has tried is not tried again). */
   keep?: Keep;
-  /** Several searches of one team side by side: this one goes on from every n-th end of the first turn (from i) only. `exhausted` then speaks of its part. */
+  /** Several searches of one team side by side: this one goes on from every n-th end of the first turn (from i) only, and starts from a
+   *  swap of its own. `exhausted` then speaks of its part. */
   part?: { i: number; n: number };
   /** Testing only: false turns off the bounds and dominance prunes (the memo stays). */
   prune?: boolean;
@@ -497,6 +498,7 @@ function solveOnce(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
 
 function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants, opts: SolveOptions): Search {
   let deadline = 0;
+  const { i: partOf = 0, n: parts = 1 } = opts.part ?? {};
   const memoCap = opts.memoCap ?? 2_000_000;
   const prune = opts.prune ?? true;
   const lastWave = quest.waves.length - 1;
@@ -1241,32 +1243,36 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     turnClears.push(clears);
     // A wave with nobody in it (solver/hold.ts: a turn left to the face cards) passes by itself.
     if (!s.enemies.length) { waveCleared(s); turnStarts.pop(); turnClears.pop(); return; }
-    moveNode(s, 0);
+    // Without the swap, then with each one.
+    const ways = [() => moveNode(s, 0)];
     if (!s.swapped && s.back.length > 0 && swapMcs.some((i) => s.mcCd[i] === 0)) {
-      for (let fi = 0; fi < s.front.length && !stop; fi++) {
+      for (let fi = 0; fi < s.front.length; fi++) {
         if (!s.front[fi]) continue;
         const order = orderFor(s), sealer = (m: Move) => m.kind === 'skill' && !onCooldown(s, m) && effectsOf(s, m).some((e) => (e.kind === 'sealSkill' || e.kind === 'stun') && !e.deferred && e.target !== 'self' && e.target !== 'enemy' && e.target !== 'enemyAll');
         const shuts = (m: Move) => m.kind === 'skill' && m.slot === fi && sealer(m), stays = (m: Move) => s.wave !== lastWave && m.kind === 'skill' && m.slot !== fi && sealer(m)
           && effectsOf(s, m).some((e) => e.kind === 'sealSkill' && e.lv.some((v) => v.turns !== 1));
         const shut = order.some(shuts), shutBy = order.some(stays);
-        for (let bi = 0; bi < s.back.length && !stop; bi++) {
+        for (let bi = 0; bi < s.back.length; bi++) ways.push(() => {
           // One who stays seals the others: before the swap too, and the one who comes in can use its skills.
           if (shutBy) outNode(s, fi, bi, 0, order, order.filter((m) => m.kind === 'skill' || mayReturn(s, fi, bi)), { is: stays, id: 'T' });
-          if (stop) break;
-          if (!shut) { outNode(s, fi, bi, 0); continue; }
+          if (stop) return;
+          if (!shut) { outNode(s, fi, bi, 0); return; }
           // It can seal the others (Cnoc na Riabh S2): the swap without that, then with it, once they have used their own skills.
           const back = mayReturn(s, fi, bi);
           outNode(s, fi, bi, 0, order, [...order.filter((m) => m.kind === 'skill' && m.slot === fi && !shuts(m)), ...(back ? order.filter((m) => m.kind === 'mc' || m.slot !== fi) : [])]);
           if (!stop) outNode(s, fi, bi, 0, order, order.filter((m) => m.kind === 'skill' || back), { is: shuts, id: 'S' });
-        }
+        });
       }
       // The one going out cuts cooldowns: what the others use before it does is back sooner (Koyanskaya of Light S1, then the swap).
-      for (let fi = 0; hasShorten && fi < s.front.length && !stop; fi++) {
+      for (let fi = 0; hasShorten && fi < s.front.length; fi++) {
         const order = orderFor(s), cuts = order.some((m) => m.kind === 'skill' && m.slot === fi && !onCooldown(s, m) && has(s, m, 'shortenSkill'));
         const list = cuts ? order.filter((m) => m.kind === 'skill' && (m.slot === fi || backInTime(s, m))) : [];
-        if (list.some((m) => m.kind === 'skill' && m.slot !== fi)) for (let bi = 0; bi < s.back.length && !stop; bi++) outNode(s, fi, bi, 0, order, list, { is: () => false, id: 'C' });
+        if (list.some((m) => m.kind === 'skill' && m.slot !== fi)) for (let bi = 0; bi < s.back.length; bi++) ways.push(() => outNode(s, fi, bi, 0, order, list, { is: () => false, id: 'C' }));
       }
     }
+    // Searches side by side start from different ones on the first turn: one of them is soon at the right place.
+    const from = s.wave === 0 ? Math.floor(partOf * ways.length / parts) : 0;
+    for (let k = 0; k < ways.length && !stop; k++) ways[(from + k) % ways.length]!();
     if (stop && line !== undefined) openClears.set(line, clears);
     turnStarts.pop();
     turnClears.pop();
@@ -1856,15 +1862,15 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     return u.svt.skills.find((k) => k.num === x.num)!.cooldown[u.skillLv[x.num! - 1] - 1];
   }
 
-  const { i: partOf = 0, n: parts = 1 } = opts.part ?? {};
   /**
-   * An end of the first turn that another search of the same team goes on from (SolveOptions.part). By the steps that led there:
-   * every part walks the first turn in the same order, so they all come to the same ends by the same steps.
+   * An end of the first turn that another search of the same team goes on from (SolveOptions.part). By what the memo tells
+   * states apart with, its numbers left out (each search gives its own): the searches may come to it by different steps.
    */
-  function others(): boolean {
+  function others(s: BattleState): boolean {
     if (parts < 2) return false;
+    const unit = (u: Unit | null) => unitHash(u, s.wave, cutLeft(s)).split(':').slice(0, u && (u.svt.np || u.svt.supportNp) && firesFrom(u.key, s.wave) ? 3 : 2).join(':');
     let h = 2166136261;
-    for (const c of stepsKey(cur(), -1)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    for (const c of `${s.front.map(unit).sort().join('/')}|${s.mcCd.map((x) => capCd(x, s.wave)).join()}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
     return ((h ^ h >>> 15) >>> 0) % parts !== partOf;
   }
 
@@ -1872,8 +1878,8 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     if (s.wave === lastWave) { found(); return; }
     turnClears[turnClears.length - 1].set(stepsKey(cur(), -1), s);
     if (prune && (swapDelayed(s) || delayDominated(s) || idleSleeper(s) || sleeperDominated(s))) { stats.delayPrunes++; return; }
-    if (s.wave === 0 && others()) return;
     const x = nextWave(endTurn(s), quest, constants);
+    if (s.wave === 0 && others(x)) return;
     if (s.wave > 0 || lastWave < 2) { path.push([]); turnNode(x); path.pop(); return; }
     // The best ends of the first turn first: as many nodes after it as in it.
     ends.push({ s: x, turn: cur().slice(), acts, worth: worthOf(x), clears: turnClears[0]!, start: turnStarts[0]! });
