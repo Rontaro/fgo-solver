@@ -263,9 +263,10 @@ describe('solve: a search that goes on from where it stopped (Keep)', () => {
     log('resumed:', runs, 'runs', nodes, 'nodes instead of', whole.stats.nodes, 'solutions', found.size, whole.solutions.length);
     expect(runs).toBeGreaterThan(3);
     expect(r.exhausted).toBe(true);
-    // Nothing is lost, and a turn walked again may give a few more alternatives.
-    expect(whole.solutions.filter((s) => !found.has(JSON.stringify(s.turns)))).toEqual([]);
-    const turns = [...found].map((x) => JSON.parse(x) as Solution['turns']);
+    // Nothing is lost. The order the turns are gone on from depends on where it stopped, and so which of several lines
+    // as good is kept: for each line of the whole search, one that uses no more skills on any of its turns.
+    const turns = [...found].map((x) => JSON.parse(x) as Solution['turns']), spent = (x: Solution['turns']) => x.map((t) => t.filter((s) => s.kind !== 'np').length);
+    expect(whole.solutions.filter((s) => !turns.some((x) => spent(x).every((n, i) => n <= spent(s.turns)[i]!)))).toEqual([]);
     expect(turns.every((x) => simulate(who, mc3, 10, q, constants, x).ok)).toBe(true);
     expect(Math.min(...turns.map((x) => x.flat().filter((s) => s.kind !== 'np').length))).toBe(Math.min(...whole.solutions.map((s) => s.actions)));
     if (!whole.solutions.length) expect(r.best).toEqual(whole.best);

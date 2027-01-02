@@ -78,7 +78,7 @@ describe('SolverPool', () => {
     await new Promise<void>((end) => {
       const pool = new SolverPool(() => { const w: PoolWorker = { onmessage: null, onerror: null, terminate: () => {}, postMessage: (m) => { if (m.type === 'solve') parts.push((m.payload as { part: unknown }).part); void handleMessage(m, (data) => w.onmessage?.({ data } as MessageEvent<OutMsg>)); } }; return w; }, 2);
       pool.onmessage = ({ data }) => { out.push(data); if (data.type === 'storyDone' || data.type === 'error') end(); };
-      pool.postMessage({ type: 'solve', id: 1, payload: { kind: 'story', story: foeOf(50_000_000), teams, mc: mcCombat, mcLv: 10, constants, maxMs: 4000 } });
+      pool.postMessage({ type: 'solve', id: 1, payload: { kind: 'story', story: foeOf(50_000_000), teams, mc: mcCombat, mcLv: 10, constants, maxMs: 12_000 } });
     });
     expect(parts).toEqual([{ i: 0, n: 2 }, { i: 1, n: 2 }]);
     expect(out.filter((m) => m.type === 'storyDone')).toHaveLength(1);

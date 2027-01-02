@@ -232,8 +232,8 @@ function bestTriangle(u: Unit, en: Enemy, base: number, pool: readonly Unit[]): 
   return t;
 }
 
-/** First wave that no explored line can clear, or null. rest: in the middle of a turn (after its order change, if any). */
-export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail | null {
+/** First wave that no explored line can clear, or null. rest: in the middle of a turn (after its order change, if any). room: filled with how much is missing on each wave, below 0 what there is to spare. */
+export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest, room?: number[]): BoundFail | null {
   const { quest } = c;
   const T = s.wave;
   const front = s.front.filter((u): u is Unit => u !== null);
@@ -250,6 +250,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
     // A unit that can die (selfDeath) lets back-line units in on later turns:
     // the whole party is the (optimistic) pool.
     if (missing > 0 && W > T && s.back.length && mayDie) missing = Math.min(missing, missingWith([...front, ...s.back], W, cut));
+    room?.push(missing);
     if (missing > 0) return { wave: W, missing };
   }
   return null;
@@ -404,7 +405,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
       }
     }
 
-    let missing = 0;
+    let missing = -Infinity;
     for (let i = 0; i < ne; i++) {
       if (enemies[i]!.hp <= 0) continue;
       let best = last + taken;

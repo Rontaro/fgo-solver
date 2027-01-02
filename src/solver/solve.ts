@@ -144,6 +144,33 @@ export class Keep {
   /** States remembered. */
   get size(): number { let n = 0; for (const x of this.runs.values()) n += x.size(); return n; }
 }
+/** Nodes spent after the first turn for each one in it (see worthOf). */
+const AFTER = 3;
+/** The best first, by `before`. */
+class Heap<T> {
+  private readonly all: T[] = [];
+  private readonly before: (a: T, b: T) => boolean;
+  constructor(before: (a: T, b: T) => boolean) { this.before = before; }
+  get size(): number { return this.all.length; }
+  push(x: T): void {
+    const a = this.all;
+    let i = a.push(x) - 1;
+    for (let up; i > 0 && this.before(x, a[up = (i - 1) >> 1]!); i = up) { a[i] = a[up]!; a[up] = x; }
+  }
+  pop(): T | undefined {
+    const a = this.all, top = a[0], x = a.pop();
+    if (!a.length || x === undefined) return top;
+    a[0] = x;
+    for (let i = 0; ;) {
+      let k = 2 * i + 1;
+      if (k >= a.length) break;
+      if (k + 1 < a.length && this.before(a[k + 1]!, a[k]!)) k++;
+      if (!this.before(a[k]!, x)) break;
+      a[i] = a[k]!; a[k] = x; i = k;
+    }
+    return top;
+  }
+}
 interface Search { run: (opts: SolveOptions) => SolveResult; size: () => number }
 export interface SolveStats {
   nodes: number; memoHits: number; memoSize: number; npFires: number; boundPrunes: number; delayPrunes: number; rawSolutions: number;
@@ -378,24 +405,29 @@ export function solve(team0: readonly TeamMember[], mc0: CompactMC, mcLv: number
       { ...opts, onSolution: (x) => { if (real(x)) opts.onSolution?.(x); } });
     return { ...r, solutions: r.solutions.filter(real) };
   }
-  const t0 = performance.now();
-  const alone = soloPass(team, mc, mcLv, quest, constants, opts);
-  if (!alone) return solveWide(team, mc, mcLv, quest, constants, opts);
-  const left = opts.maxMs - (performance.now() - t0), max = opts.maxSolutions;
-  if (opts.cancel?.cancelled || left <= 0 || (max !== undefined && alone.solutions.length >= max)) return { ...alone, exhausted: false };
-  const seen = new Set(alone.solutions.map((x) => JSON.stringify(x.turns)));
-  const fresh = (x: Solution) => !seen.has(JSON.stringify(x.turns));
-  const r = solveWide(team, mc, mcLv, quest, constants, { ...opts, maxMs: left,
-    ...(max !== undefined && { maxSolutions: max }),
-    onSolution: (x) => { if (fresh(x)) opts.onSolution?.(x); } });
-  const solutions = [...alone.solutions, ...r.solutions.filter(fresh)].sort(compareSolutions).slice(0, max);
-  return { ...r, solutions, // What the whole team lacks, when every line was tried: with one attacker alone more is missing, and other things.
-    best: solutions.length ? null : r.best && (r.exhausted || !alone.best || further(r.best, alone.best)) ? r.best : alone.best,
-    stats: { ...r.stats, ms: performance.now() - t0 } };
+  const t0 = performance.now(), max = opts.maxSolutions, keep = opts.keep ?? new Keep();
+  const left = () => opts.maxMs - (performance.now() - t0), enough = () => max !== undefined && solutions.length >= max;
+  const seen = new Set<string>(), solutions: Solution[] = [];
+  const take = (r: SolveResult) => { for (const x of r.solutions) { const k = JSON.stringify(x.turns); if (!seen.has(k)) { seen.add(k); solutions.push(x); } } };
+  const fresh = { ...opts, keep, onSolution: (x: Solution) => { if (!seen.has(JSON.stringify(x.turns))) opts.onSolution?.(x); } };
+  let alone: SolveResult | null = null, r: SolveResult | null = null;
+  // One attacker, then everyone: first a look at each, then longer ones that go on from there.
+  for (const [solo, all] of ROUNDS) {
+    if (!alone?.exhausted) alone = soloPass(team, mc, mcLv, quest, constants, { ...fresh, ...(max !== undefined && { maxSolutions: max - solutions.length }) }, Math.min(left(), opts.maxMs * solo));
+    if (!alone) return solveWide(team, mc, mcLv, quest, constants, opts);
+    take(alone);
+    if (opts.cancel?.cancelled || left() <= 0 || enough()) break;
+    r = solveWide(team, mc, mcLv, quest, constants, { ...fresh, maxMs: Math.min(left(), opts.maxMs * all), ...(max !== undefined && { maxSolutions: max - solutions.length }) });
+    take(r);
+    if (r.exhausted || opts.cancel?.cancelled || left() <= 0 || enough()) break;
+  }
+  // What the whole team lacks, when every line was tried: with one attacker alone more is missing, and other things.
+  const best = solutions.length ? null : r?.best && (r.exhausted || !alone!.best || further(r.best, alone!.best)) ? r.best : alone!.best;
+  return { ...(r ?? alone!), solutions: solutions.sort(compareSolutions).slice(0, max), best, exhausted: !!r?.exhausted, stats: { ...(r ?? alone!).stats, ms: performance.now() - t0 } };
 }
 
-/** Share of the time for the one-attacker passes, and what each may take at most. */
-const SOLO_SHARE = 0.5, SOLO_MS = 10_000;
+/** Shares of the time: for the one-attacker passes, then for the whole team. And what one attacker may take at most in a round. */
+const ROUNDS = [[0.05, 0.05], [0.1, 0.2], [0.25, 1]] as const, SOLO_MS = 10_000;
 
 /**
  * First passes with one attacker: the others' NPs do not count, so every buff and charge goes to that one and there is
@@ -403,24 +435,26 @@ const SOLO_SHARE = 0.5, SOLO_MS = 10_000;
  * has an NP too (two Koyanskayas). Its clears are real clears: an NP that nobody fires changes nothing. Null when the
  * team has fewer than two attackers.
  */
-function soloPass(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants, opts: SolveOptions): SolveResult | null {
+function soloPass(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest: Quest, constants: Constants, opts: SolveOptions, ms: number): SolveResult | null {
   const attacks = (m: TeamMember) => !!m.svt.np && !m.svt.np.noDamage && !m.svt.forms;
   const who = team.filter(attacks).sort((a, b) => soloPower(b) - soloPower(a));
   if (quest.waves.length < 2 || who.length < 2) return null;
-  const end = performance.now() + opts.maxMs * SOLO_SHARE;
+  const end = performance.now() + ms;
   // Checked again with the whole team, its NPs included.
   const real = (x: Solution) => simulate(team, mc, mcLv, quest, constants, x.turns).ok;
-  let out: SolveResult | null = null;
+  let out: SolveResult | null = null, all = true;
   for (const u of who.slice(0, 3)) {
     const left = Math.min(SOLO_MS, end - performance.now());
-    if (left <= 0) break;
+    if (left <= 0) { all = false; break; }
     const max = opts.maxSolutions === undefined ? undefined : opts.maxSolutions - (out?.solutions.length ?? 0);
     const r = solveWide(team.map((m) => (m === u || !attacks(m) ? m : { ...m, svt: { ...m.svt, np: null } })), mc, mcLv, quest, constants, { ...opts, maxMs: left, ...(max !== undefined && { maxSolutions: max }),
       onSolution: (x) => { if (real(x)) opts.onSolution?.(x); } });
     r.solutions = r.solutions.filter(real);
+    all &&= r.exhausted;
     out = out ? { ...r, solutions: [...out.solutions, ...r.solutions], best: r.best && out.best && !further(r.best, out.best) ? out.best : r.best ?? out.best } : r;
     if (opts.cancel?.cancelled || (opts.maxSolutions !== undefined && out.solutions.length >= opts.maxSolutions)) break;
   }
+  if (out) out.exhausted = all;
   return out;
 }
 /** Rough strength of a member's NP, to try the likely attacker first. */
@@ -881,6 +915,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   const memo = new Map<string, number>();
   /** Skill/MC steps on the current path (NPs excluded). */
   let acts = 0;
+  /** The ends of the first turn still to go on from, best first (a heap), and the nodes spent after it. */
+  const ends = new Heap<End>((a, b) => a.worth > b.worth);
+  let inner = 0;
   const visit = (key: string): boolean => {
     const m = memo.get(key);
     if (m !== undefined && m <= acts) { stats.memoHits++; return false; }
@@ -1806,9 +1843,39 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     if (s.wave === lastWave) { found(); return; }
     turnClears[turnClears.length - 1].set(stepsKey(cur(), -1), s);
     if (prune && (swapDelayed(s) || delayDominated(s) || idleSleeper(s) || sleeperDominated(s))) { stats.delayPrunes++; return; }
-    path.push([]);
-    turnNode(nextWave(endTurn(s), quest, constants));
-    path.pop();
+    const x = nextWave(endTurn(s), quest, constants);
+    if (s.wave > 0 || lastWave < 2) { path.push([]); turnNode(x); path.pop(); return; }
+    // The best ends of the first turn first: as many nodes after it as in it.
+    ends.push({ s: x, turn: cur().slice(), acts, worth: worthOf(x), clears: turnClears[0]!, start: turnStarts[0]! });
+    while (ends.size && !stop && inner <= AFTER * (stats.nodes - inner)) goOn();
+  }
+
+  /** The ends of the first turn still to go on from (Ends): most of the time of a long search goes into the turns after it. */
+  interface End { s: BattleState; turn: Step[]; acts: number; worth: number; clears: Map<string, BattleState>; start: BattleState }
+  /** Goes on from the best end there is. */
+  function goOn(): void {
+    const e = ends.pop()!, was = { path: path.splice(0), starts: turnStarts.splice(0), clears: turnClears.splice(0), acts }, from = stats.nodes;
+    path.push(e.turn, []); turnStarts.push(e.start); turnClears.push(e.clears); acts = e.acts;
+    turnNode(e.s);
+    path.splice(0, path.length, ...was.path); turnStarts.splice(0, turnStarts.length, ...was.starts); turnClears.splice(0, turnClears.length, ...was.clears); acts = was.acts;
+    inner += stats.nodes - from;
+    if (stop) ends.push(e);
+  }
+  /** How promising the start of a turn is: damage and charge to spare on the waves to come (only an order to try them in). */
+  function worthOf(s: BattleState): number {
+    const room: number[] = [];
+    damageBound(s, boundCtx, undefined, room);
+    return 2e-4 * chargeAhead(s).reduce((a, b) => a + b, 0) + 1.5 * Math.log(Math.max(0.01, 1 - Math.max(...room))) + 1.8 * s.mcCd.filter((c) => c === 0).length - (s.swapped ? 2.2 : 0);
+  }
+  function chargeAhead(s: BattleState): number[] {
+    const units = unitsOf(s), cut = cutLeft(s);
+    return units.map((u) => {
+      if (!u.svt.np || u.svt.np.noDamage) return 0;
+      let got = u.gauge;
+      for (const c of units) for (const k of c.svt.skills) { const lv = c.skillLv[k.num - 1]! - 1, n = usesUntil(s.wave, lastWave, c.cd[k.num - 1]!, k.cooldown[lv]!, cut); if (n) got += n * chargeTo(skillEffects(k), lv, c.key, u); }
+      mc.skills.forEach((k, i) => { if (usesUntil(s.wave, lastWave, s.mcCd[i]!, k.cooldown[mcIdx]!, 0)) got += chargeTo(k.effects, mcIdx, null, u); });
+      return got;
+    });
   }
 
   // --- solutions ---------------------------------------------------------
@@ -1933,7 +2000,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
 
   /**
    * A line reached the end. maxSolutions keeps the first N distinct solutions
-   * in DFS order (skip first, so lines with fewer actions tend to come early),
+   * met (skip first, so lines with fewer actions tend to come early; the best ends of the first turn first),
    * not the best N: the returned list is sorted, but a better solution may lie
    * in the part of the tree left unexplored.
    */
@@ -1982,7 +2049,9 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     stats = { nodes: 0, memoHits: 0, memoSize: 0, npFires: 0, boundPrunes: 0, delayPrunes: 0, rawSolutions: 0, replayFailures: 0, skippedLines: 0, ms: 0 };
     path.length = turnStarts.length = turnClears.length = 0;
     path.push([]);
+    inner = 0;
     turnNode(initBattle(team, mc, mcLv, quest, constants));
+    while (ends.size && !stop) goOn();
     solutions.sort(compareSolutions);
     stats.memoSize = memo.size;
     stats.ms = performance.now() - t0;
