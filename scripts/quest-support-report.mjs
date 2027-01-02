@@ -10,7 +10,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { questFromAtlas, UnsupportedQuestError } from '../src/engine/quest.ts';
 
 const BASE = 'https://api.atlasacademy.io';
-const HEADERS = { 'User-Agent': 'fgo-solver-report' };
+const HEADERS = { 'User-Agent': 'node' };
 const CACHE_DIR = 'node_modules/.cache/fgo-solver/quests';
 const arg = (name, def) => {
   const i = process.argv.indexOf(name);

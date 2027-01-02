@@ -7,14 +7,17 @@
 import { compactServant, type PartDrops, type TriggerLookup } from '../data/compact';
 import { atkOf } from '../data/costumes';
 import { FORM_HIDES, formOfLimit, inForm } from '../data/forms';
-import type { CompactCE, CompactMC, CompactServant, Constants, Effect } from '../data/types';
+import type { Card, CompactCE, CompactMC, CompactServant, Constants, Effect } from '../data/types';
 import { fireNp } from '../engine/np';
 import { questFromAtlas, type RawQuest } from '../engine/quest';
 import {
-  chooseTarget, endTurn, initBattle, livingSlots, nextWave, skillEffects, useMc, useSkill,
-  type BattleState, type Quest, type TeamMember,
+  chooseTarget, endTurn, initBattle, livingSlots, nextWave, skillEffects, refillField, useMc, useSkill,
+  type BattleState, type Quest, type TeamMember, type WaveLayout,
 } from '../engine/state';
+import { afterDots, dotOf } from '../engine/dots';
+import { noteStep, startCrits } from '../solver/hold';
 import type { Step } from '../solver/solve';
+import { chainOf, playCard, startChain } from './cards';
 
 export interface CorpusSvt {
   svtId: number; limitCount: number; skillIds: (number | null)[]; skillLvs: number[]; appendLvs?: number[];
@@ -23,12 +26,12 @@ export interface CorpusSvt {
 }
 export interface CorpusAction {
   type: 'skill' | 'attack' | 'base'; svt?: number | null; skill?: number;
-  attacks?: { svt: number; isTD: boolean; critical: boolean }[];
+  attacks?: { svt: number; isTD: boolean; critical: boolean; /** its name, or Atlas's card id */ cardType?: string | number }[];
   options?: { playerTarget?: number; enemyTarget?: number };
 }
 export interface CorpusTeam {
   id: number; questId: number; phase: number; up: number; down: number; appVer?: string;
-  options?: { disableEvent?: boolean };
+  options?: { disableEvent?: boolean; mightyChain?: boolean };
   team: { mysticCode?: { mysticCodeId?: number; level?: number }; svts: (CorpusSvt | null)[] };
   delegate: { skillActSelectSelections?: (number | null)[]; replaceMemberIndexes?: number[][] };
   actions: CorpusAction[];
@@ -139,16 +142,21 @@ export type ReplayResult =
   | { ok: true; margins: number[]; turns: Step[][] }
   | { ok: false; wave: number; reason: string; missing?: number; margins: number[]; turns: Step[][] };
 
+const COLOURS: Record<string, Card> = { 1: 'arts', 2: 'buster', 3: 'quick', arts: 'arts', buster: 'buster', quick: 'quick' };
+const colourOf = (x: string | number | undefined): Card | undefined => COLOURS[String(x)];
+
 const allDead = (s: BattleState) => s.enemies.every((e) => e.hp <= 0);
 
 /** Replays the team's recorded actions; margins as solve.ts's (damage dealt / wave HP, min over enemies). */
-export function replayTeam(t: CorpusTeam, b: Built, constants: Constants): ReplayResult {
-  const { quest, mc, mcLv } = b;
+export function replayTeam(t: CorpusTeam, b: Built, constants: Constants, l?: Lookup): ReplayResult {
+  const { mc, mcLv } = b;
+  let quest = b.quest;
   const sel = [...(t.delegate.skillActSelectSelections ?? [])];
   const swaps = [...(t.delegate.replaceMemberIndexes ?? [])];
   const turns: Step[][] = [[]];
   const margins: number[] = [];
   let s = initBattle(b.team, mc, mcLv, quest, constants);
+  const crits = startCrits(s, b.team);
   // Laplace slots count empty ones; our lines are packed (see build).
   const svts = t.team.svts;
   const fi = (slot: number) => slot - svts.slice(0, slot).filter((x) => !x).length;
@@ -178,6 +186,7 @@ export function replayTeam(t: CorpusTeam, b: Built, constants: Constants): Repla
           const sw = skill.effects.some((e) => e.kind === 'orderChange') ? swaps.shift() as [number, number] | undefined : undefined;
           const swap: [number, number] | undefined = sw && [fi(sw[0]), bi(sw[1])];
           const foe = aim1(skill.effects);
+          noteStep(s, { kind: 'mc', num: (a.skill ?? 0) + 1, target: keyAt(a.options?.playerTarget) }, mc, mcLv, turns.length - 1, crits, { fired: [], out: new Set() });
           s = useMc(s, a.skill ?? 0, mc, mcLv, target, swap, foe);
           cur.push({ kind: 'mc', num: (a.skill ?? 0) + 1, ...(foe !== undefined && { aim: foe }), ...(target && { target }), ...(swap && { swap }) });
         } else {
@@ -197,6 +206,7 @@ export function replayTeam(t: CorpusTeam, b: Built, constants: Constants): Repla
           const effects = opt ? skillEffects(skill) : skill.effects;
           const target = effects.some((e) => e.target === 'ptOne') ? keyAt(a.options?.playerTarget) : undefined;
           const foe = aim1(effects);
+          noteStep(s, { kind: 'skill', unit: u.key, num, target: keyAt(a.options?.playerTarget) }, mc, mcLv, turns.length - 1, crits, { fired: [], out: new Set() });
           s = useSkill(s, u.key, num, target, opt, type, foe);
           cur.push({ kind: 'skill', unit: u.key, num, ...(foe !== undefined && { aim: foe }), ...(target && { target }), ...(opt && { opt: true as const }), ...(type !== undefined && { pick: type }) });
         }
@@ -204,20 +214,37 @@ export function replayTeam(t: CorpusTeam, b: Built, constants: Constants): Repla
       }
       if (a.type !== 'attack') continue;
       const wave = quest.waves[s.wave];
-      for (const c of a.attacks ?? []) {
+      const faces = a.attacks?.some((c) => !c.isTD) ? chainOf(a.attacks.map((c) => { const u = s.front[fi(c.svt)]; return { key: u?.key ?? '', card: c.isTD ? (u?.svt.np ?? u?.svt.supportNp)?.card : colourOf(c.cardType), np: c.isTD }; }), t.options?.mightyChain ?? true) : null;
+      if (faces) { s = startChain(s, faces); const at = aim(a.options?.enemyTarget); if (at !== undefined) s = { ...s, target: s.field[at]! }; }
+      for (const [place, c] of (a.attacks ?? []).entries()) {
         if (allDead(s)) break; // the wave died earlier in the chain
         const u = s.front[fi(c.svt)];
         if (!u) return fail(`no servant in slot ${c.svt}`);
+        if (!c.isTD) {
+          s = playCard(s, u.key, place, faces!, { card: colourOf(c.cardType), crit: c.critical, crits, turn: turns.length - 1, hits: l!.rawServant(u.svt.id)?.hitsDistribution });
+          cur.push({ kind: 'np', unit: `${u.key}:${c.cardType}${c.critical ? '!' : ''}` });
+          continue;
+        }
         const targetIndex = aim(a.options?.enemyTarget);
         s = fireNp(s, u.key, targetIndex).state;
         cur.push({ kind: 'np', unit: u.key, ...(targetIndex !== undefined && { targetIndex }) });
       }
+      if (faces?.extra && !allDead(s)) s = playCard(s, faces.extra, 3, faces, { crit: false, crits, turn: turns.length - 1, hits: l!.rawServant(s.front.find((u) => u?.key === faces.extra)!.svt.id)?.hitsDistribution });
+      if (l) s = { ...s, enemies: afterDots(s, s.enemies) };
       let m = Infinity, left = 0;
       s.enemies.forEach((e, i) => {
         m = Math.min(m, (wave[i].hp - e.hp) / wave[i].hp);
         left = Math.max(left, Math.max(0, e.hp) / wave[i].hp);
       });
-      if (!allDead(s)) return fail(`wave not cleared, ${(left * 100).toFixed(1)}% HP left`, left);
+      if (!allDead(s)) {
+        if (!l || turns.length + quest.waves.length - 1 - s.wave >= t.actions.filter((x) => x.type === 'attack').length) return fail(`wave not cleared, ${(left * 100).toFixed(1)}% HP left`, left);
+        // The record has turns to spare: the wave goes on (enemies do nothing in Laplace, unless told to).
+        const f = refillField(s), lay: WaveLayout = { field: f.field, reserve: f.reserve, refill: f.refill, retarget: f.retarget }, w = s.wave, again = <T,>(x: readonly T[], y: T) => [...x.slice(0, w + 1), y, ...x.slice(w + 1)];
+        quest = { ...quest, waves: again(quest.waves, f.enemies.map((e) => ({ ...e, hp: Math.max(0, e.hp - dotOf(e.dots)) }))), ...(quest.layouts && { layouts: again(quest.layouts, lay) }) };
+        s = nextWave(endTurn({ ...f, lastWave: f.lastWave + 1, enemies: f.enemies.map((e) => ({ ...e, hp: 0 })) }), quest, constants);
+        turns.push([]);
+        continue;
+      }
       margins.push(m);
       if (s.wave === quest.waves.length - 1) return { ok: true, margins, turns };
       s = nextWave(endTurn(s), quest, constants);

@@ -1,11 +1,12 @@
 import type { Card, CompactMC, Constants } from '../data/types';
 import { critChances } from '../engine/cards';
 import { cardDamage, extraDamage } from '../engine/damage';
+import { dotOf } from '../engine/dots';
 import { npGainPerHit } from '../engine/npgain';
 import type { StoryNp, StoryQuest, Strip, Through } from '../engine/story';
 import { affKey, charge, debuffSum, isDebuff, mods, triangleOf, type BattleState, type Unit } from '../engine/state';
 import type { Step } from './solve';
-import { barOf, moreBars, move, tick, type Active, type Bodies, type Body, type Foe, type FoeView, type Played, type State, type StoryTurn } from './story-state';
+import { barOf, later, moreBars, move, tick, type Active, type Bodies, type Body, type Foe, type FoeView, type Played, type State, type StoryTurn } from './story-state';
 import { hastened, plainHit } from './story-threat';
 
 /* Long battles (see story.ts): one turn played, our NPs and cards, then the enemies. */
@@ -217,12 +218,16 @@ function enemyTurn(q: StoryQuest, st: State, foes: readonly Foe[], constants: Co
     } else if (b.charge > 0) f.charge = Math.min(b.charge, f.charge + 1);
     if (!f.acted) { f.hp = Math.min(b.enemy.hp, f.hp + b.after.heal + Math.ceil(b.enemy.hp * b.after.healPer / 1000)); }
     f.acted++;
+    // at the end of its turn, and it does not finish it: another turn would be needed to see it fall
+    f.hp = Math.max(Math.min(1, f.hp), f.hp - dotOf(f.dots));
     f.down = f.down.flatMap((d) => (d.turns > 1 || d.turns < 0 ? [{ ...d, turns: d.turns < 0 ? d.turns : d.turns - 1 }] : []));
   }
   for (let went = true; acts > 0 && went;) {
     went = false;
     for (const ei of on) if (acts > 0 && left.get(ei)! > 0) { strike(ei, 0, false); left.set(ei, left.get(ei)! - 1); acts--; went = true; }
   }
+  const wipes = on.map((ei) => barOf(q, { wave: st.wave, foes }, ei).cleanse), everybody = wipes.includes('all');
+  on.forEach((ei, k) => { const f = next[ei]!, gone = everybody || !!wipes[k]; f.debuffs = gone ? undefined : later(f.debuffs); f.dots = gone ? undefined : later(f.dots); });
   const bodies: Record<string, Body> = { ...st.bodies }, atRisk: string[] = [], deaths: string[] = [];
   for (const u of units) {
     const b = st.bodies[u.key]!, after = hurt(b, hits.get(u.key)!);
@@ -257,13 +262,14 @@ export function finish(q: StoryQuest, start: State, st0: State, steps: readonly 
   const c = playCards(q, st, big, aim, fired);
   st = c.st;
   const wave = q.waves[st.wave]!, before = start.foes, breaks: string[] = [];
-  const hit = st.foes.map((f, i) => ({ ...f, hp: Math.max(0, st.s.enemies[i]!.hp) }));
+  const hit = st.foes.map((f, i): Foe => { const e = st.s.enemies[i]!; return { ...f, hp: Math.max(0, e.hp), debuffs: e.debuffs, dots: e.dots }; });
   const won1 = hit.some((f, i) => f.hp <= 0 && wave.foes[i]!.leader && !moreBars(q, st.wave, f, i));
   // an emptied bar: the next one stands before the enemies attack, whatever was left of the damage
   const up = hit.map((f, i): Foe => {
     if (f.hp > 0 || !moreBars(q, st.wave, f, i) || before[i]!.hp <= 0) return f;
     breaks.push(wave.foes[i]!.bars[f.bar]!.name);
-    return { ...f, bar: f.bar + 1, hp: wave.foes[i]!.bars[f.bar + 1]!.enemy.hp, acted: 0 };
+    // what we put on the old one is not counted on
+    return { ...f, bar: f.bar + 1, hp: wave.foes[i]!.bars[f.bar + 1]!.enemy.hp, acted: 0, debuffs: undefined, dots: undefined };
   });
   const waveOver = won1 || up.every((f) => f.hp <= 0), won = waveOver && st.wave === q.waves.length - 1;
   const turn: StoryTurn = {

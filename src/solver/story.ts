@@ -115,6 +115,7 @@ function worth(q: StoryQuest, p: Played, per: number, constants: Constants, care
     if (u.svt.np || u.svt.supportNp) v += 0.35 * Math.min(1.5, u.gauge / 10000);
     for (const x of u.buffs) if (!x.passive && x.turns > 1 && x.value > 0) v += 0.03 * Math.min(2, x.turns - 1);
   }
+  if (standing.length) for (const f of p.foes) if (f.hp > 0) for (const d of f.debuffs ?? []) if (d.value > 0) v += 0.03 * Math.min(2, Math.max(0, d.turns ?? 0));
   if (care) v -= care * npThreat(standing, st.s, st.bodies, constants);
   return v - 0.02 * st.s.mcCd.reduce((a, b) => a + b, 0) - (st.s.swapped ? 0.15 : 0);
 }

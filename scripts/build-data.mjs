@@ -11,7 +11,7 @@ import { readDrops } from '../src/events/drops.ts';
 
 const BASE = 'https://api.atlasacademy.io';
 const REGIONS = ['NA', 'JP'];
-const HEADERS = { 'User-Agent': 'fgo-solver-build' };
+const HEADERS = { 'User-Agent': 'node' };
 const QUEST_TYPES = new Set(['free', 'event']);
 /** Story quests are only for the solver's quest list: nobody farms them. */
 const LISTED_TYPES = new Set([...QUEST_TYPES, 'main']);

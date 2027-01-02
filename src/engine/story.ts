@@ -35,6 +35,7 @@ export interface StoryBar {
   /** NP our side gets from its hits, and what it adds to the chance of a star of ours (permille). */ tdAttack: number; starRate: number;
   /** What its skills add to the charge of the NP, and every how many turns; the NP cannot be delayed. */
   haste?: { by: number; every: number }[]; noDelay?: true;
+  /** It has a skill or an NP that takes states off itself, or off its whole side. */ cleanse?: 'self' | 'all';
   /** ATK its skills may add (permille). */
   atkUp: number;
   /** What its skills may do for itself once it has had a turn, and to us. */
@@ -91,8 +92,10 @@ function barOf(e: RawEnemy, enemy: Enemy): StoryBar {
   const haste = skills.flatMap((s) => (s?.functions ?? []).filter((f) => f.funcType === 'hastenNpturn' && f.funcTargetTeam !== 'player' && OWN.has(f.funcTargetType))
     .map((f) => ({ by: Math.max(0, ...(f.svals ?? []).map((v) => v.Value ?? 0)), every: Math.max(1, Math.min(...(s!.coolDown ?? []), 99)) }))).filter((h) => h.by > 0);
   const noDelay = [...(e.classPassive?.classPassive ?? []), ...(e.classPassive?.addPassive ?? [])].some((s) => s.functions.some((f) => f.buffs?.some((b) => /DelayNpturn/.test(b.type))));
+  // whatever it takes off its own side, a debuff of ours may be among it
+  const wipes = [...skills, td].flatMap((x) => x?.functions ?? []).filter((f) => f.funcType === 'subState' && f.funcTargetTeam !== 'player' && /^(self|pt)/.test(f.funcTargetType)).map((f) => f.funcTargetType !== 'self');
   return {
-    ...(haste.length && { haste }), ...(noDelay && { noDelay: true as const }),
+    ...(haste.length && { haste }), ...(noDelay && { noDelay: true as const }), ...(wipes.length && { cleanse: wipes.some((x) => x) ? 'all' as const : 'self' as const }),
     name: e.name, enemy, atk: e.atk ?? 0, crit: e.criticalRate ?? 0, charge: e.chargeTurn ?? 0, acts: Math.max(1, e.ai?.maxActNum || 3),
     tdAttack: e.serverMod?.tdAttackRate ?? 1000, starRate: e.serverMod?.starRate ?? 0,
     np: td ? npOf(td.functions, lv, String(td.card)) : null,

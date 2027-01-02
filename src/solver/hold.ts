@@ -1,7 +1,7 @@
 import type { CompactMC, Constants, CritUp } from '../data/types';
 import { afterCards, cardOdds, cardPower, type CardTurn, type CritBuff, type Fired } from '../engine/cards';
 import type { WaveHold, Why } from '../engine/enemy-turn';
-import { castBlocked, endTurn, initBattle, layoutOf, nextWave, refillField, type BattleState, type Enemy, type Quest, type TeamMember, type WaveLayout } from '../engine/state';
+import { castBlocked, endTurn, hasTraits, initBattle, layoutOf, nextWave, refillField, type BattleState, type Enemy, type Quest, type TeamMember, type Unit, type WaveLayout } from '../engine/state';
 import { countingTries, landingOdds, likelyQuest, MIN_CHANCE } from './likely';
 import { solve, stepBattle, type Solution, type Step } from './solve';
 
@@ -67,20 +67,21 @@ function secondTurn(s: BattleState, q: Quest, w: number, after: WaveHold['after'
 export type Crits = (CritBuff & { until: number })[];
 /** The ones every member starts with: passives and CEs (party-wide ones from the front line's and its own, as at battle start). */
 export function startCrits(s: BattleState, team: readonly TeamMember[]): Crits {
-  const front = s.front.flatMap((u) => (u ? [u.key] : []));
+  const everybody = [...s.front, ...s.back].flatMap((u) => (u ? [u] : [])), front = s.front.flatMap((u) => (u ? [u] : []));
   return team.flatMap((m): Crits => {
     const all: [CritUp, number][] = (m.svt.crit ?? []).map((c): [CritUp, number] => [c, c.lv.length - 1]);
     if (m.ce) for (const c of (m.ceMlb ? m.ce.critMlb : m.ce.crit) ?? []) all.push([c, 0]);
-    return all.flatMap(([c, i]) => given(c, i, 0, m.key, undefined, c.target === 'self' ? [m.key] : front));
+    return all.flatMap(([c, i]) => given(c, i, 0, m.key, undefined, c.target === 'self' ? everybody.filter((u) => u.key === m.key) : front));
   });
 }
-export function given(c: CritUp, lv: number, turn: number, caster: string | undefined, target: string | undefined, front: readonly string[]): Crits {
+export function given(c: CritUp, lv: number, turn: number, caster: string | undefined, target: string | undefined, front: readonly Unit[]): Crits {
   const v = c.lv[Math.min(lv, c.lv.length - 1)]!;
-  const to = c.target === 'self' ? [caster] : c.target === 'ptOne' ? [target] : c.target === 'ptOther' ? front.filter((k) => k !== caster) : front;
-  return v.value ? to.flatMap((key) => (key ? [{ key, value: v.value, ...(c.cards && { cards: c.cards }), until: v.turns < 0 ? Infinity : turn + v.turns - 1 }] : [])) : [];
+  const to = front.filter((u) => (c.target === 'self' ? u.key === caster : c.target === 'ptOne' ? u.key === target : c.target === 'ptOther' ? u.key !== caster : true)
+    && (!c.holderTraits || hasTraits(u, c.holderTraits)) && !(c.unlike && hasTraits(u, c.unlike)));
+  return v.value ? to.map(({ key }) => ({ key, value: v.value, ...(c.cards && { cards: c.cards }), until: v.turns < 0 ? Infinity : turn + v.turns - 1 })) : [];
 }
 /** What a step changes for the cards of turn t, besides the state (before it). */
-function noteStep(s: BattleState, st: Step, mc: CompactMC, mcLv: number, t: number, crits: Crits, turn: { fired: Fired[]; out: Set<string> }): void {
+export function noteStep(s: BattleState, st: Step, mc: CompactMC, mcLv: number, t: number, crits: Crits, turn: { fired: Fired[]; out: Set<string> }): void {
   const u = s.front.find((x) => x?.key === st.unit), front = s.front.flatMap((x) => (x ? [x.key] : []));
   if (st.kind === 'np') {
     const np = u?.svt.np ?? u?.svt.supportNp;
@@ -88,7 +89,7 @@ function noteStep(s: BattleState, st: Step, mc: CompactMC, mcLv: number, t: numb
     return;
   }
   const k = st.kind === 'mc' ? mc.skills[st.num! - 1] : u?.svt.skills.find((x) => x.num === st.num);
-  if (!castBlocked(s.front, u)) for (const c of k?.crit ?? []) crits.push(...given(c, (st.kind === 'mc' ? mcLv : u!.skillLv[st.num! - 1]!) - 1, t, u?.key, st.target, front));
+  if (!castBlocked(s.front, u)) for (const c of k?.crit ?? []) crits.push(...given(c, (st.kind === 'mc' ? mcLv : u!.skillLv[st.num! - 1]!) - 1, t, u?.key, st.target, s.front.flatMap((x) => (x ? [x] : []))));
   if (k?.noCards === 'ptOther') for (const x of front) { if (x !== u?.key) turn.out.add(x); }
   else if (k?.noCards && st.target) turn.out.add(st.target);
 }

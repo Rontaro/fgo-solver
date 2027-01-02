@@ -10,7 +10,7 @@
 import type { BattleState, Enemy } from './state';
 
 /** One state: HP per turn of a kind (its status trait), or, with `up`, how much more that kind takes (permille). */
-export interface Dot { readonly trait: number; readonly value: number; readonly up?: true }
+export interface Dot { readonly trait: number; readonly value: number; readonly up?: true; /** as in EnemyDebuff */ readonly turns?: number }
 
 /** HP these take at the end of the turn. */
 export function dotOf(dots: readonly Dot[] | undefined): number {
