@@ -14,10 +14,10 @@ export type { FoeView, StoryResult, StorySolution, StoryTurn } from './story-sta
  * Long battles (story bosses): several turns on the same enemies, HP bars that break, enemies that hit back.
  *
  * A 3T is exact; this is an estimate. Sure, as everywhere in the engine: our skills and NPs, at the lowest damage roll.
- * Averages: the face cards (the best of five drawn from the deck, with the bonus of the first card and the Extra attack, no crits) and the enemies' attacks
+ * Averages: the face cards (the best of five drawn from the deck, with the bonus of the first card, the Extra attack and critical hits by the stars on hand) and the enemies' attacks
  * (every servant on the field is as likely to be the target, average card and roll, crits at their own rate). The worst
  * is assumed for what the enemies may do for themselves. Not modelled: what they do to our side besides damage
- * (named as risks), debuffs kept from a turn to the next, NP gained when hit, stars, HP fous.
+ * (named as risks), debuffs kept from a turn to the next, the stars our NPs' hits drop, HP fous.
  *
  * The search is a beam: in every turn skills are added one at a time, keeping the best few lines; then NPs, cards and
  * the enemies' turn are played, and the best states go to the next turn. It can miss a better line.
@@ -39,8 +39,8 @@ function moves(st: State, mc: CompactMC): Step[] {
     for (const k of u.svt.skills) {
       if (u.cd[k.num - 1]! > 0 || k.unsupported?.length || k.lastTurnOnly?.length) continue;
       const es = skillEffects(k);
-      if (!es.length && !k.guard?.length) continue;
-      const one = es.some((e) => e.target === 'ptOne') || !!k.guard?.some((g) => g.target === 'ptOne');
+      if (!es.length && !k.guard?.length && !k.crit?.length) continue;
+      const one = [...es, ...(k.crit ?? [])].some((e) => e.target === 'ptOne') || !!k.guard?.some((g) => g.target === 'ptOne');
       for (const target of aims(one, !!k.guard?.length)) for (const pick of k.options ? k.options.map((o) => o.pick) : [undefined]) {
         out.push({ kind: 'skill', unit: u.key, num: k.num, ...(target && { target }), ...(pick !== undefined && { pick }) });
       }
@@ -52,8 +52,8 @@ function moves(st: State, mc: CompactMC): Step[] {
       if (!s.swapped) s.front.forEach((u, a) => s.back.forEach((x, b) => { if (u) out.push({ kind: 'mc', num: i + 1, swap: [a, b], who: [u.key, x.key] }); }));
       return;
     }
-    if (!k.effects.length && !k.guard?.length) return;
-    const one = k.effects.some((e) => e.target === 'ptOne') || !!k.guard?.some((g) => g.target === 'ptOne');
+    if (!k.effects.length && !k.guard?.length && !k.crit?.length) return;
+    const one = [...k.effects, ...(k.crit ?? [])].some((e) => e.target === 'ptOne') || !!k.guard?.some((g) => g.target === 'ptOne');
     for (const target of aims(one, !!k.guard?.length)) out.push({ kind: 'mc', num: i + 1, ...(target && { target }) });
   });
   return out;
@@ -106,6 +106,7 @@ function worth(q: StoryQuest, p: Played, per: number, constants: Constants, care
     return [{ bar, charge: f.charge, acted: f.acted, atkMod: (f.acted ? bar.atkUp : 0) - f.down.reduce((n, d) => n + d.value, 0) }];
   });
   let v = -leftToDo(q, p, per) - st.deaths * 1.6 - p.turn.atRisk.length * 0.12;
+  v += 0.4 * st.s.starsNext / 50;
   for (const u of st.s.front) if (u) {
     const b = st.bodies[u.key]!;
     if (b.hp <= 0) continue;
@@ -134,7 +135,7 @@ function npOrders(s: BattleState): string[][] {
   return out.filter((o) => { const k = o.join(); return !seen.has(k) && !!seen.add(k); });
 }
 
-const stateKey = (st: State): string => JSON.stringify([st.wave, st.foes.map((f) => [f.bar, Math.round(f.hp / 500), f.charge]), st.s.front.map((u) => u && [u.key, Math.round(u.gauge / 100), u.cd, u.buffs.length]), st.s.back.map((u) => u.key), st.s.mcCd, Object.values(st.bodies).map((b) => Math.round(b.hp / 200))]);
+const stateKey = (st: State): string => JSON.stringify([st.wave, st.foes.map((f) => [f.bar, Math.round(f.hp / 500), f.charge]), st.s.front.map((u) => u && [u.key, Math.round(u.gauge / 100), u.cd, u.buffs.length]), st.s.back.map((u) => u.key), st.s.mcCd, Math.round(st.s.stars / 5), Object.values(st.bodies).map((b) => Math.round(b.hp / 200))]);
 
 export interface StoryOptions { maxMs: number; cancel?: { cancelled: boolean }; onSolution?: (s: StorySolution) => void; now?: () => number; /** only these passes of the beam (WIDTHS, twice each): a first look */ passes?: readonly [number, number] }
 

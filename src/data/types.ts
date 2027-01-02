@@ -543,9 +543,11 @@ export interface CompactServant {
   append5?: number[];
   /** The five face cards (only the 4-turn search uses them, engine/cards.ts). Omitted when not five known ones. */
   cards?: Card[];
-  /** Star weight (Atlas starAbsorb) and critical damage of its passives: who gets the stars, and what a critical does (4-turn search only). */
+  /** Star weight (Atlas starAbsorb) and critical damage of its passives: who gets the stars, and what a critical does (4-turn search and long battles only). */
   starWeight?: number;
   crit?: CritUp[];
+  /** Only for long battles: chance of a star for each hit of its cards (Atlas starGen, permille), and the NP it gets for each hit it takes (npGain.defence, 0.01%). */
+  starGen?: number; npDef?: number;
   /** Hits of each face card (only long battles use them, for the NP they charge). */
   cardHits?: Partial<Record<Card, number>>;
   np: NoblePhantasm | null;

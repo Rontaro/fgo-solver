@@ -15,7 +15,7 @@ export interface RawEnemy {
   deck: string; deckId: number; name: string; hp: number;
   svt: { className: string; attribute: string; rarity?: number };
   traits: readonly { id: number }[];
-  serverMod: { tdRate: number };
+  serverMod: { tdRate: number; /** NP our side gets when it hits, and stars our hits on it drop (permille): long battles only */ tdAttackRate?: number; starRate?: number };
   /** How easily instant death takes it (permille). */
   deathRate?: number;
   /** Set by bossTurns: hp is what to take off this turn, of all this; and what its own skills may have added to its defence by then. */

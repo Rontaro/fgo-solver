@@ -1,4 +1,5 @@
 import type { Card, CompactMC, Constants } from '../data/types';
+import { critChances } from '../engine/cards';
 import { cardDamage, extraDamage } from '../engine/damage';
 import { npGainPerHit } from '../engine/npgain';
 import type { StoryQuest } from '../engine/story';
@@ -14,6 +15,8 @@ const HAND = 5;
 const AVG_CARD = 1.1, WORST_CARD = 1.5 * 1.1;
 /** Charge of a card by place (Atlas NiceCard adjustTdGauge: arts 3, 4.5, 6; quick 1, 1.5, 2). */
 const GAIN_AT = [1, 1.5, 2];
+/** Stars: what the card adds to the chance of each hit, by place (permille, Atlas NiceCard adjustCritical); a critical hit adds 20%, and a hit drops three at most. */
+const STAR_AT: Record<Card, readonly number[]> = { arts: [0, 0, 0], buster: [100, 150, 200], quick: [800, 1300, 1800] }, STAR_CRIT = 0.2, STAR_MAX = 3, MAX_STARS = 50;
 
 /** Enemies standing on the field, the one to hit first at the front. */
 export function standing(s: BattleState, big: boolean): number[] {
@@ -46,12 +49,18 @@ function playCards(q: StoryQuest, st: State, big: boolean, aim: number, fired: r
   const plays = 3 - s.npsFired;
   let damage = 0, played = 0;
   const gauge = new Map<string, number>();
+  let stars = 0;
+  // the stars on hand go to the cards by star weight: on average, as if all the cards of the field shared their part of them
+  const decks = s.front.filter((u): u is Unit => !!u?.svt.cards && !u.buffs.some((b) => b.kind === 'stun')), dealt = decks.reduce((a, u) => a + u.svt.cards!.length, 0);
+  const odds = s.stars > 0 && dealt >= HAND ? critChances(s.stars * dealt / HAND, decks.map((u) => u.svt.cards!.length), decks.map((u) => u.svt.starWeight ?? 100)) : [];
+  const critOf = new Map(decks.map((u, i) => [u.key, odds[i] ?? 0]));
   for (let j = 0; j < plays; j++) {
     const ei = hitNext(q, st, s, big, aim);
     if (ei === undefined) break;
     if (ei < 0) { played++; continue; }
     aim = ei;
-    const t = s.enemies[ei]!, place = s.npsFired + j, deck: { u: Unit; card: Card; dmg: number; led: number; gain: number }[] = [];
+    const t = s.enemies[ei]!, place = s.npsFired + j, deck: { u: Unit; card: Card; dmg: number; led: number; gain: number; stars: number }[] = [];
+    const starRate = barOf(q, st, ei).starRate;
     for (const u of s.front) {
       if (!u?.svt.cards || u.buffs.some((b) => b.kind === 'stun')) continue;
       const a = s.aff[affKey(u)]?.[ei];
@@ -59,10 +68,13 @@ function playCards(q: StoryQuest, st: State, big: boolean, aim: number, fired: r
       for (const card of u.svt.cards) {
         const m = mods(u, t, card), cardMod = m.cardMod + debuffSum(t, 'cardResDown', card), np = u.svt.np ?? u.svt.supportNp;
         const at = { atk: u.atk, card, cardMod, classAtk: a.classAtk, triangle: triangleOf(u, t, a.triangle), attribute: a.attribute,
-          atkMod: m.atkMod, defMod: (t.defUp ?? 0) - debuffSum(t, 'defDown', card), powerMod: m.powerMod, dmgPlus: m.dmgPlus - (t.dmgCut ?? 0) }, dmg = t.invincible ? 0 : cardDamage(at, place, false), led = t.invincible ? 0 : cardDamage(at, place, true);
-        const gain = np ? npGainPerHit({ npRate: np.npRate[u.npLv - 1] ?? 0, card, cardMod, tdRate: t.tdRate, npGainMod: m.npGainMod, overkill: false }) * (u.svt.cardHits?.[card] ?? 2) * GAIN_AT[place]!
-          + (artsLead ? Math.floor((np.npRate[u.npLv - 1] ?? 0) * t.tdRate / 1000 * (1 + m.npGainMod / 1000)) * (u.svt.cardHits?.[card] ?? 2) : 0) : 0;
-        deck.push({ u, card, dmg, led, gain });
+          atkMod: m.atkMod, defMod: (t.defUp ?? 0) - debuffSum(t, 'defDown', card), powerMod: m.powerMod, dmgPlus: m.dmgPlus - (t.dmgCut ?? 0) },
+          crit = critOf.get(u.key) ?? 0, up = crit ? st.crits.reduce((x, c) => x + (c.key === u.key && (!c.cards || c.cards.includes(card)) ? c.value : 0), 0) : 0;
+        const hit = (bf: boolean) => (t.invincible ? 0 : cardDamage(at, place, bf) * (1 - crit) + (crit ? cardDamage(at, place, bf, up) * crit : 0)), dmg = hit(false), led = hit(true), hits = u.svt.cardHits?.[card] ?? 2;
+        const gain = np ? npGainPerHit({ npRate: np.npRate[u.npLv - 1] ?? 0, card, cardMod, tdRate: t.tdRate, npGainMod: m.npGainMod, overkill: false }) * hits * GAIN_AT[place]! * (1 + crit)
+          + (artsLead ? Math.floor((np.npRate[u.npLv - 1] ?? 0) * t.tdRate / 1000 * (1 + m.npGainMod / 1000)) * hits * (1 + crit) : 0) : 0;
+        const drop = u.svt.starGen ? Math.max(0, Math.min(STAR_MAX, (u.svt.starGen + STAR_AT[card][place]! * (1 + Math.max(-1, cardMod / 1000)) + starRate) / 1000 + crit * STAR_CRIT)) * hits : 0;
+        deck.push({ u, card, dmg, led, gain, stars: drop });
       }
     }
     const n = deck.length;
@@ -80,6 +92,7 @@ function playCards(q: StoryQuest, st: State, big: boolean, aim: number, fired: r
       const p = choose(i, j) * choose(n - 1 - i, HAND - 1 - j) / choose(n, HAND);
       if (!p) continue;
       dmg += p * (deck[i]!.dmg * (1 - lead) + deck[i]!.led * lead);
+      stars += p * deck[i]!.stars;
       gauge.set(deck[i]!.u.key, (gauge.get(deck[i]!.u.key) ?? 0) + p * deck[i]!.gain);
     }
     dmg = Math.floor(dmg);
@@ -105,7 +118,7 @@ function playCards(q: StoryQuest, st: State, big: boolean, aim: number, fired: r
     s = { ...s, enemies: s.enemies.map((e, i) => (i === last ? { ...e, hp: e.hp - dmg } : e)) };
   }
   const front = s.front.map((u) => (u && gauge.get(u.key) ? { ...u, gauge: charge(u.npLv, u.gauge, Math.floor(gauge.get(u.key)!)) } : u));
-  return { st: { ...st, s: { ...s, front } }, damage, played };
+  return { st: { ...st, s: { ...s, front, starsNext: Math.min(MAX_STARS, s.starsNext + Math.floor(stars)) } }, damage, played };
 }
 function choose(n: number, k: number): number {
   if (k < 0 || n < k) return 0;
@@ -136,19 +149,22 @@ function hurt(b: Body, hits: readonly { dmg: number; weight: number }[], defence
   return { ...b, hp: Math.max(0, Math.floor(hp)), guards };
 }
 
-interface Attack { bodies: Bodies; foes: Foe[]; nps: string[]; atRisk: string[]; deaths: string[] }
+interface Attack { /** NP got from the hits taken */ gauge: Map<string, number>; bodies: Bodies; foes: Foe[]; nps: string[]; atRisk: string[]; deaths: string[] }
 /** The enemies' turn, on average. foes: after the next bars have come up. */
 function enemyTurn(q: StoryQuest, st: State, foes: readonly Foe[], constants: Constants): Attack {
   const { s } = st, wave = q.waves[st.wave]!, units = s.front.filter((u): u is Unit => !!u), next = foes.map((f) => ({ ...f })), nps: string[] = [];
   const on = s.field.filter((ei) => ei >= 0 && foes[ei]!.hp > 0);
   const hits = new Map(units.map((u) => [u.key, [] as { dmg: number; weight: number }[]])), all = new Map(units.map((u) => [u.key, 0]));
   const taunt = units.filter((u) => st.bodies[u.key]!.guards.some((g) => g.kind === 'taunt')), aimed = taunt.length ? taunt : units;
+  const gauge = new Map<string, number>();
   let acts = wave.acts;
   const left = new Map(on.map((ei) => [ei, barOf(q, { wave: st.wave, foes }, ei).acts]));
   const strike = (ei: number, mult: number, onAll: boolean) => {
     const b = barOf(q, { wave: st.wave, foes }, ei), down = foes[ei]!.down.reduce((n, d) => n + d.value, 0), up = foes[ei]!.acted ? b.atkUp : 0;
     for (const u of onAll ? units : aimed) {
       const plain = plainHit(b, u, constants, up - down);
+      // one hit for each attack, the least there is: how many the enemy's cards have is not in the quest's data
+      gauge.set(u.key, (gauge.get(u.key) ?? 0) + Math.floor((u.svt.npDef ?? 0) * b.tdAttack / 1000) / (onAll ? 1 : aimed.length));
       hits.get(u.key)!.push({ dmg: plain * (mult || AVG_CARD * (1 + b.crit / 1000)), weight: onAll ? 1 : 1 / aimed.length });
       all.set(u.key, all.get(u.key)! + plain * (mult ? mult * 1.1 : WORST_CARD));
     }
@@ -177,7 +193,7 @@ function enemyTurn(q: StoryQuest, st: State, foes: readonly Foe[], constants: Co
     const regen = b.guards.reduce((n, g) => n + (g.kind === 'regen' ? g.value : 0), 0);
     bodies[u.key] = { ...after, hp: after.hp > 0 ? Math.min(after.max, after.hp + regen) : 0, guards: tick(after.guards) };
   }
-  return { bodies, foes: next, nps, atRisk, deaths };
+  return { gauge, bodies, foes: next, nps, atRisk, deaths };
 }
 
 const views = (q: StoryQuest, wave: number, foes: readonly Foe[], field: readonly number[]): FoeView[] => field.filter((ei) => ei >= 0).flatMap((ei) => {
@@ -222,5 +238,6 @@ export function finish(q: StoryQuest, start: State, st0: State, steps: readonly 
   }
   const a = enemyTurn(q, st, up, constants);
   const party = st.s.front.flatMap((u) => (u ? [{ key: u.key, hp: a.bodies[u.key]!.hp, max: a.bodies[u.key]!.max }] : []));
-  return { st: { ...st, bodies: a.bodies, deaths: st.deaths + a.deaths.length }, turn: { ...turn, party, nps: a.nps, deaths: a.deaths, atRisk: a.atRisk }, won, waveOver, foes: a.foes };
+  const front = st.s.front.map((u) => (u && (u.svt.np ?? u.svt.supportNp) && a.bodies[u.key]!.hp > 0 && a.gauge.get(u.key) ? { ...u, gauge: charge(u.npLv, u.gauge, Math.floor(a.gauge.get(u.key)!)) } : u));
+  return { st: { ...st, s: { ...st.s, front }, bodies: a.bodies, deaths: st.deaths + a.deaths.length }, turn: { ...turn, party, nps: a.nps, deaths: a.deaths, atRisk: a.atRisk }, won, waveOver, foes: a.foes };
 }
