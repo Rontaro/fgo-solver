@@ -20,6 +20,7 @@ export function hpChanges(functions: readonly any[], triggers?: ReadonlyMap<numb
     if (heals(f)) out.push({ does: 'heal', target: target ?? 'ptAll', lv: [1] });
     else if (t === 'regainHp' || inner.some((g) => heals(g) || state(g) === 'regainHp')) out.push({ does: 'mend', target: inner.length ? 'ptAll' : target ?? 'ptAll', lv: [1] });
     else if ((f.funcType === 'lossHpSafe' || f.funcType === 'lossHp') && target && sure && (svals[0].Rate ?? 1000) > 0 && !f.functvals?.length && !f.funcquestTvals?.length && own.every((v) => v > 0)) out.push({ does: 'hurt', target, lv: own });
+    else if (t === 'reduceHp' && target && sure && (svals[0].Rate ?? 1000) > 0 && !f.functvals?.length && !f.funcquestTvals?.length && own.every((v) => v > 0) && svals.every((v) => v.Turn === svals[0].Turn && !v.OnField)) out.push({ does: 'bleed', target, lv: own, wait: svals[0].Turn ?? -1 });
     // Guts, then its own death (Cú Chulainn (Caster) S3): back with what the guts gives.
     const guts = inner.find((g) => state(g) === 'guts');
     if (t === 'delayFunction' && target === 'self' && sure && guts && inner.some((g) => g.funcType === 'forceInstantDeath' && g.funcTargetType === 'self')) {

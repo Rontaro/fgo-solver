@@ -40,7 +40,7 @@ export const emptySlot = (): SlotState => ({ kind: 'empty', collectionNo: null, 
 
 /** "2nd or 3rd art", "Costume 1": what to look for in the game's own appearance menu. */
 export function lookName(l: Look, all: readonly Look[], t: { lookArt: (n: string) => string; lookCostume: (n: number) => string }): string {
-  if (l.costume) return t.lookCostume(all.filter((x) => x.costume).indexOf(l) + 1);
+  if (l.costume) return `${t.lookCostume(all.filter((x) => x.costume).indexOf(l) + 1)}${l.name ? ` (${l.name})` : ''}`;
   return t.lookArt([...new Set(l.ids.map((i) => (i === 0 ? 1 : Math.max(2, i))))].join(' / '));
 }
 
@@ -230,7 +230,7 @@ export function TeamBuilder({ slots, setSlots, servants, ces, mcs, owned, mcId, 
               <option value="">{s.kind === 'support' ? t.lookFriend : t.lookAuto}</option>
               {v.looks.map((l) => <option key={l.ids[0]} value={l.ids[0]}>{lookName(l, v.looks!, t)}</option>)}
             </select>
-            <span className="basis-full text-xs text-night-400">{t.lookAbout}</span>
+            <span className="basis-full text-xs text-night-400">{t.lookAbout}{v.looks.some((l) => l.kit) && ` ${t.lookKit}`}</span>
           </label>
         )}
         <div className="flex flex-wrap gap-2 border-t border-night-800 pt-3">{kindButtons(i, s.kind)}</div>

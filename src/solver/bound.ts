@@ -46,6 +46,8 @@ export interface BoundCtx {
   given?: ReadonlySet<number>;
   /** The most damage over time the team can put on an enemy in a turn (dotMost). */
   dotMost?: number;
+  /** The most HP the team can take from an enemy in a turn without an NP (hpMost). */
+  hpMost?: number;
   /** Field traits the team can add during the battle (Effect.addTraits): what asks for them counts. */
   fields?: readonly number[];
   /** A firing plan (solve.ts): whether this unit's NP may be used on this wave. Absent: always. */
@@ -80,6 +82,10 @@ export function dotMost(svts: readonly Unit['svt'][], mc: CompactMC): number {
   };
   return sum(false) * (1000 + sum(true)) / 1000;
 }
+
+/** The same for the HP skills take (enemyHp), each used twice at most. */
+export const hpMost = (svts: readonly Unit['svt'][], mc: CompactMC): number =>
+  [...mc.skills.flatMap((k) => k.effects), ...svts.flatMap((v) => v.skills.flatMap(skillEffects))].reduce((a, e) => a + (e.kind === 'enemyHp' ? 2 * Math.max(0, ...e.lv.map((v) => v.value)) : 0), 0);
 
 /** NPs per turn: 3 front units, each fires at most once (MAX_NP_PER_TURN in solve.ts). */
 const MAX_NPS = 3;
@@ -284,7 +290,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
     const enemies = W === T ? s.enemies : quest.waves[W];
     const ne = enemies.length;
     // What the NPs may leave standing for the end of the turn (not with a reserve to come).
-    const last = (W === T ? s.reserve : layoutOf(quest, W).reserve).length ? 0 : c.dotMost ?? 0, marked = c.given?.size ? [...c.given] : null;
+    const last = (W === T ? s.reserve : layoutOf(quest, W).reserve).length ? 0 : c.dotMost ?? 0, taken = c.hpMost ?? 0, marked = c.given?.size ? [...c.given] : null;
     // The best NPs on each enemy, strongest first, and how many of the turn can still hit it (see the header).
     if (hitsRoom.length < ne) { topsRoom = new Float64Array(ne * MAX_NPS); sumRoom = new Float64Array(ne * FIELDS); hitsRoom = new Int8Array(ne); }
     const tops = topsRoom.fill(0), sum = sumRoom, hits = hitsRoom.fill(MAX_NPS);
@@ -307,7 +313,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
         if (f === undefined || (x.cards && !x.cards.includes(np.card))) return;
         const tr = x.opTraits;
         // A status trait (data/status.ts) may be put on any enemy by then: counted (optimistic).
-        for (let i = 0; i < ne; i++) if (!tr || tr.some((t) => enemies[i]!.traits.includes(t) || STATUS_TRAITS.has(t) || c.given?.has(t))) sum[i * FIELDS + f]! += v;
+        for (let i = 0; i < ne; i++) if (!tr || tr.some((t) => (t < 0 && !enemies[i]!.traits.includes(-t)) || enemies[i]!.traits.includes(t) || STATUS_TRAITS.has(t) || c.given?.has(t))) sum[i * FIELDS + f]! += v;
       };
       // Our debuffs on the enemies (not scaled by buffRate, which only acts on
       // its holder's buffs): any we may still cast reaches every debuffable
@@ -401,7 +407,7 @@ export function damageBound(s: BattleState, c: BoundCtx, rest?: Rest): BoundFail
     let missing = 0;
     for (let i = 0; i < ne; i++) {
       if (enemies[i]!.hp <= 0) continue;
-      let best = last;
+      let best = last + taken;
       for (let q = 0; q < hits[i]!; q++) best += tops[i * MAX_NPS + q]!;
       missing = Math.max(missing, 1 - best / enemies[i]!.hp);
     }

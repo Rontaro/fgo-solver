@@ -53,6 +53,8 @@ export type EffectKind =
   | 'npShare'
   // Our debuffs on our own side go (only the traitBuffs of status.ts DEBUFF: Typhon's NP counts them).
   | 'cleanse'
+  // HP taken from enemies, which never kills them (Atlas lossHpSafe: Baobhan Sith S3, Carmilla (Rider) S3).
+  | 'enemyHp'
   // NP charge of value per buff of the target carrying one of Effect.buffTraits
   // (Atlas gainNpBuffIndividualSum, Chloe (Summer) S3; traitBuffs only).
   | 'gainNpPerBuff'
@@ -148,7 +150,7 @@ export interface Effect {
   target: TargetKind;
   lv: LevelVal[];          // index = skill level - 1 (or 0 for passives/CE)
   cards?: Card[];          // cardUp: which cards it applies to
-  opTraits?: number[];     // powerUp/npDmgUp: only vs these traits
+  opTraits?: number[];     // powerUp/npDmgUp: only vs these traits (negative: vs who does not have it)
   pre?: boolean;           // NP extra only: true = runs before the damage function
   // NP extra only, set when the value depends on Overcharge: oc[ocLv-1][npLv-1]
   // (from svals..svals5). `lv` always equals oc[0] (OC1), so code that ignores
@@ -188,6 +190,8 @@ export interface Effect {
   noGuts?: true;
   /** A buff that counts only while its holder has at most this much of its HP (permille, Atlas HP_LOWER: Aesc S2). */
   hpBelow?: number;
+  /** gainNp: by the critical stars on hand, all of them spent, up to this many (Atlas gainNpCriticalstarSum: Mash); the value is for that many. */
+  byStars?: number;
   /** Only with at least this many critical stars, which stay (Atlas StarHigher: Calamity Jane S3). */
   stars?: number;
   /** A passive that counts only while its holder is in the state its NP type goes with (Jade Rabbit: npTypes). */
@@ -213,6 +217,8 @@ export interface Effect {
    * can target (only the ones in compact.ts RATE_TRAITS, to keep the data small).
    */
   buffTraits?: number[];
+  /** Only with this many states of skill rank up on the caster, which the skill takes off: what its stronger version adds (Kiara (Moon Cancer) S2, S3). */
+  rank?: number;
   /** debuffUp: not against enemies with one of these traits (Oberon: Foreigners). */
   notTraits?: number[];
   /** A debuff on enemies whose Rate (permille) is above 100%: it lands on an enemy that resists up to the excess (Enemy.resist). */
@@ -241,6 +247,8 @@ export interface Effect {
    * effect lands (e.g. Mary Anning S1: female or unknown gender).
    */
   holderTraits?: number[];
+  /** The target must have none of these (Kondou Isami S3: who is not of the Shinsengumi). */
+  unlike?: number[];
   /**
    * Depends on the allies on the field when the skill is used: one of them
    * (the caster too) has one of these fixed traits (UDK-Barghest S1: a 3-star
@@ -263,6 +271,8 @@ export interface Effect {
    * lasts (Atlas donotReplace given with it, e.g. Oberon S3, Lord Logres S3).
    */
   noSwap?: true;
+  /** A seal or stun on our side that a cleanse takes away (it has the trait of debuffs, 3005). */
+  debuff?: true;
   /**
    * CE / event passive effects only (applied at battle start). full: the
    * party target includes the back line (Atlas ptFull / ptOtherFull; plain
@@ -340,7 +350,8 @@ export interface Points { /** Atlas battlePointId. */ id: number; bond: number; 
  * Traits a servant has only in some of its arts (Atlas ascensionAdd.individuality), on top of CompactServant.traits.
  * ids: the ascensions (limitCount: 0 first art, 1-2 second, 3 third, 4 last) or the costume they come with. See engine/looks.ts.
  */
-export interface Look { ids: number[]; costume?: true; traits: number[] }
+/** name, kit: of a costume with its own skills and NP (Mash, data/costumes.ts); the kit is what differs from the servant's own. */
+export interface Look { ids: number[]; costume?: true; traits: number[]; name?: string; kit?: Partial<CompactServant> }
 
 /** Event bonus passive (Atlas extraPassive): active only in quests of these events. */
 export interface EventPassive { eventIds: number[]; effects: Effect[]; }
@@ -404,8 +415,8 @@ export interface Skill {
   npPick?: number;
 }
 
-/** What a skill or NP does to the HP of allies; lv by skill level (NP level). more: maximum HP up, which brings as much HP. guts: the HP it comes back with, after `wait` turns. */
-export interface HpChange { does: 'hurt' | 'heal' | 'mend' | 'more' | 'guts'; target: 'self' | 'ptOne' | 'ptAll' | 'ptOther'; lv: number[]; wait?: number }
+/** What a skill or NP does to the HP of allies; lv by skill level (NP level). more: maximum HP up, which brings as much HP. guts: the HP it comes back with, after `wait` turns. bleed: lost at each turn end, for `wait` turns (-1: to the end). */
+export interface HpChange { does: 'hurt' | 'heal' | 'mend' | 'more' | 'guts' | 'bleed'; target: 'self' | 'ptOne' | 'ptAll' | 'ptOther'; lv: number[]; wait?: number }
 
 export interface NoblePhantasm {
   /** What it does to our HP (data/low-hp.ts). */
@@ -456,6 +467,10 @@ export interface NoblePhantasm {
    */
   noDamage?: true;
   hits: number[];          // npDistribution
+  /** The part of `mult` that is a second attack of its own (Chen Gong, Arash from overcharge 2 on): its hits charge the gauge again. [oc][npLv], as `mult`. */
+  again?: number[][];
+  /** ... on those the first one has killed too. */
+  againDead?: true;
   npRate: number[];        // npGain.np per npLv
   extra: Effect[];         // non-damage effects of the NP
   /** What it does to keep the party alive, by NP level, at overcharge 1; omitted when nothing. */
@@ -587,6 +602,8 @@ export interface CompactCE {
   hp?: [number, number];
   /** It heals its holder or the party all along. */
   mends?: true;
+  /** HP it takes from its holder at each turn end (Black Grail). */
+  bleeds?: number;
   /** What it does to keep its holder or the party alive (base / MLB); omitted when nothing. */
   guard?: Guard[];
   guardMlb?: Guard[];

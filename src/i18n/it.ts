@@ -257,6 +257,7 @@ export const it: Messages = {
     lookArt: (n: string) => `Immagine di ascensione ${n}`,
     lookCostume: (n: number) => `Costume ${n}`,
     lookAbout: 'Alcune skill funzionano solo su un servant mostrato con una certa immagine o costume.',
+    lookKit: 'Per questo servant cambiano anche skill, NP o ATK: scegli quello che usi.',
     lookUse: (name: string, look: string) => `Mostra ${name} con: ${look}. I bonus contati qui ne hanno bisogno.`,
     frontLine: 'Prima linea',
     backLine: 'Seconda linea',

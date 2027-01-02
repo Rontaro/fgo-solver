@@ -8,30 +8,29 @@ Every team cleared its quest in Laplace at the 0.9 damage roll, NP only, one tur
 |---|---|---|
 | run | 2000 | 1806 |
 | built (servants, CEs, quest supported) | 1987 | 1793 |
-| **replay clears in our engine** | 1909 / 1987 (96.1%) | 1717 / 1793 (95.8%) |
-| **clears among the teams within the model** (clear, or short with nothing known missing) | 1909 / 1926 (99.1%) | 1717 / 1734 (99.0%) |
+| **replay clears in our engine** | 1953 / 1987 (98.3%) | 1761 / 1793 (98.2%) |
+| **clears among the teams within the model** (clear, or short with nothing known missing) | 1953 / 1968 (99.2%) | 1761 / 1776 (99.2%) |
 | **solver finds a clear on the same team** (0 s) | - | - |
 
 ## Outcomes
 
 | outcome | teams |
 |---|---|
-| clears | 1909 |
-| damage short | 53 |
-| NP gauge short | 15 |
+| clears | 1953 |
+| damage short | 22 |
+| NP gauge short | 9 |
 | not built: quest: unsupported quest: wave 3: transform deck (ブリテン最つよ妖精騎士) | 8 |
-| NP not modelled: Aozaki Aoko (func:transformServant) | 4 |
-| engine: Elisabeth Báthory (Cinderella) skill 3 is on cooldown | 4 |
 | not built: quest: unsupported quest: wave 3 清少納言 passive: buff wavestartFunction | 2 |
+| engine: Elisabeth Báthory (Cinderella) skill 3 is on cooldown | 1 |
 | engine: Queen Medb cannot use skills (seal / stun) | 1 |
 | engine: Koyanskaya of Dark skill 3 is on cooldown | 1 |
 | not built: quest: unsupported quest: wave 3 マンドリカルド passive: buff wavestartFunction | 1 |
 | not built: quest: unsupported quest: wave 3 アナスタシア＆ヴィイ passive: buff wavestartFunction | 1 |
 | not built: quest: unsupported quest: wave 3 マーリン passive: buff wavestartFunction | 1 |
 
-Damage short: median 14.6% of an enemy's HP left, max 100.0%.
-Clears: smallest margin over the waves, median 2.6% overkill.
-Short of damage or gauge with no dropped effect on the parts used (unexplained): 17 (teams 56300, 53764, 50068, 63087, 25111, 14774, 12751, 55517, 56392, 23592, 31195, 22262, 53838, 20453, 19609, 88856, 47241).
+Damage short: median 9.8% of an enemy's HP left, max 100.0%.
+Clears: smallest margin over the waves, median 2.5% overkill.
+Short of damage or gauge with no dropped effect on the parts used (unexplained): 15 (teams 49949, 53764, 63087, 20399, 57312, 25111, 65016, 23592, 22262, 53838, 20453, 21783, 19609, 88856, 62447).
 
 ## Dropped effects on teams short of damage or gauge
 
@@ -39,20 +38,13 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 
 | dropped | teams short | teams clearing |
 |---|---|---|
-| Phantasmoon np: held:gainNp | 17 | 10 |
-| Aesc the Rain Witch s2: cond:gainStar | 9 | 128 |
-| Baobhan Sith s3: func:gainHpFromTargets | 5 | 10 |
-| Sessyoin Kiara (Moon Cancer) s1: buff:skillRankUp | 4 | 1 |
-| Archetype: EARTH np: held:gainNp | 3 | 172 |
+| Aesc the Rain Witch s2: cond:gainStar | 6 | 131 |
 | Ereshkigal np: cond:deathUp | 3 | 16 |
-| Amor (Caren) passive: cond:atkUp | 3 | 4 |
 | Mash Kyrielight np: cond:npDmgUp buff:skillRankUp | 3 | 0 |
-| Xu Fu s3: held:npDmgUp held:gainNp | 2 | 114 |
 | Xu Fu (Avenger) np: cond:atkUp | 2 | 4 |
 | Kazuradrop s1: holderTrait:cardResDown | 1 | 15 |
-| Elisa the Nine-Tattooed Dragon s1: held:npDmgUp | 1 | 8 |
-| Bhīma s3: trigger:attackAfterFunction | 1 | 1 |
-| Bhīma np: func:damageNp:extra | 1 | 1 |
+| Phantasmoon np: held:gainNp | 1 | 27 |
+| Archetype: EARTH np: held:gainNp | 1 | 174 |
 
 ## Teams
 
@@ -67,7 +59,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 42349 | 94099812/1 | Ashiya Douman, Jeanne d'Arc (Alter), Oberon | clears (min 100.1%) |  |  |
 | 68376 | 94090701/1 | Aesc the Rain Witch, Xu Fu (Avenger), Koyanskaya of Light, Oberon | wave 2: wave not cleared, 8.0% HP left |  | Aesc the Rain Witch s2: cond:gainStar; Xu Fu (Avenger) np: cond:atkUp |
 | 42436 | 94099812/1 | Habetrot, Euryale, Altria Caster, Xu Fu | clears (min 100.8%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
-| 68365 | 94143917/1 | Louhi, Baobhan Sith, Scáthach-Skadi (Ruler), Oberon | wave 3: wave not cleared, 72.4% HP left |  | Baobhan Sith s3: func:gainHpFromTargets |
+| 68365 | 94143917/1 | Louhi, Baobhan Sith, Scáthach-Skadi (Ruler), Oberon | clears (min 100.3%) |  |  |
 | 56665 | 94139115/1 | Kama, Kazuradrop, Scáthach-Skadi (Ruler) | clears (min 100.1%) |  | Kazuradrop s1: holderTrait:cardResDown |
 | 49892 | 94101310/1 | Koyanskaya of Dark, Ashiya Douman, Chloe von Einzbern, Oberon | clears (min 100.0%) |  |  |
 | 25820 | 94061640/1 | Habetrot, Mary Anning, Altria Caster | clears (min 114.5%) |  |  |
@@ -76,7 +68,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 11146 | 93040104/1 | Oberon, Nitocris, Ashiya Douman | clears (min 100.0%) |  |  |
 | 23664 | 93040103/1 | Ashiya Douman, Altria Pendragon, Zhuge Liang (Lord El-Melloi II), Oberon | clears (min 100.0%) |  |  |
 | 24191 | 94091052/1 | Cú Chulainn (Prototype), Koyanskaya of Dark, Oberon | clears (min 102.0%) |  |  |
-| 56664 | 94139115/1 | Phantasmoon, Nitocris (Alter), Oberon | wave 1: wave not cleared, 16.6% HP left |  | Phantasmoon np: held:gainNp |
+| 56664 | 94139115/1 | Phantasmoon, Nitocris (Alter), Oberon | clears (min 101.2%) |  | Phantasmoon np: held:gainNp |
 | 24594 | 94091073/1 | Nemo, Habetrot, Altria Caster, Oberon | clears (min 101.0%) |  |  |
 | 39213 | 94100105/1 | Ashiya Douman, Nitocris, Ashiya Douman | clears (min 100.0%) |  |  |
 | 32765 | 94095711/1 | Gilgamesh, Sizuki Soujyuro, Lady Avalon, Oberon | clears (min 101.0%) |  |  |
@@ -84,7 +76,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 23689 | 94091022/1 | Oberon, Siegfried, Karna (Santa) | not built: quest: unsupported quest: wave 3: transform deck (ブリテン最つよ妖精騎士) |  |  |
 | 53642 | 94138610/1 | Louhi, Miyamoto Iori, Merlin, Oberon | clears (min 102.8%) |  |  |
 | 68380 | 94095301/1 | Ashiya Douman, Cnoc na Riabh Yaraändoo, Carmilla, Oberon, Habetrot | clears (min 100.0%) |  |  |
-| 26926 | 94083714/1 | Tamamo-no-Mae, Paracelsus von Hohenheim, Chen Gong, Xu Fu, Zhuge Liang (Lord El-Melloi II), Altria Caster | wave 3: f2 NP gauge below 100% |  | Xu Fu s3: held:npDmgUp held:gainNp |
+| 26926 | 94083714/1 | Tamamo-no-Mae, Paracelsus von Hohenheim, Chen Gong, Xu Fu, Zhuge Liang (Lord El-Melloi II), Altria Caster | clears (min 104.2%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
 | 28101 | 94091042/1 | Habetrot, Altria Caster, Altria Caster | clears (min 110.2%) |  |  |
 | 32886 | 94095711/1 | Kuonji Alice, Sizuki Soujyuro, Scáthach-Skadi (Ruler), Oberon | clears (min 105.4%) |  |  |
 | 26653 | 94091611/1 | Siegfried, Koyanskaya of Light, Chloe von Einzbern, Koyanskaya of Light | clears (min 115.6%) |  |  |
@@ -97,10 +89,10 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 11135 | 94082615/1 | Sodom's Beast/Draco, Altria Caster, Morgan | clears (min 101.2%) |  |  |
 | 24479 | 94091073/1 | Nemo (Santa), Sakata Kintoki, Oberon | clears (min 103.3%) |  | Nemo (Santa) s1: held:atkUp |
 | 23868 | 94091032/1 | Penthesilea, Karna (Santa), Oberon | clears (min 102.3%) |  |  |
-| 56300 | 94139009/1 | Louhi, Phantasmoon, Zhuge Liang (Lord El-Melloi II), Oberon | wave 2: wave not cleared, 14.1% HP left |  |  |
+| 56300 | 94139009/1 | Louhi, Phantasmoon, Zhuge Liang (Lord El-Melloi II), Oberon | clears (min 100.8%) |  |  |
 | 49880 | 94101310/1 | Xu Fu (Avenger), Kukulcan, Oberon | wave 3: wave not cleared, 2.0% HP left |  | Xu Fu (Avenger) np: cond:atkUp |
 | 27211 | 94083721/1 | Tezcatlipoca, Archetype: EARTH, Martha (Santa) | clears (min 100.3%) |  |  |
-| 56362 | 94139009/1 | Phantasmoon, Cnoc na Riabh Yaraändoo, Gilgamesh, Oberon | wave 2: wave not cleared, 8.7% HP left |  | Phantasmoon np: held:gainNp |
+| 56362 | 94139009/1 | Phantasmoon, Cnoc na Riabh Yaraändoo, Gilgamesh, Oberon | clears (min 101.9%) |  | Phantasmoon np: held:gainNp |
 | 24537 | 94091072/1 | Karna (Santa), Oberon, Nemo (Santa) | clears (min 101.1%) |  | Nemo (Santa) s1: held:atkUp |
 | 32673 | 94095711/1 | Cú Chulainn, Sizuki Soujyuro, Zhuge Liang (Lord El-Melloi II), Oberon | clears (min 100.1%) |  |  |
 | 27621 | 94061640/1 | Taigong Wang, Gilgamesh, Helena Blavatsky | clears (min 101.8%) |  | Helena Blavatsky s2: rate:npDmgUp; Helena Blavatsky s2: held:npDmgUp |
@@ -111,8 +103,8 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 53482 | 94138610/1 | Altria Caster, Louhi, Altria Caster, Yui Shousetsu | clears (min 103.6%) |  |  |
 | 30057 | 93040312/3 | Koyanskaya of Dark, Mélusine, Oberon | clears (min 107.2%) |  |  |
 | 12947 | 94061640/1 | Habetrot, Hephaistíon, Habetrot | clears (min 100.9%) |  |  |
-| 56477 | 94139105/1 | Phantasmoon, Abigail Williams (Summer), Oberon | wave 1: wave not cleared, 16.6% HP left |  | Phantasmoon np: held:gainNp |
-| 80648 | 94139115/1 | Phantasmoon, Martha (Santa), Nitocris (Alter), Altria Pendragon (Santa Alter), Quetzalcoatl (Samba/Santa), Karna (Santa) | wave 1: wave not cleared, 21.8% HP left |  | Phantasmoon np: held:gainNp |
+| 56477 | 94139105/1 | Phantasmoon, Abigail Williams (Summer), Oberon | clears (min 102.0%) |  | Phantasmoon np: held:gainNp |
+| 80648 | 94139115/1 | Phantasmoon, Martha (Santa), Nitocris (Alter), Altria Pendragon (Santa Alter), Quetzalcoatl (Samba/Santa), Karna (Santa) | clears (min 102.2%) |  | Phantasmoon np: held:gainNp |
 | 57564 | 94091611/1 | Miyamoto Iori, Altria Pendragon, Cnoc na Riabh Yaraändoo, Oberon, Hessian Lobo, Aŋra Mainiiu | clears (min 106.5%) |  |  |
 | 63462 | 94143917/1 | Arash, Chloe von Einzbern, Chloe von Einzbern, Osakabehime, Oberon | clears (min 101.2%) |  |  |
 | 50764 | 93040101/1 | Thomas Edison, Nitocris, Ashiya Douman | clears (min 100.0%) |  |  |
@@ -125,12 +117,12 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 38311 | 94098810/1 | Tezcatlipoca, Ryougi Shiki (Assassin), Altria Caster, Oberon, Chloe von Einzbern | clears (min 107.6%) |  |  |
 | 69072 | 94100130/1 | Tezcatlipoca, Bedivere, Queen Medb, Oberon | clears (min 101.7%) |  |  |
 | 27148 | 94090701/1 | Aesc the Rain Witch, Ozymandias, Oberon, Koyanskaya of Light | clears (min 106.5%) |  | Aesc the Rain Witch s2: cond:gainStar; Ozymandias s2: rate:atkUp |
-| 23113 | 94090701/1 | Sodom's Beast/Draco, Aesc the Rain Witch, Altria Caster, Oberon | wave 3: wave not cleared, 1.6% HP left |  | Aesc the Rain Witch s2: cond:gainStar |
+| 23113 | 94090701/1 | Sodom's Beast/Draco, Aesc the Rain Witch, Altria Caster, Oberon | clears (min 103.4%) |  | Aesc the Rain Witch s2: cond:gainStar |
 | 11788 | 93040105/1 | Ashiya Douman, Mecha Eli-chan Mk.II, Zhuge Liang (Lord El-Melloi II), Oberon | clears (min 100.0%) |  |  |
 | 44810 | 93040312/3 | Mélusine, Oberon, Sizuki Soujyuro | clears (min 100.5%) |  |  |
 | 53848 | 94138610/1 | Louhi, Altria Caster, Altria Caster | clears (min 100.7%) |  |  |
 | 31694 | 94082615/1 | Sodom's Beast/Draco, Larva/Tiamat, Altria Caster, Lady Avalon | clears (min 100.1%) |  |  |
-| 49949 | 94101310/1 | Aozaki Aoko, Ibuki-Douji (Berserker), Altria Caster, Oberon | wave 1: f0 has no NP we model |  |  |
+| 49949 | 94101310/1 | Aozaki Aoko, Ibuki-Douji (Berserker), Altria Caster, Oberon | wave 2: f0 NP gauge below 100% |  |  |
 | 39487 | 94100115/1 | Voyager, Miyamoto Iori, Scáthach-Skadi (Ruler), Oberon | clears (min 100.8%) |  | Voyager np: held:gainNp |
 | 65873 | 94096911/1 | Altria Caster, Arash, Altria Caster, Hephaistíon | clears (min 100.1%) |  |  |
 | 43044 | 94099812/1 | Yu Mei-ren (Lancer), Habetrot, Scáthach-Skadi (Ruler), Oberon | clears (min 103.7%) |  |  |
@@ -144,7 +136,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 26838 | 93031307/3 | Xu Fu, Habetrot, Altria Caster | clears (min 140.1%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
 | 23043 | 94090702/1 | Chen Gong, Hijikata Toshizo, Oberon, Jinako Carigiri | clears (min 117.5%) |  |  |
 | 29970 | 93040312/3 | Hephaistíon, Tezcatlipoca, Altria Caster | clears (min 101.2%) |  |  |
-| 56672 | 94139115/1 | Phantasmoon, Florence Nightingale (Santa), Oberon, Martha (Santa), Quetzalcoatl (Samba/Santa), Jason | wave 1: wave not cleared, 11.7% HP left |  | Phantasmoon np: held:gainNp |
+| 56672 | 94139115/1 | Phantasmoon, Florence Nightingale (Santa), Oberon, Martha (Santa), Quetzalcoatl (Samba/Santa), Jason | clears (min 105.7%) |  | Phantasmoon np: held:gainNp |
 | 38497 | 94098810/1 | Mysterious Heroine XX, Tezcatlipoca, Pope Johanna, Altria Caster | clears (min 103.1%) |  |  |
 | 49855 | 94101310/1 | Larva/Tiamat, Ashiya Douman, Oberon | clears (min 100.0%) |  |  |
 | 26249 | 93040104/1 | Archetype: EARTH, Nitocris, Koyanskaya of Light | clears (min 100.0%) |  | Archetype: EARTH np: held:gainNp |
@@ -154,7 +146,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 24184 | 94091052/1 | Karna (Santa), Archetype: EARTH, Oberon | clears (min 102.2%) |  | Archetype: EARTH np: held:gainNp |
 | 53889 | 94091062/1 | Gilgamesh, Gilgamesh, Altria Caster | clears (min 100.4%) |  |  |
 | 53303 | 94138609/1 | Tezcatlipoca, Karna (Santa), Altria Caster | clears (min 109.3%) |  |  |
-| 38291 | 94098810/1 | Aozaki Aoko, Sizuki Soujyuro, Oberon, Oberon, Yui Shousetsu | wave 1: f0 has no NP we model |  |  |
+| 38291 | 94098810/1 | Aozaki Aoko, Sizuki Soujyuro, Oberon, Oberon, Yui Shousetsu | clears (min 113.5%) |  |  |
 | 39839 | 94100125/1 | Archetype: EARTH, Ashiya Douman, Oberon | clears (min 100.0%) |  | Archetype: EARTH np: held:gainNp |
 | 21941 | 93020109/3 | Oberon, Archetype: EARTH, Elisabeth Báthory (Cinderella) | clears (min 100.1%) |  | Archetype: EARTH np: held:gainNp |
 | 27528 | 93040101/1 | Nitocris, Koyanskaya of Light, Koyanskaya of Light | clears (min 100.0%) |  |  |
@@ -166,7 +158,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 68378 | 94089601/1 | Altria Pendragon (Lancer), Koyanskaya of Light, Oberon | clears (min 100.5%) |  |  |
 | 30597 | 93040302/3 | William Shakespeare, Cú Chulainn, Koyanskaya of Light | clears (min 106.0%) |  |  |
 | 32977 | 94066103/1 | Aesc the Rain Witch, Koyanskaya of Dark, Oberon | clears (min 116.2%) |  | Aesc the Rain Witch s2: cond:gainStar |
-| 24787 | 94083714/1 | Chen Gong, Martha (Santa), Altria Caster, Xu Fu, Oberon | wave 2: f0 NP gauge below 100% |  | Xu Fu s3: held:npDmgUp held:gainNp |
+| 24787 | 94083714/1 | Chen Gong, Martha (Santa), Altria Caster, Xu Fu, Oberon | clears (min 105.2%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
 | 49022 | 94092809/1 | Habetrot, Altria Caster, Altria Caster, Oberon | clears (min 101.3%) |  |  |
 | 29252 | 94093410/1 | Medusa, Oberon, Scáthach-Skadi (Ruler), Oberon | clears (min 106.1%) |  |  |
 | 59494 | 94093410/1 | Roland, Ibuki-Douji (Berserker), Oberon | clears (min 102.4%) |  |  |
@@ -187,14 +179,14 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 23640 | 94091012/1 | Altria Caster, Ishtar, Oberon | clears (min 102.0%) |  | Ishtar s2: rate:mark |
 | 29436 | 94093410/1 | Medusa, Oberon, Scáthach-Skadi (Ruler), Zhuge Liang (Lord El-Melloi II) | clears (min 102.0%) |  |  |
 | 53764 | 94138610/1 | Louhi, Katsushika Hokusai (Saber), Altria Caster, Abigail Williams (Santa) | wave 3: wave not cleared, 1.6% HP left |  |  |
-| 56715 | 94139115/1 | Phantasmoon, Nitocris (Alter), Abigail Williams (Summer) | wave 1: wave not cleared, 22.2% HP left |  | Phantasmoon np: held:gainNp |
-| 56721 | 94139115/1 | Phantasmoon, Martha (Santa), Oberon | wave 1: wave not cleared, 14.6% HP left |  | Phantasmoon np: held:gainNp |
+| 56715 | 94139115/1 | Phantasmoon, Nitocris (Alter), Abigail Williams (Summer) | clears (min 100.7%) |  | Phantasmoon np: held:gainNp |
+| 56721 | 94139115/1 | Phantasmoon, Martha (Santa), Oberon | clears (min 104.3%) |  | Phantasmoon np: held:gainNp |
 | 24432 | 94082615/1 | Carmilla, Koyanskaya of Light, Koyanskaya of Dark, Oberon | clears (min 106.9%) |  |  |
 | 22084 | 94087109/1 | Jason, Altria Caster, Altria Caster | clears (min 117.0%) |  |  |
 | 22237 | 94090325/1 | Sakamoto Ryouma, Iyo, Oberon, Prince of Lan Ling, Chacha, Saika Magoichi | clears (min 100.7%) |  |  |
 | 36456 | 94095711/1 | Ibuki-Douji (Berserker), Lady Avalon, Tamamo-no-Mae | clears (min 100.7%) |  |  |
 | 52805 | 94091611/1 | Ryougi Shiki (Saber), Altria Caster, Altria Caster | clears (min 100.5%) |  |  |
-| 50068 | 94101310/1 | Altria Caster, Ortlinde, Abigail Williams, Oberon | wave 3: wave not cleared, 9.8% HP left |  |  |
+| 50068 | 94101310/1 | Altria Caster, Ortlinde, Abigail Williams, Oberon | clears (min 105.8%) |  |  |
 | 63539 | 94143917/1 | Ibuki-Douji (Berserker), Phantasmoon, Gilgamesh, Oberon | clears (min 101.0%) |  | Phantasmoon np: held:gainNp |
 | 14053 | 93040103/1 | Minamoto-no-Raikou, Ashiya Douman, Sima Yi (Reines), Oberon | clears (min 100.0%) |  |  |
 | 42712 | 94090702/1 | Altria Caster, Altria Caster, Lady Avalon | clears (min 104.4%) |  |  |
@@ -210,7 +202,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 55420 | 94091072/1 | Euryale, Karna (Santa), Oberon | clears (min 103.3%) |  |  |
 | 28453 | 94092809/1 | Queen Medb, Taigong Wang, Scáthach-Skadi (Ruler), Oberon | clears (min 100.2%) |  |  |
 | 32662 | 94093410/1 | Miyamoto Iori, Charlemagne, Queen Medb, Oberon | clears (min 100.3%) |  |  |
-| 56730 | 94139115/1 | Nitocris (Alter), Phantasmoon, Florence Nightingale (Santa), Oberon | wave 1: wave not cleared, 23.9% HP left |  | Phantasmoon np: held:gainNp |
+| 56730 | 94139115/1 | Nitocris (Alter), Phantasmoon, Florence Nightingale (Santa), Oberon | clears (min 100.4%) |  | Phantasmoon np: held:gainNp |
 | 38233 | 94098809/1 | Taigong Wang, Suzuka Gozen (Vacay), Ozymandias | clears (min 108.3%) |  | Ozymandias s2: rate:atkUp |
 | 35746 | 94088705/1 | Altria Pendragon (Archer), Martha (Santa), Altria Caster, Xu Fu | clears (min 101.1%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
 | 45730 | 93040104/1 | Xu Fu (Avenger), Nitocris, Ashiya Douman | clears (min 100.0%) |  | Xu Fu (Avenger) np: cond:atkUp |
@@ -219,12 +211,12 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 69053 | 94095301/1 | Louhi, Lilith, Scáthach-Skadi (Ruler), Oberon | clears (min 101.5%) |  |  |
 | 31061 | 94095302/1 | Jeanne d'Arc (Alter), Cnoc na Riabh Yaraändoo, Oberon | clears (min 106.1%) |  |  |
 | 30054 | 93040312/3 | Gilgamesh, Sodom's Beast/Draco, Altria Caster | clears (min 105.1%) |  |  |
-| 33478 | 94083706/1 | Ashiya Douman, Baobhan Sith, Oberon | wave 2: wave not cleared, 3.4% HP left |  | Baobhan Sith s3: func:gainHpFromTargets |
+| 33478 | 94083706/1 | Ashiya Douman, Baobhan Sith, Oberon | clears (min 100.0%) |  |  |
 | 23831 | 94091022/1 | Altria Pendragon, Karna (Santa), Oberon | not built: quest: unsupported quest: wave 3: transform deck (ブリテン最つよ妖精騎士) |  |  |
 | 24157 | 94091052/1 | Aesc the Rain Witch, Uesugi Kenshin, Oberon | clears (min 101.4%) |  | Aesc the Rain Witch s2: cond:gainStar |
 | 24022 | 94091042/1 | Nemo (Santa), Altria Caster, Sakamoto Ryouma | clears (min 103.9%) |  |  |
 | 36756 | 94091072/1 | Queen Medb, Oberon, Ozymandias | clears (min 100.3%) |  | Ozymandias s2: rate:atkUp |
-| 56688 | 94139115/1 | Phantasmoon, Nitocris (Alter), Phantasmoon | wave 1: wave not cleared, 38.1% HP left |  | Phantasmoon np: held:gainNp |
+| 56688 | 94139115/1 | Phantasmoon, Nitocris (Alter), Phantasmoon | clears (min 101.1%) |  | Phantasmoon np: held:gainNp |
 | 53349 | 94138609/1 | Bedivere, Oberon, Koyanskaya of Dark | clears (min 111.2%) |  |  |
 | 82778 | 94138609/1 | Koyanskaya of Dark, Louhi, Attila the San(ta) | clears (min 103.0%) |  |  |
 | 22426 | 94090209/1 | Koyanskaya of Light, Kukulcan, Koyanskaya of Light, Oberon | clears (min 101.4%) |  |  |
@@ -232,7 +224,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 30471 | 94091611/1 | Altria Pendragon (Alter), Koyanskaya of Light, Oberon | clears (min 102.0%) |  |  |
 | 50440 | 94096911/1 | Ptolemaîos, Altria Caster, Pope Johanna, Altria Caster | clears (min 100.1%) |  |  |
 | 43543 | 94100130/1 | Archetype: EARTH, Oberon, Ashiya Douman | clears (min 100.0%) |  | Archetype: EARTH np: held:gainNp |
-| 22736 | 93020402/3 | Oberon, Cú Chulainn, Elisabeth Báthory (Cinderella) | wave 3: f2 skill 3 is on cooldown |  |  |
+| 22736 | 93020402/3 | Oberon, Cú Chulainn, Elisabeth Báthory (Cinderella) | clears (min 120.1%) |  |  |
 | 12030 | 93040104/1 | Archetype: EARTH, Utsumi Erice (Avenger), Ashiya Douman | clears (min 100.0%) |  |  |
 | 41861 | 93040104/1 | Oberon, Ashiya Douman, Ereshkigal | clears (min 100.0%) |  | Ereshkigal np: cond:deathUp |
 | 65759 | 94090702/1 | Kazuradrop, Lilith, Scáthach-Skadi (Ruler) | wave 1: f0 NP gauge below 100% |  | Kazuradrop s1: holderTrait:cardResDown |
@@ -243,13 +235,13 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 49420 | 94066106/1 | Cú Chulainn, Koyanskaya of Light, Jinako Carigiri | clears (min 101.0%) |  |  |
 | 13279 | 94078610/1 | Vritra, Altria Caster, Karna (Santa), Oberon | clears (min 103.5%) |  |  |
 | 11684 | 94083713/1 | Oberon, Mélusine, Ashiya Douman | clears (min 100.0%) |  |  |
-| 23546 | 94091012/1 | Ashiya Douman, Baobhan Sith, Oberon | wave 2: wave not cleared, 1.5% HP left |  | Baobhan Sith s3: func:gainHpFromTargets |
+| 23546 | 94091012/1 | Ashiya Douman, Baobhan Sith, Oberon | clears (min 100.0%) |  |  |
 | 31018 | 94082614/1 | Altria Caster, Xu Fu, Ibuki-Douji (Berserker) | clears (min 102.1%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
 | 26582 | 94091611/1 | Yui Shousetsu, Senji Muramasa, Altria Caster | clears (min 109.0%) |  |  |
 | 38455 | 94098810/1 | Kukulcan, Koyanskaya of Light, Cnoc na Riabh Yaraändoo, Oberon | clears (min 102.1%) |  |  |
 | 63332 | 94143913/1 | Louhi, Phantasmoon, Oberon | clears (min 111.6%) |  | Phantasmoon np: held:gainNp |
 | 56960 | 94100115/1 | Miyamoto Iori, Elisa the Nine-Tattooed Dragon, Cnoc na Riabh Yaraändoo, Oberon | clears (min 100.4%) |  | Elisa the Nine-Tattooed Dragon s1: held:npDmgUp |
-| 27200 | 93000612/3 | Paracelsus von Hohenheim, Baobhan Sith, Oberon | clears (min 107.4%) |  | Baobhan Sith s3: func:gainHpFromTargets |
+| 27200 | 93000612/3 | Paracelsus von Hohenheim, Baobhan Sith, Oberon | clears (min 107.4%) |  |  |
 | 20858 | 93020109/3 | Habetrot, Sakata Kintoki (Rider), Oberon, Cnoc na Riabh Yaraändoo | clears (min 122.1%) |  |  |
 | 21260 | 93031301/3 | William Shakespeare, Cú Chulainn, Koyanskaya of Light | clears (min 143.1%) |  |  |
 | 28686 | 93040101/1 | Ashiya Douman, Nitocris, Hans Christian Andersen | clears (min 100.0%) |  | Hans Christian Andersen np: rate:atkUp |
@@ -265,7 +257,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 24053 | 94091042/1 | Taigong Wang, Sakata Kintoki (Rider), Taigong Wang | clears (min 100.8%) |  |  |
 | 54688 | 94091032/1 | Altria Caster, Altria Pendragon, Altria Caster | clears (min 107.1%) |  |  |
 | 51777 | 94092809/1 | Queen Medb, Nemo (Santa), Lady Avalon, Oberon | clears (min 100.1%) |  | Nemo (Santa) s1: held:atkUp |
-| 56481 | 94139105/1 | Phantasmoon, Abigail Williams (Summer), Oberon | wave 1: wave not cleared, 16.6% HP left |  | Phantasmoon np: held:gainNp |
+| 56481 | 94139105/1 | Phantasmoon, Abigail Williams (Summer), Oberon | clears (min 102.0%) |  | Phantasmoon np: held:gainNp |
 | 29724 | 94082615/1 | Sodom's Beast/Draco, Ortlinde, Altria Caster, Gilgamesh | clears (min 100.9%) |  |  |
 | 52979 | 94091611/1 | Miyamoto Iori, Altria Pendragon, Koyanskaya of Dark, Oberon | clears (min 100.5%) |  |  |
 | 32458 | 94095812/1 | Habetrot, Mary Anning, Altria Caster | clears (min 110.9%) |  |  |
@@ -282,7 +274,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 56795 | 94089602/1 | Ashiya Douman, Phantasmoon, Oberon | clears (min 100.0%) |  | Phantasmoon np: held:gainNp |
 | 48747 | 94089601/1 | Aesc the Rain Witch, Altria Caster, Suzuka Gozen (Vacay), Oberon | clears (min 100.2%) |  | Aesc the Rain Witch s2: cond:gainStar |
 | 20753 | 93040203/3 | Paracelsus von Hohenheim, Thrúd, Altria Caster | clears (min 102.8%) |  |  |
-| 22737 | 94061640/1 | Oberon, Habetrot, Elisabeth Báthory (Cinderella) | wave 3: f2 skill 3 is on cooldown |  |  |
+| 22737 | 94061640/1 | Oberon, Habetrot, Elisabeth Báthory (Cinderella) | clears (min 180.5%) |  |  |
 | 42720 | 94061635/1 | Ereshkigal, Altria Caster, Altria Caster | clears (min 106.5%) |  | Ereshkigal np: cond:deathUp |
 | 48315 | 94066102/1 | Archetype: EARTH, Altria Pendragon, Oberon | clears (min 100.7%) |  | Archetype: EARTH np: held:gainNp |
 | 39649 | 94066105/1 | Jinako Carigiri, Mordred (Rider), Altria Caster | clears (min 110.2%) |  |  |
@@ -304,7 +296,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 27657 | 94069712/1 | Circe, Ashiya Douman, Oberon | clears (min 100.0%) |  |  |
 | 29833 | 94082615/1 | Locusta, Tezcatlipoca, Altria Caster | clears (min 102.0%) |  |  |
 | 25593 | 94082615/1 | Sakata Kintoki, Merlin, Tezcatlipoca, Oberon | clears (min 100.2%) |  |  |
-| 20399 | 94087110/1 | Amor (Caren), Scáthach-Skadi (Ruler), Bartholomew Roberts, Oberon, Aŋra Mainiiu | wave 2: wave not cleared, 9.2% HP left |  | Amor (Caren) passive: cond:atkUp |
+| 20399 | 94087110/1 | Amor (Caren), Scáthach-Skadi (Ruler), Bartholomew Roberts, Oberon, Aŋra Mainiiu | wave 2: wave not cleared, 9.2% HP left |  |  |
 | 20261 | 94087110/1 | Ibuki-Douji (Berserker), Altria Caster, Altria Caster, Cnoc na Riabh Yaraändoo | clears (min 100.3%) |  |  |
 | 25863 | 94090209/1 | Koyanskaya of Dark, Oberon, Archetype: EARTH | clears (min 102.9%) |  | Archetype: EARTH np: held:gainNp |
 | 26465 | 94091611/1 | Yamato Takeru, Sodom's Beast/Draco, Altria Caster, Oberon | clears (min 101.4%) |  |  |
@@ -316,7 +308,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 48919 | 94100110/1 | Chloe von Einzbern, Arash, Altria Caster, Oberon, Asclepius, Chloe von Einzbern | clears (min 100.0%) |  |  |
 | 53984 | 94100110/1 | Chloe von Einzbern, Arash, Altria Caster, Oberon, Gilgamesh | clears (min 100.8%) |  |  |
 | 33632 | 93020109/3 | Ozymandias, Aesc the Rain Witch, Koyanskaya of Light | clears (min 102.4%) |  | Ozymandias s2: rate:atkUp; Aesc the Rain Witch s2: cond:gainStar |
-| 24931 | 93020204/3 | Oberon, Elisabeth Báthory (Cinderella), Cú Chulainn | wave 3: f1 skill 3 is on cooldown |  |  |
+| 24931 | 93020204/3 | Oberon, Elisabeth Báthory (Cinderella), Cú Chulainn | clears (min 102.4%) |  |  |
 | 37143 | 93030503/3 | William Shakespeare, Cú Chulainn, Koyanskaya of Light | clears (min 101.8%) |  |  |
 | 76348 | 93040101/1 | Nitocris, Thomas Edison, Koyanskaya of Light | clears (min 100.0%) |  |  |
 | 63899 | 94095301/1 | Morgan, Aesc the Rain Witch, Ashiya Douman, Oberon | clears (min 100.0%) |  | Aesc the Rain Witch s2: cond:gainStar |
@@ -331,10 +323,10 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 23283 | 94089601/1 | Tamamo-no-Mae, Gilgamesh, Chen Gong, Oberon, Zhuge Liang (Lord El-Melloi II) | clears (min 128.7%) |  |  |
 | 37623 | 94089601/1 | Aesc the Rain Witch, Chloe von Einzbern, Koyanskaya of Light, Koyanskaya of Dark, Paul Bunyan, Jaguar Warrior | clears (min 107.1%) |  | Aesc the Rain Witch s2: cond:gainStar |
 | 21086 | 94061640/1 | Aesc the Rain Witch, Koyanskaya of Dark, Altria Pendragon Alter (Rider) | clears (min 102.2%) |  | Aesc the Rain Witch s2: cond:gainStar |
-| 57312 | 94066103/1 | Hibiki & Chikagi, Amor (Caren), Tezcatlipoca | wave 3: wave not cleared, 5.2% HP left |  | Amor (Caren) passive: cond:atkUp |
+| 57312 | 94066103/1 | Hibiki & Chikagi, Amor (Caren), Tezcatlipoca | wave 3: wave not cleared, 5.2% HP left |  |  |
 | 25111 | 94066102/1 | Jason, Paracelsus von Hohenheim, Nero Claudius (Bride), Altria Caster | wave 3: f0 NP gauge below 100% |  |  |
 | 25100 | 94066107/1 | Archetype: EARTH, Elisa the Nine-Tattooed Dragon, Oberon | clears (min 105.5%) |  | Archetype: EARTH np: held:gainNp |
-| 48874 | 94066104/1 | Gray, Tezcatlipoca, Tezcatlipoca, Jinako Carigiri, Pārvatī, Amor (Caren) | clears (min 105.9%) |  | Amor (Caren) passive: cond:atkUp |
+| 48874 | 94066104/1 | Gray, Tezcatlipoca, Tezcatlipoca, Jinako Carigiri, Pārvatī, Amor (Caren) | clears (min 105.9%) |  |  |
 | 11133 | 94083721/1 | Merlin, Sakata Kintoki, Archetype: EARTH, Oberon | clears (min 100.8%) |  | Archetype: EARTH np: held:gainNp |
 | 23340 | 94083707/1 | Ashiya Douman, Archetype: EARTH, Merlin, Oberon | clears (min 100.0%) |  | Archetype: EARTH np: held:gainNp |
 | 11179 | 94081910/1 | Altria Caster, Altria Pendragon (Archer), Altria Caster, Helena Blavatsky | clears (min 101.6%) |  | Helena Blavatsky s2: rate:npDmgUp; Helena Blavatsky s2: held:npDmgUp |
@@ -346,7 +338,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 24639 | 94091072/1 | Euryale, Karna (Santa), Oberon | clears (min 103.3%) |  |  |
 | 37442 | 94091072/1 | Sodom's Beast/Draco, Elisa the Nine-Tattooed Dragon, Altria Caster | clears (min 101.9%) |  |  |
 | 31301 | 94092809/1 | Suzuka Gozen (Vacay), Altria Caster, Altria Caster, Oberon | clears (min 103.6%) |  |  |
-| 56436 | 94139009/1 | Phantasmoon, Koyanskaya of Dark, Oberon | wave 2: wave not cleared, 32.2% HP left |  | Phantasmoon np: held:gainNp |
+| 56436 | 94139009/1 | Phantasmoon, Koyanskaya of Dark, Oberon | clears (min 100.1%) |  | Phantasmoon np: held:gainNp |
 | 53500 | 94138609/1 | Karna (Santa), Tezcatlipoca, Oberon | clears (min 101.3%) |  |  |
 | 27913 | 94082615/1 | Sodom's Beast/Draco, Jinako Carigiri, Tezcatlipoca, Altria Caster | clears (min 100.2%) |  |  |
 | 32584 | 94095710/1 | Oberon, Mélusine, Xu Fu | clears (min 101.0%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
@@ -387,7 +379,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 24957 | 94083707/1 | Archetype: EARTH, Penthesilea, Merlin, Oberon | clears (min 113.5%) |  | Archetype: EARTH np: held:gainNp |
 | 35696 | 94083707/1 | Tenochtitlan, Archetype: EARTH, Merlin, Oberon | clears (min 106.6%) |  | Tenochtitlan s2: cond:defDown; Archetype: EARTH np: held:gainNp |
 | 21474 | 94083714/1 | Archetype: EARTH, Sodom's Beast/Draco, Altria Caster, Oberon | clears (min 101.1%) |  | Archetype: EARTH np: held:gainNp |
-| 14774 | 94083714/1 | Nero Claudius (Bride), Chen Gong, Altria Caster, Leonardo da Vinci (Ruler), William Shakespeare, Paracelsus von Hohenheim | wave 2: f1 NP gauge below 100% |  |  |
+| 14774 | 94083714/1 | Nero Claudius (Bride), Chen Gong, Altria Caster, Leonardo da Vinci (Ruler), William Shakespeare, Paracelsus von Hohenheim | clears (min 100.0%) |  |  |
 | 31490 | 94083706/1 | David, Archetype: EARTH, Oberon | clears (min 100.5%) |  | Archetype: EARTH np: held:gainNp |
 | 30837 | 94083720/1 | Charlotte Corday (Caster), Cú Chulainn, Oberon | clears (min 100.1%) |  |  |
 | 23684 | 94091022/1 | Sodom's Beast/Draco, Altria Caster, Ashiya Douman, Oberon | not built: quest: unsupported quest: wave 3: transform deck (ブリテン最つよ妖精騎士) |  |  |
@@ -398,8 +390,8 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 56498 | 94139105/1 | Sakata Kintoki, Abigail Williams (Summer), Oberon | clears (min 100.0%) |  |  |
 | 56505 | 94139105/1 | Hijikata Toshizo, Chen Gong, Oberon | clears (min 110.3%) |  |  |
 | 62690 | 94139105/1 | Cnoc na Riabh Yaraändoo, Jeanne d'Arc (Alter), Oberon | clears (min 100.7%) |  |  |
-| 70588 | 94139105/1 | Phantasmoon, Nitocris (Alter), Oberon | wave 1: wave not cleared, 17.3% HP left |  | Phantasmoon np: held:gainNp |
-| 56018 | 94139008/1 | Baobhan Sith, Cait Cú MikoCer, Oberon | clears (min 106.5%) |  | Baobhan Sith s3: func:gainHpFromTargets; Cait Cú MikoCer passive: cond:npGainUp; Cait Cú MikoCer s1: func:extendBuffturn; Cait Cú MikoCer s3: held:npDmgUp held:gainNp |
+| 70588 | 94139105/1 | Phantasmoon, Nitocris (Alter), Oberon | clears (min 100.5%) |  | Phantasmoon np: held:gainNp |
+| 56018 | 94139008/1 | Baobhan Sith, Cait Cú MikoCer, Oberon | clears (min 108.1%) |  | Cait Cú MikoCer passive: cond:npGainUp; Cait Cú MikoCer s1: func:extendBuffturn; Cait Cú MikoCer s3: held:npDmgUp held:gainNp |
 | 53606 | 94138609/1 | Archetype: EARTH, Sitonai, Oberon | clears (min 101.0%) |  | Sitonai s3: held:atkUp; Archetype: EARTH np: held:gainNp |
 | 11455 | 94073811/1 | Katsushika Hokusai (Saber), Altria Caster, Altria Caster, Oberon | clears (min 142.3%) |  |  |
 | 23217 | 94087110/1 | Nikola Tesla, Koyanskaya of Light, Koyanskaya of Light, Scáthach-Skadi (Ruler) | clears (min 104.3%) |  | Nikola Tesla s2: rate:npDmgUp |
@@ -425,7 +417,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 27521 | 93020103/3 | Percival, Xu Fu, Altria Caster | clears (min 136.5%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
 | 37330 | 93030503/3 | Koyanskaya of Dark, Koyanskaya of Dark, Aesc the Rain Witch | clears (min 116.1%) |  | Aesc the Rain Witch s2: cond:gainStar |
 | 28541 | 93030601/3 | Ortlinde, Xu Fu, Altria Caster | clears (min 121.2%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
-| 37332 | 93040101/1 | Ryougi Shiki (Saber), Sessyoin Kiara (Moon Cancer), Altria Caster, Ibuki-Douji | wave 2: f1 NP gauge below 100% |  | Sessyoin Kiara (Moon Cancer) s1: buff:skillRankUp |
+| 37332 | 93040101/1 | Ryougi Shiki (Saber), Sessyoin Kiara (Moon Cancer), Altria Caster, Ibuki-Douji | clears (min 100.0%) |  |  |
 | 38109 | 93031307/3 | Cú Chulainn, William Shakespeare, Koyanskaya of Light | clears (min 140.3%) |  |  |
 | 14246 | 93031316/3 | Tezcatlipoca, Hildr, Tezcatlipoca | clears (min 105.9%) |  |  |
 | 27431 | 94093202/1 | Koyanskaya of Light, Jeanne d'Arc Alter (Berserker), Koyanskaya of Light, Oberon | clears (min 100.3%) |  |  |
@@ -465,15 +457,15 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 23476 | 94081909/1 | Thrúd, Euryale, Altria Caster, Altria Caster | clears (min 100.9%) |  |  |
 | 28911 | 94081909/1 | Koyanskaya of Dark, Ozymandias, Koyanskaya of Dark | clears (min 105.1%) |  | Ozymandias s2: rate:atkUp |
 | 23758 | 94091022/1 | Altria Caster, Altria Pendragon, Oberon | not built: quest: unsupported quest: wave 3: transform deck (ブリテン最つよ妖精騎士) |  |  |
-| 63019 | 94139105/1 | Nitocris (Alter), Phantasmoon, Phantasmoon | wave 1: wave not cleared, 37.4% HP left |  | Phantasmoon np: held:gainNp |
-| 56356 | 94139009/1 | Louhi, Phantasmoon, Oberon | wave 2: wave not cleared, 13.2% HP left |  | Phantasmoon np: held:gainNp |
+| 63019 | 94139105/1 | Nitocris (Alter), Phantasmoon, Phantasmoon | clears (min 100.1%) |  | Phantasmoon np: held:gainNp |
+| 56356 | 94139009/1 | Louhi, Phantasmoon, Oberon | clears (min 111.9%) |  | Phantasmoon np: held:gainNp |
 | 65672 | 94139009/1 | Tenochtitlan, Scáthach-Skadi, Scáthach-Skadi (Ruler), Oberon | clears (min 103.4%) |  | Tenochtitlan s2: cond:defDown |
 | 66681 | 94138609/1 | Edmond Dantès, Monte Cristo, Scáthach-Skadi (Ruler) | clears (min 100.3%) |  |  |
 | 25388 | 94087109/1 | Koyanskaya of Light, Altria Pendragon (Alter), Oberon | clears (min 213.4%) |  |  |
 | 26605 | 94090209/1 | Demon King Nobunaga, Koyanskaya of Light, Koyanskaya of Light, Oberon | clears (min 112.9%) |  |  |
 | 27633 | 94088110/1 | Mélusine, Gilgamesh, Scáthach-Skadi (Ruler) | clears (min 120.0%) |  |  |
 | 58024 | 94091610/1 | Kama (Avenger), Altria Caster, Chloe von Einzbern | clears (min 140.8%) |  | Kama (Avenger) s3: cond:powerUp |
-| 64715 | 94095710/1 | Aozaki Aoko, Tezcatlipoca, Tezcatlipoca | wave 2: f0 has no NP we model |  |  |
+| 64715 | 94095710/1 | Aozaki Aoko, Tezcatlipoca, Tezcatlipoca | clears (min 100.1%) |  |  |
 | 37387 | 94096911/1 | Altria Caster, Ibuki-Douji (Berserker), Altria Caster | clears (min 104.4%) |  |  |
 | 37419 | 94097715/1 | Sodom's Beast/Draco, Larva/Tiamat, Altria Caster | clears (min 102.7%) |  |  |
 | 37985 | 94097715/1 | Sodom's Beast/Draco, Tamamo-no-Mae, Koyanskaya of Light, Koyanskaya of Dark | clears (min 107.0%) |  |  |
@@ -485,7 +477,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 63547 | 94136714/1 | Oda Nobunaga, Oda Nobukatsu, Arash, Koyanskaya of Light, Koyanskaya of Light, Oberon | clears (min 106.6%) |  |  |
 | 63570 | 94143917/1 | Miyamoto Musashi (Berserker), Altria Caster, Altria Caster | clears (min 104.5%) |  | Miyamoto Musashi (Berserker) s2: buff:multiattack cond:powerUp |
 | 63619 | 94143917/1 | Kukulcan, Koyanskaya of Light, Koyanskaya of Light, Oberon | clears (min 125.7%) |  |  |
-| 65016 | 94143917/1 | Altria Caster, Aozaki Aoko, Altria Caster, Oberon, Arash | wave 1: f1 has no NP we model |  |  |
+| 65016 | 94143917/1 | Altria Caster, Aozaki Aoko, Altria Caster, Oberon, Arash | wave 2: wave not cleared, 0.7% HP left |  |  |
 | 90464 | 94143912/1 | Cú Chulainn, Koyanskaya of Light | clears (min 118.0%) |  |  |
 | 63659 | 94143913/1 | Valkyrie, Scáthach-Skadi (Ruler), Scáthach-Skadi (Ruler) | clears (min 139.7%) |  |  |
 | 26756 | 94088725/1 | Hephaistíon, Lady Avalon, Nitocris, Oberon | clears (min 100.0%) |  |  |
@@ -502,7 +494,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 25436 | 93000509/3 | Paracelsus von Hohenheim, Hephaistíon, Oberon | clears (min 110.7%) |  |  |
 | 37163 | 93000609/3 | Avicebron, Sakata Kintoki (Rider), Scáthach-Skadi (Ruler) | clears (min 101.8%) |  |  |
 | 54421 | 93020109/3 | Louhi, Sakata Kintoki (Rider), Oberon | clears (min 100.3%) |  |  |
-| 22563 | 93020110/3 | Durgā, Bhīma, Altria Caster | wave 3: wave not cleared, 13.1% HP left |  | Bhīma s3: trigger:attackAfterFunction; Bhīma np: func:damageNp:extra |
+| 22563 | 93020110/3 | Durgā, Bhīma, Altria Caster | clears (min 108.6%) |  | Bhīma s3: trigger:attackAfterFunction |
 | 30179 | 93020403/3 | Aesc the Rain Witch, Altria Pendragon (Santa Alter), Koyanskaya of Dark | clears (min 103.5%) |  | Aesc the Rain Witch s2: cond:gainStar |
 | 32512 | 93030603/3 | Cú Chulainn, Koyanskaya of Light, William Shakespeare | clears (min 108.1%) |  |  |
 | 47122 | 93030813/3 | Thrúd, Altria Caster, Xu Fu | clears (min 106.1%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
@@ -544,7 +536,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 26396 | 94080110/1 | Iyo, Altria Caster, Altria Caster, Oberon | clears (min 101.4%) |  |  |
 | 27295 | 94080109/1 | Habetrot, Sakata Kintoki (Rider), Altria Caster, Oberon | clears (min 102.0%) |  |  |
 | 24877 | 94083714/1 | Tezcatlipoca, Altria Caster, Lady Avalon, Jinako Carigiri | clears (min 100.2%) |  |  |
-| 12751 | 94083714/1 | Altria Caster, Chen Gong, Altria Caster, Mash Kyrielight, Oberon, Martha (Santa) | wave 2: f1 NP gauge below 100% |  |  |
+| 12751 | 94083714/1 | Altria Caster, Chen Gong, Altria Caster, Mash Kyrielight, Oberon, Martha (Santa) | clears (min 100.0%) |  |  |
 | 30251 | 94081910/1 | Vlad III, Oberon, Altria Caster, Altria Caster | clears (min 100.2%) |  |  |
 | 34217 | 94083713/1 | Gilgamesh, Oberon, Chloe von Einzbern | clears (min 100.6%) |  |  |
 | 34547 | 94083706/1 | Tawara Touta, Chloe von Einzbern, Oberon, Illyasviel von Einzbern, Katou "Black Kite" Danzo, Fuuma "Evil-wind" Kotarou | clears (min 106.1%) |  |  |
@@ -567,13 +559,13 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 60652 | 94092808/1 | Archetype: EARTH, Altria Pendragon (Archer), Oberon | clears (min 100.2%) |  | Archetype: EARTH np: held:gainNp |
 | 54485 | 94091101/1 | Nemo (Santa), Xu Fu, Altria Caster | clears (min 117.6%) |  | Nemo (Santa) s1: held:atkUp; Xu Fu s3: held:npDmgUp held:gainNp |
 | 24322 | 94091062/1 | Koyanskaya of Light, Cú Chulainn, Koyanskaya of Light | clears (min 101.6%) |  |  |
-| 55517 | 94091062/1 | Altria Caster, Eric Bloodaxe, Chen Gong, Attila the San(ta) | wave 3: f2 NP gauge below 100% |  |  |
-| 56486 | 94139105/1 | Phantasmoon, Martha (Santa), Merlin, Oberon | wave 1: wave not cleared, 29.0% HP left |  | Phantasmoon np: held:gainNp |
+| 55517 | 94091062/1 | Altria Caster, Eric Bloodaxe, Chen Gong, Attila the San(ta) | clears (min 111.2%) |  |  |
+| 56486 | 94139105/1 | Phantasmoon, Martha (Santa), Merlin, Oberon | clears (min 100.6%) |  | Phantasmoon np: held:gainNp |
 | 56375 | 94139009/1 | Ibuki-Douji (Berserker), Altria Caster, Altria Caster, Zhuge Liang (Lord El-Melloi II) | clears (min 100.9%) |  |  |
-| 56392 | 94139009/1 | Phantasmoon, Jeanne d'Arc Alter Santa Lily, Merlin, Oberon | wave 2: wave not cleared, 6.1% HP left |  |  |
+| 56392 | 94139009/1 | Phantasmoon, Jeanne d'Arc Alter Santa Lily, Merlin, Oberon | clears (min 101.8%) |  | Phantasmoon np: held:gainNp |
 | 84739 | 94139009/1 | Altria Caster, Ereshkigal, Chloe von Einzbern, Lady Avalon | clears (min 100.4%) |  | Ereshkigal np: cond:deathUp |
-| 56028 | 94139008/1 | Louhi, Phantasmoon, Oberon | wave 3: wave not cleared, 4.9% HP left |  | Phantasmoon np: held:gainNp |
-| 55884 | 94139008/1 | Baobhan Sith, Louhi, Gilgamesh, Oberon | wave 1: wave not cleared, 2.1% HP left |  | Baobhan Sith s3: func:gainHpFromTargets |
+| 56028 | 94139008/1 | Louhi, Phantasmoon, Oberon | clears (min 112.7%) |  | Phantasmoon np: held:gainNp |
+| 55884 | 94139008/1 | Baobhan Sith, Louhi, Gilgamesh, Oberon | clears (min 100.6%) |  |  |
 | 72865 | 94138650/1 | Gilgamesh, Nemo (Santa), Altria Caster | clears (min 103.5%) |  | Nemo (Santa) s1: held:atkUp |
 | 30730 | 94073811/1 | Altria Caster, Katsushika Hokusai (Saber), Altria Caster, Oberon | clears (min 104.3%) |  |  |
 | 28379 | 94069712/1 | Helena Blavatsky, Xuanzang Sanzang, Oberon | clears (min 104.0%) |  | Helena Blavatsky s2: rate:npDmgUp; Helena Blavatsky s2: held:npDmgUp |
@@ -671,7 +663,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 30410 | 93040312/3 | Monte Cristo, Mélusine, Oberon | clears (min 101.8%) |  |  |
 | 30389 | 93040312/3 | Mélusine, Gilgamesh, Oberon | clears (min 102.8%) |  |  |
 | 44819 | 93040312/3 | Koyanskaya of Dark, Don Quixote, Oberon | clears (min 101.6%) |  |  |
-| 32287 | 93040310/3 | Aesc the Rain Witch, Koyanskaya of Dark, Sessyoin Kiara (Moon Cancer) | wave 3: wave not cleared, 33.1% HP left |  | Aesc the Rain Witch s2: cond:gainStar; Sessyoin Kiara (Moon Cancer) s1: buff:skillRankUp |
+| 32287 | 93040310/3 | Aesc the Rain Witch, Koyanskaya of Dark, Sessyoin Kiara (Moon Cancer) | wave 3: wave not cleared, 23.8% HP left |  | Aesc the Rain Witch s2: cond:gainStar |
 | 49462 | 94006812/1 | Tezcatlipoca, Oberon, Cait Cú MikoCer | clears (min 102.4%) |  | Cait Cú MikoCer passive: cond:npGainUp; Cait Cú MikoCer s1: func:extendBuffturn; Cait Cú MikoCer s3: held:npDmgUp held:gainNp |
 | 49343 | 94006824/1 | Habetrot, Archetype: EARTH, Altria Caster | clears (min 103.0%) |  | Archetype: EARTH np: held:gainNp |
 | 49418 | 94006828/1 | Cú Chulainn, Paracelsus von Hohenheim, Oberon | clears (min 100.5%) |  |  |
@@ -695,7 +687,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 20091 | 94067644/1 | Koyanskaya of Light, Koyanskaya of Dark, Oberon | clears (min 118.4%) |  |  |
 | 25600 | 94067644/1 | Koyanskaya of Light, Abigail Williams, Oberon | clears (min 104.6%) |  |  |
 | 12211 | 94076311/1 | Billy the Kid, Oberon, Scáthach-Skadi (Ruler), Oberon | clears (min 100.2%) |  |  |
-| 39789 | 94076311/1 | Baobhan Sith, Scáthach-Skadi (Ruler), Elisa the Nine-Tattooed Dragon, Oberon | wave 3: wave not cleared, 0.1% HP left |  | Baobhan Sith s3: func:gainHpFromTargets; Elisa the Nine-Tattooed Dragon s1: held:npDmgUp |
+| 39789 | 94076311/1 | Baobhan Sith, Scáthach-Skadi (Ruler), Elisa the Nine-Tattooed Dragon, Oberon | clears (min 100.4%) |  | Elisa the Nine-Tattooed Dragon s1: held:npDmgUp |
 | 40684 | 94076311/1 | Chloe von Einzbern, Morgan, Altria Caster, Oberon | clears (min 105.2%) |  |  |
 | 19465 | 94076310/1 | Altria Caster, Ortlinde, Altria Caster | clears (min 107.2%) |  |  |
 | 19670 | 94077814/1 | Arash, Chen Gong, Altria Caster, Altria Caster, Oberon, Leonardo da Vinci (Ruler) | clears (min 102.4%) |  |  |
@@ -703,7 +695,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 19746 | 94077806/1 | Ibuki-Douji (Berserker), Kama, Altria Caster | clears (min 101.3%) |  |  |
 | 20475 | 94077806/1 | Ortlinde, Kama, Lady Avalon, Altria Caster | clears (min 102.2%) |  |  |
 | 14811 | 94077807/1 | Mélusine, Koyanskaya of Light, Koyanskaya of Light, Oberon | clears (min 112.0%) |  |  |
-| 11467 | 94077820/1 | Archetype: EARTH, Baobhan Sith, Oberon | clears (min 100.8%) |  | Baobhan Sith s3: func:gainHpFromTargets; Archetype: EARTH np: held:gainNp |
+| 11467 | 94077820/1 | Archetype: EARTH, Baobhan Sith, Oberon | clears (min 100.8%) |  | Archetype: EARTH np: held:gainNp |
 | 20978 | 94077820/1 | Oberon, Koyanskaya of Dark, Koyanskaya of Dark | clears (min 105.1%) |  |  |
 | 21324 | 94077820/1 | Xu Fu, Iyo, Habetrot, Altria Caster, Altria Caster, Mary Anning | clears (min 106.4%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
 | 35765 | 94077820/1 | Scáthach-Skadi (Ruler), Scáthach-Skadi (Ruler), Arash, Scáthach-Skadi, Oberon | clears (min 100.0%) |  |  |
@@ -723,7 +715,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 54059 | 94081910/1 | Altria Pendragon (Archer), Altria Caster, Altria Caster, Pope Johanna | clears (min 105.3%) |  |  |
 | 33771 | 94083713/1 | Altria Pendragon (Lancer), Penthesilea, Koyanskaya of Dark | clears (min 101.7%) |  |  |
 | 13898 | 94083706/1 | Ibuki-Douji (Berserker), Oberon, Oberon | clears (min 111.2%) |  |  |
-| 11198 | 94083706/1 | Arash, Baobhan Sith, Oberon | clears (min 101.4%) |  | Baobhan Sith s3: func:gainHpFromTargets |
+| 11198 | 94083706/1 | Arash, Baobhan Sith, Oberon | clears (min 101.4%) |  |  |
 | 11226 | 94083706/1 | Koyanskaya of Dark, Oda Nobunaga, Koyanskaya of Dark | clears (min 101.5%) |  |  |
 | 45819 | 94088910/1 | Altria Caster, Suzuka Gozen (Vacay), Scáthach-Skadi (Ruler), Oberon | clears (min 109.0%) |  |  |
 | 45827 | 94088910/1 | Taigong Wang, Kriemhild, Voyager | clears (min 104.0%) |  | Voyager np: held:gainNp |
@@ -733,12 +725,12 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 28016 | 94091072/1 | Karna (Santa), Habetrot, Scáthach-Skadi (Ruler), Oberon | clears (min 139.9%) |  |  |
 | 29740 | 94091072/1 | Ptolemaîos, Queen Medb, Oberon | clears (min 130.5%) |  |  |
 | 28165 | 94092808/1 | Ptolemaîos, Lady Avalon, Altria Caster | clears (min 100.1%) |  |  |
-| 46597 | 94092808/1 | Voyager, Scáthach-Skadi (Ruler), Amor (Caren), Scáthach-Skadi (Ruler) | clears (min 100.7%) |  | Amor (Caren) passive: cond:atkUp |
+| 46597 | 94092808/1 | Voyager, Scáthach-Skadi (Ruler), Amor (Caren), Scáthach-Skadi (Ruler) | clears (min 100.7%) |  |  |
 | 54807 | 94091101/1 | Habetrot, Suzuka Gozen (Vacay), Altria Caster | clears (min 106.9%) |  |  |
 | 56247 | 94091101/1 | Habetrot, Attila the San(ta), Altria Caster | clears (min 121.1%) |  |  |
 | 24367 | 94091062/1 | Cú Chulainn, Koyanskaya of Light, Koyanskaya of Light | clears (min 100.9%) |  |  |
 | 61491 | 94093408/1 | Voyager, Tezcatlipoca, Oberon | clears (min 101.6%) |  |  |
-| 56165 | 94139008/1 | Amor (Caren), Phantasmoon, Scáthach-Skadi (Ruler), Oberon | wave 2: wave not cleared, 35.3% HP left |  | Amor (Caren) passive: cond:atkUp |
+| 56165 | 94139008/1 | Amor (Caren), Phantasmoon, Scáthach-Skadi (Ruler), Oberon | clears (min 100.5%) |  |  |
 | 13755 | 94063912/1 | William Shakespeare, Cú Chulainn, Koyanskaya of Light | clears (min 100.6%) |  |  |
 | 14020 | 94063913/1 | Altria Caster, Fionn mac Cumhaill, Altria Caster | clears (min 106.2%) |  |  |
 | 19620 | 94065570/1 | Elisabeth Báthory, Mecha Eli-chan, Oberon | clears (min 113.8%) |  |  |
@@ -747,7 +739,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 25969 | 94069712/1 | Altria Caster, Chen Gong, Circe, Oberon | clears (min 102.9%) |  |  |
 | 27137 | 94069712/1 | Morgan, Xuanzang Sanzang, Oberon | clears (min 106.3%) |  |  |
 | 38681 | 94074711/1 | Altria Caster, Iyo, Martha (Santa), Oberon | clears (min 109.2%) |  |  |
-| 31195 | 94082614/1 | Charlemagne, Scáthach-Skadi (Ruler), Scáthach-Skadi (Ruler) | wave 2: f0 NP gauge below 100% |  |  |
+| 31195 | 94082614/1 | Charlemagne, Scáthach-Skadi (Ruler), Scáthach-Skadi (Ruler) | clears (min 127.3%) |  |  |
 | 20894 | 94087109/1 | Okita Souji Alter (Saber), Scáthach-Skadi (Ruler), Nero Claudius (Bride) | clears (min 143.7%) |  |  |
 | 38484 | 94087109/1 | Senji Muramasa, Altria Caster, Tamamo-no-Mae, Altria Caster | clears (min 108.4%) |  |  |
 | 14487 | 94088111/1 | Aesc the Rain Witch, Altria Caster, Lady Avalon, Altria Caster | clears (min 100.6%) |  | Aesc the Rain Witch s2: cond:gainStar |
@@ -785,7 +777,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 44386 | 94088720/1 | Utsumi Erice (Avenger), Altria Pendragon, Altria Caster, Oberon | clears (min 100.0%) |  |  |
 | 60201 | 94088715/1 | Nemo, Habetrot, Cnoc na Riabh Yaraändoo, Oberon | clears (min 102.1%) |  |  |
 | 42678 | 94100105/1 | Ashiya Douman, Nitocris, Mélusine | clears (min 100.0%) |  |  |
-| 30790 | 94088730/1 | Aesc the Rain Witch, Altria Caster, Oberon | wave 3: wave not cleared, 7.2% HP left |  | Aesc the Rain Witch s2: cond:gainStar |
+| 30790 | 94088730/1 | Aesc the Rain Witch, Altria Caster, Oberon | clears (min 100.6%) |  | Aesc the Rain Witch s2: cond:gainStar |
 | 46052 | 94100110/1 | Altria Caster, Ishtar, Sima Yi (Reines), Oberon | clears (min 100.9%) |  | Ishtar s2: rate:mark |
 | 39932 | 94100125/1 | Sieg, Ryougi Shiki (Assassin), Altria Caster, Altria Caster | clears (min 100.0%) |  |  |
 | 39967 | 94100125/1 | Ryougi Shiki (Assassin), Voyager, Scáthach-Skadi (Ruler), Oberon | clears (min 100.0%) |  |  |
@@ -808,7 +800,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 53801 | 93000512/3 | Katsushika Hokusai, Xu Fu, Altria Caster | clears (min 114.7%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
 | 55551 | 93000512/3 | Ereshkigal, Tezcatlipoca, Altria Pendragon (Alter) | clears (min 110.0%) |  | Ereshkigal np: cond:deathUp |
 | 23427 | 93000509/3 | Bedivere, Oberon, Archetype: EARTH | clears (min 136.4%) |  | Archetype: EARTH np: held:gainNp |
-| 47858 | 93000509/3 | Bedivere, Abigail Williams, Archetype: EARTH | wave 2: wave not cleared, 34.0% HP left |  | Archetype: EARTH np: held:gainNp |
+| 47858 | 93000509/3 | Bedivere, Abigail Williams, Archetype: EARTH | clears (min 100.4%) |  | Archetype: EARTH np: held:gainNp |
 | 25758 | 93000601/3 | Habetrot, Hephaistíon, Oberon | clears (min 120.9%) |  |  |
 | 27348 | 93000601/3 | Tezcatlipoca, Gilgamesh, Ozymandias | clears (min 115.8%) |  | Ozymandias s2: rate:atkUp |
 | 24922 | 93000610/3 | Oberon, Cú Chulainn, Taigong Wang | clears (min 111.1%) |  |  |
@@ -871,7 +863,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 46614 | 93020408/3 | Murasaki Shikibu, Altria Caster, Xu Fu | clears (min 101.2%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
 | 20250 | 93020307/3 | Aesc the Rain Witch, Altria Pendragon Alter (Rider), Koyanskaya of Dark | wave 1: f2 skill 3 is on cooldown |  | Aesc the Rain Witch s2: cond:gainStar |
 | 48118 | 93020307/3 | Archetype: EARTH, Oberon, Asagami Fujino | clears (min 102.4%) |  |  |
-| 48120 | 93020307/3 | Iyo, Abigail Williams, Archetype: EARTH | wave 2: wave not cleared, 34.1% HP left |  | Archetype: EARTH np: held:gainNp |
+| 48120 | 93020307/3 | Iyo, Abigail Williams, Archetype: EARTH | clears (min 101.4%) |  | Archetype: EARTH np: held:gainNp |
 | 21949 | 93020305/3 | Altria Caster, Ibuki-Douji (Berserker), Xu Fu | clears (min 112.7%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
 | 21963 | 93020404/3 | Oberon, Archetype: EARTH, Koyanskaya of Dark | clears (min 102.2%) |  | Archetype: EARTH np: held:gainNp |
 | 22708 | 93020405/3 | William Shakespeare, Cú Chulainn, Koyanskaya of Light | clears (min 108.8%) |  |  |
@@ -930,7 +922,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 14261 | 93031000/3 | Habetrot, Archetype: EARTH, Ashiya Douman | clears (min 107.2%) |  | Archetype: EARTH np: held:gainNp |
 | 36680 | 93031000/3 | Nitocris (Alter), Ashiya Douman, Ashiya Douman | clears (min 106.5%) |  |  |
 | 37742 | 93031000/3 | Arjuna (Alter), Voyager, Tezcatlipoca | clears (min 109.1%) |  |  |
-| 39723 | 93031000/3 | Koyanskaya of Dark, Aesc the Rain Witch, Sessyoin Kiara (Moon Cancer) | clears (min 120.1%) |  | Aesc the Rain Witch s2: cond:gainStar; Sessyoin Kiara (Moon Cancer) s1: buff:skillRankUp |
+| 39723 | 93031000/3 | Koyanskaya of Dark, Aesc the Rain Witch, Sessyoin Kiara (Moon Cancer) | clears (min 136.8%) |  | Aesc the Rain Witch s2: cond:gainStar |
 | 63567 | 93031000/3 | Archetype: EARTH, Oberon, Taigong Wang | clears (min 127.1%) |  | Archetype: EARTH np: held:gainNp |
 | 32521 | 93030711/3 | Aesc the Rain Witch, Sen-no-Rikyu, Gilgamesh | clears (min 112.2%) |  | Aesc the Rain Witch s2: cond:gainStar |
 | 32523 | 93030711/3 | Tezcatlipoca, Helena Blavatsky, Gilgamesh | clears (min 100.1%) |  | Helena Blavatsky s2: rate:npDmgUp; Helena Blavatsky s2: held:npDmgUp |
@@ -1031,7 +1023,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 32255 | 93040307/3 | Ashiya Douman, Archetype: EARTH, Ereshkigal | clears (min 100.0%) |  | Archetype: EARTH np: held:gainNp |
 | 32285 | 93040307/3 | Aesc the Rain Witch, Koyanskaya of Dark, Ereshkigal | clears (min 103.0%) |  | Aesc the Rain Witch s2: cond:gainStar |
 | 21677 | 93040206/3 | Altria Caster, Ibuki-Douji (Berserker), Xu Fu | clears (min 123.3%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
-| 32545 | 93040206/3 | Aesc the Rain Witch, Koyanskaya of Dark, Demon King Nobunaga | wave 3: wave not cleared, 0.7% HP left |  | Aesc the Rain Witch s2: cond:gainStar |
+| 32545 | 93040206/3 | Aesc the Rain Witch, Koyanskaya of Dark, Demon King Nobunaga | clears (min 104.5%) |  | Aesc the Rain Witch s2: cond:gainStar |
 | 37812 | 93040206/3 | Oberon, Leonardo da Vinci, Scáthach-Skadi | clears (min 102.0%) |  |  |
 | 50311 | 93040206/3 | Yamato Takeru, Altria Caster, Xu Fu | clears (min 109.9%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
 | 30373 | 93040309/3 | Archetype: EARTH, Bradamante, Tezcatlipoca | clears (min 101.8%) |  |  |
@@ -1067,7 +1059,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 74930 | 94066101/1 | Percival, Gilgamesh, Altria Caster | clears (min 110.3%) |  |  |
 | 78870 | 94066101/1 | Altria Caster, Mélusine, Ereshkigal | clears (min 102.5%) |  | Ereshkigal np: cond:deathUp |
 | 76957 | 94061635/1 | Xu Fu (Avenger), Aesc the Rain Witch, Taigong Wang | wave 2: wave not cleared, 39.9% HP left |  | Aesc the Rain Witch s2: cond:gainStar |
-| 39623 | 94061635/1 | Aesc the Rain Witch, Morgan, Oberon | wave 3: wave not cleared, 25.7% HP left |  | Aesc the Rain Witch s2: cond:gainStar |
+| 39623 | 94061635/1 | Aesc the Rain Witch, Morgan, Oberon | wave 3: wave not cleared, 20.4% HP left |  | Aesc the Rain Witch s2: cond:gainStar |
 | 40221 | 94061635/1 | Sodom's Beast/Draco, Morgan, Archetype: EARTH | clears (min 115.2%) |  | Archetype: EARTH np: held:gainNp |
 | 71703 | 94061635/1 | Ereshkigal, Sizuki Soujyuro, Altria Caster | wave 2: f0 NP gauge below 100% |  | Ereshkigal np: cond:deathUp |
 | 25542 | 94066102/1 | Altria Caster, Yamato Takeru, Xu Fu | clears (min 104.5%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
@@ -1101,7 +1093,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 28409 | 94072809/1 | Leonardo da Vinci, Bedivere, Altria Caster | clears (min 101.7%) |  |  |
 | 28411 | 94072809/1 | Leonardo da Vinci, Hephaistíon, Altria Caster | clears (min 102.5%) |  |  |
 | 31663 | 94072809/1 | Queen Medb, Billy the Kid, Taigong Wang, Oberon | clears (min 107.8%) |  |  |
-| 20188 | 94077814/1 | Baobhan Sith, Arash, Queen Medb, Oberon, Oberon | clears (min 100.0%) |  | Baobhan Sith s3: func:gainHpFromTargets |
+| 20188 | 94077814/1 | Baobhan Sith, Arash, Queen Medb, Oberon, Oberon | clears (min 100.0%) |  |  |
 | 20466 | 94077814/1 | Arash, Kriemhild, Altria Caster, Oberon, Oberon | clears (min 102.9%) |  |  |
 | 44536 | 94077814/1 | Ishtar, Arash, Koyanskaya of Dark, Oberon, Oberon | clears (min 102.3%) |  | Ishtar s2: rate:mark |
 | 50554 | 94077814/1 | Arash, Chloe von Einzbern, Altria Caster, Oberon, Oberon | clears (min 102.7%) |  |  |
@@ -1150,20 +1142,20 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 46822 | 94092807/1 | Voyager, Queen Medb, Oberon | clears (min 102.1%) |  | Voyager np: held:gainNp |
 | 60127 | 94092807/1 | Bradamante, Scáthach-Skadi (Ruler), Scáthach-Skadi (Ruler), Scáthach-Skadi | clears (min 112.0%) |  |  |
 | 60229 | 94092806/1 | Valkyrie, Scáthach-Skadi, Scáthach-Skadi (Ruler) | clears (min 120.8%) |  |  |
-| 29400 | 94093409/1 | Bhīma, Sakamoto Ryouma (Lancer), Altria Caster, Oberon | clears (min 103.3%) |  | Bhīma s3: trigger:attackAfterFunction; Bhīma np: func:damageNp:extra |
-| 30685 | 94093409/1 | Altria Caster, Amor (Caren), Scáthach-Skadi (Ruler), Oberon | clears (min 106.7%) |  | Amor (Caren) passive: cond:atkUp |
+| 29400 | 94093409/1 | Bhīma, Sakamoto Ryouma (Lancer), Altria Caster, Oberon | clears (min 107.9%) |  | Bhīma s3: trigger:attackAfterFunction |
+| 30685 | 94093409/1 | Altria Caster, Amor (Caren), Scáthach-Skadi (Ruler), Oberon | clears (min 106.7%) |  |  |
 | 62043 | 94093408/1 | Gilgamesh, Aesc the Rain Witch, Thomas Edison | clears (min 100.8%) |  | Aesc the Rain Witch s2: cond:gainStar |
 | 53111 | 94138604/1 | Tenochtitlan, Scáthach-Skadi (Ruler), Louhi | clears (min 108.9%) |  | Tenochtitlan s2: cond:defDown |
 | 110698 | 94138608/1 | Arash, Elisabeth Báthory (Halloween), Oberon, Koyanskaya of Light, Koyanskaya of Light | clears (min 104.7%) |  |  |
 | 55897 | 94139008/1 | Ptolemaîos, Tutankhamun, Altria Caster | clears (min 105.8%) |  |  |
 | 56154 | 94139008/1 | Gilgamesh, Arash, Koyanskaya of Light, Zhuge Liang (Lord El-Melloi II) | clears (min 134.2%) |  |  |
 | 56157 | 94139008/1 | Louhi, Scáthach-Skadi (Ruler), Oberon | clears (min 122.1%) |  |  |
-| 56168 | 94139008/1 | Ereshkigal, Phantasmoon, Oberon | clears (min 104.9%) |  | Ereshkigal np: cond:deathUp; Phantasmoon np: held:gainNp |
+| 56168 | 94139008/1 | Ereshkigal, Phantasmoon, Oberon | clears (min 106.8%) |  | Ereshkigal np: cond:deathUp; Phantasmoon np: held:gainNp |
 | 53240 | 94138650/1 | Tenochtitlan, Louhi, Archetype: EARTH | clears (min 101.9%) |  | Tenochtitlan s2: cond:defDown; Archetype: EARTH np: held:gainNp |
 | 53817 | 94138650/1 | Louhi, Abigail Williams (Santa), Tezcatlipoca | clears (min 108.5%) |  |  |
 | 56986 | 94138650/1 | Xu Fu, Durgā, Altria Caster | clears (min 119.8%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
 | 57602 | 94138650/1 | Abigail Williams (Santa), Jeanne d'Arc (Archer), Altria Caster | clears (min 100.5%) |  |  |
-| 73505 | 94139114/1 | Phantasmoon, Abigail Williams (Summer), Koyanskaya of Dark | wave 1: wave not cleared, 41.8% HP left |  | Phantasmoon np: held:gainNp |
+| 73505 | 94139114/1 | Phantasmoon, Abigail Williams (Summer), Koyanskaya of Dark | wave 1: wave not cleared, 0.2% HP left |  | Phantasmoon np: held:gainNp |
 | 84946 | 94139114/1 | Beowulf, Oberon, Florence Nightingale (Santa), Cnoc na Riabh Yaraändoo | clears (min 131.1%) |  |  |
 | 11340 | 94063912/1 | Morgan, Charlotte Corday (Caster), Koyanskaya of Light, Koyanskaya of Light | clears (min 102.1%) |  |  |
 | 14019 | 94063912/1 | William Shakespeare, Cú Chulainn, Koyanskaya of Light | clears (min 100.6%) |  |  |
@@ -1202,7 +1194,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 56644 | 94091609/1 | Xu Fu, Ibuki-Douji (Berserker), Altria Caster | clears (min 116.7%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
 | 57085 | 94091609/1 | Voyager, Queen Medb, Oberon | clears (min 101.4%) |  | Voyager np: held:gainNp |
 | 32140 | 94095803/1 | Ortlinde, Altria Caster, Elisabeth Báthory | clears (min 101.1%) |  |  |
-| 64368 | 94095806/1 | Tezcatlipoca, Aozaki Aoko, Altria Caster, Sizuki Soujyuro, Amor (Caren), Sugitani Zenjubou | clears (min 107.3%) |  | Amor (Caren) passive: cond:atkUp |
+| 64368 | 94095806/1 | Tezcatlipoca, Aozaki Aoko, Altria Caster, Sizuki Soujyuro, Amor (Caren), Sugitani Zenjubou | clears (min 107.3%) |  |  |
 | 32398 | 94095809/1 | Ibuki-Douji (Berserker), Mary Anning, Altria Caster | clears (min 103.3%) |  |  |
 | 32636 | 94095809/1 | Scáthach-Skadi (Ruler), Charlemagne, Scáthach-Skadi | clears (min 110.3%) |  |  |
 | 32841 | 94095809/1 | Ryougi Shiki (Saber), Altria Caster, Altria Caster | clears (min 121.7%) |  |  |
@@ -1245,10 +1237,10 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 32990 | 94074428/1 | Hephaistíon, Koyanskaya of Dark, Oberon, Billy the Kid | clears (min 102.5%) |  |  |
 | 12574 | 94074424/1 | Koyanskaya of Dark, Mélusine, Oberon | not built: quest: unsupported quest: wave 3 マーリン passive: buff wavestartFunction |  |  |
 | 20453 | 94088705/1 | Altria Caster, Altria Caster, Vlad III, Tamamo-no-Mae | wave 3: f2 NP gauge below 100% |  |  |
-| 21589 | 94088705/1 | Baobhan Sith, Ashiya Douman, Ashiya Douman, Oberon | clears (min 100.0%) |  | Baobhan Sith s3: func:gainHpFromTargets |
+| 21589 | 94088705/1 | Baobhan Sith, Ashiya Douman, Ashiya Douman, Oberon | clears (min 100.0%) |  |  |
 | 26420 | 94088705/1 | Altria Caster, Altria Caster, Altria Caster, Oberon | clears (min 100.0%) |  |  |
 | 27010 | 94088705/1 | Hephaistíon, Lady Avalon, Oberon | clears (min 105.2%) |  |  |
-| 30506 | 94088705/1 | Ashiya Douman, Baobhan Sith, Scáthach-Skadi (Ruler), Oberon | clears (min 100.0%) |  | Baobhan Sith s3: func:gainHpFromTargets |
+| 30506 | 94088705/1 | Ashiya Douman, Baobhan Sith, Scáthach-Skadi (Ruler), Oberon | clears (min 100.0%) |  |  |
 | 32185 | 94088725/1 | Vlad III, Ashiya Douman, Altria Caster, Oberon | clears (min 100.0%) |  |  |
 | 43567 | 94088725/1 | Brynhild, Oberon, Ashiya Douman | clears (min 100.0%) |  |  |
 | 36274 | 94088720/1 | Ashiya Douman, Siegfried, Oberon | clears (min 100.0%) |  |  |
@@ -1554,7 +1546,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 47999 | 93000514/3 | Mélusine, Oberon, Sizuki Soujyuro | clears (min 101.1%) |  |  |
 | 48000 | 93000514/3 | Aesc the Rain Witch, Oberon, Yu Mei-ren (Lancer) | clears (min 108.1%) |  | Aesc the Rain Witch s2: cond:gainStar |
 | 88062 | 93000514/3 | William Shakespeare, Solomon, Oberon | clears (min 100.3%) |  |  |
-| 28882 | 93000612/3 | Zhang Jue, Baobhan Sith, Archetype: EARTH, Jinako Carigiri | clears (min 111.9%) |  | Baobhan Sith s3: func:gainHpFromTargets |
+| 28882 | 93000612/3 | Zhang Jue, Baobhan Sith, Archetype: EARTH, Jinako Carigiri | clears (min 111.9%) |  |  |
 | 27359 | 93000609/3 | Ashiya Douman, Elisabeth Báthory (Cinderella), Oberon | clears (min 109.1%) |  |  |
 | 31406 | 93000609/3 | Paul Bunyan, Sakata Kintoki, Cnoc na Riabh Yaraändoo | clears (min 114.2%) |  |  |
 | 32713 | 93000609/3 | Sakata Kintoki (Rider), Zhuge Liang (Lord El-Melloi II), Archetype: EARTH | clears (min 101.2%) |  |  |
@@ -1603,7 +1595,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 55537 | 93000709/3 | Ereshkigal, Tezcatlipoca, Altria Pendragon | clears (min 136.6%) |  | Ereshkigal np: cond:deathUp |
 | 76408 | 93000709/3 | Tezcatlipoca, Tezcatlipoca, Altria Pendragon (Lily) | clears (min 149.9%) |  |  |
 | 78601 | 93000709/3 | Mélusine, Chloe von Einzbern, Altria Caster | clears (min 115.0%) |  |  |
-| 21783 | 93000708/3 | Sessyoin Kiara (Moon Cancer), Tamamo-no-Mae, Arash, Oberon | wave 3: wave not cleared, 16.0% HP left |  | Sessyoin Kiara (Moon Cancer) s1: buff:skillRankUp |
+| 21783 | 93000708/3 | Sessyoin Kiara (Moon Cancer), Tamamo-no-Mae, Arash, Oberon | wave 3: wave not cleared, 5.4% HP left |  |  |
 | 23647 | 93000708/3 | Oberon, Taigong Wang, Ishtar | clears (min 125.8%) |  | Ishtar s2: rate:mark |
 | 25173 | 93000708/3 | Oberon, Cú Chulainn, Ishtar | clears (min 119.8%) |  | Ishtar s2: rate:mark |
 | 32454 | 93000708/3 | Aesc the Rain Witch, Koyanskaya of Dark, Durgā | clears (min 100.0%) |  | Aesc the Rain Witch s2: cond:gainStar |
@@ -1696,7 +1688,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 39971 | 93020102/3 | Archetype: EARTH, Mary Anning, Oberon | clears (min 128.3%) |  | Archetype: EARTH np: held:gainNp |
 | 46477 | 93020102/3 | Ptolemaîos, Altria Caster, Altria Caster | clears (min 100.5%) |  |  |
 | 20331 | 93020108/3 | Aesc the Rain Witch, David, Koyanskaya of Dark | clears (min 132.9%) |  | Aesc the Rain Witch s2: cond:gainStar |
-| 21603 | 93020108/3 | Oberon, Ashiya Douman, Baobhan Sith | clears (min 104.4%) |  | Baobhan Sith s3: func:gainHpFromTargets |
+| 21603 | 93020108/3 | Oberon, Ashiya Douman, Baobhan Sith | clears (min 104.4%) |  |  |
 | 21940 | 93020108/3 | Oberon, Archetype: EARTH, Sakata Kintoki | clears (min 111.5%) |  | Archetype: EARTH np: held:gainNp |
 | 24798 | 93020108/3 | Tezcatlipoca, Tezcatlipoca, David | clears (min 120.1%) |  |  |
 | 30117 | 93020108/3 | Tezcatlipoca, David, Tezcatlipoca | clears (min 120.6%) |  |  |
@@ -1801,7 +1793,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 63794 | 93020304/3 | Tawara Touta, Tezcatlipoca, Tezcatlipoca | clears (min 103.7%) |  |  |
 | 76430 | 93020304/3 | Tezcatlipoca, Tezcatlipoca, Tawara Touta | clears (min 117.3%) |  |  |
 | 77902 | 93020304/3 | Durgā, Xu Fu, Altria Caster | clears (min 106.1%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
-| 11247 | 93020308/3 | Habetrot, Baobhan Sith, Oberon, Gray | clears (min 102.1%) |  | Baobhan Sith s3: func:gainHpFromTargets |
+| 11247 | 93020308/3 | Habetrot, Baobhan Sith, Oberon, Gray | clears (min 102.1%) |  |  |
 | 20281 | 93020308/3 | Archetype: EARTH, Astraea, Oberon | clears (min 140.5%) |  |  |
 | 20322 | 93020308/3 | Tezcatlipoca, Tezcatlipoca, Ozymandias | clears (min 105.0%) |  |  |
 | 21956 | 93020308/3 | Oberon, Archetype: EARTH, Ozymandias | clears (min 112.6%) |  | Ozymandias s2: rate:atkUp; Archetype: EARTH np: held:gainNp |
@@ -1823,7 +1815,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 21928 | 93020208/3 | Altria Caster, Ibuki-Douji (Berserker), Xu Fu | clears (min 101.0%) |  | Xu Fu s3: held:npDmgUp held:gainNp |
 | 49766 | 93020208/3 | Tezcatlipoca, Oberon, Siegfried | clears (min 102.7%) |  |  |
 | 21957 | 93020306/3 | Oberon, Archetype: EARTH, Bedivere | clears (min 111.4%) |  | Archetype: EARTH np: held:gainNp |
-| 47241 | 93020306/3 | Cú Chulainn, Abigail Williams, Oberon | wave 2: wave not cleared, 33.1% HP left |  |  |
+| 47241 | 93020306/3 | Cú Chulainn, Abigail Williams, Oberon | clears (min 100.1%) |  |  |
 | 48114 | 93020306/3 | Cú Chulainn, Hephaistíon, Oberon | clears (min 100.8%) |  |  |
 | 48115 | 93020306/3 | Aesc the Rain Witch, Koyanskaya of Dark, Beni-Enma | clears (min 100.1%) |  | Aesc the Rain Witch s2: cond:gainStar |
 | 87333 | 93020306/3 | Lord Logres, Oberon, William Shakespeare | clears (min 100.1%) |  |  |
@@ -1999,7 +1991,7 @@ Effects the compaction drops (not modelled), on the skills / NPs / passives / CE
 | 30823 | 93030311/3 | Scáthach-Skadi (Ruler), Suzuka Gozen (Vacay), Scáthach-Skadi (Ruler) | clears (min 102.8%) |  |  |
 | 31022 | 93030311/3 | Archetype: EARTH, Morgan, Oberon | clears (min 102.6%) |  | Archetype: EARTH np: held:gainNp |
 | 39931 | 93030311/3 | Gilgamesh, Tezcatlipoca, Tezcatlipoca | clears (min 102.4%) |  |  |
-| 62447 | 93030311/3 | Tezcatlipoca, Sessyoin Kiara (Moon Cancer), Tezcatlipoca | wave 3: wave not cleared, 21.4% HP left |  | Sessyoin Kiara (Moon Cancer) s1: buff:skillRankUp |
+| 62447 | 93030311/3 | Tezcatlipoca, Sessyoin Kiara (Moon Cancer), Tezcatlipoca | wave 3: wave not cleared, 11.7% HP left |  |  |
 | 21852 | 93030405/3 | Altria Caster, Mysterious Alter Ego Λ, Altria Caster | clears (min 122.0%) |  |  |
 | 46320 | 93030405/3 | Tezcatlipoca, Oberon, Cait Cú MikoCer | clears (min 103.4%) |  | Cait Cú MikoCer passive: cond:npGainUp; Cait Cú MikoCer s1: func:extendBuffturn; Cait Cú MikoCer s3: held:npDmgUp held:gainNp |
 | 48233 | 93030405/3 | Cú Chulainn, Koyanskaya of Light, Jinako Carigiri | clears (min 100.6%) |  |  |

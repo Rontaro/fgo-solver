@@ -524,6 +524,11 @@ describe('compactServant event passives', () => {
     expect(with_([ep(0, 1, [dmg(300)])]).eventPassives).toBeUndefined();
     expect(with_([ep(80001, 1, [friend])]).eventPassives).toBeUndefined();
   });
+  it('a second period after a quest takes nothing from the first, open to all (Phantasmoon, skill 940357: event 80507, +100%)', () => {
+    const p = ep(80507, 214, [dmg(1000)]);
+    p.extraPassive.push({ ...p.extraPassive[0]!, priority: 215, condQuestId: 94138900, releaseConditions: [{ condType: 'questClear' }] as never });
+    expect(with_([p]).eventPassives).toMatchObject([{ eventIds: [80507], effects: [{ kind: 'powerUp', lv: [{ value: 1000 }] }] }]);
+  });
   it('Ereshkigal: event bonuses without release conditions only', () => {
     const s = compactServant(eresh as any);
     const ids = s.eventPassives!.flatMap((p) => p.eventIds);

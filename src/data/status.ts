@@ -14,6 +14,8 @@
  */
 /** Trait of a guts buff. */
 export const GUTS = 3024;
+/** A state of skill rank up (Atlas buff skillRankUp, which has no trait of its own). */
+export const RANK_UP = -1;
 /** "Ignore Invincible" (pierceInvincible), kept as a mark: its holder's NP hurts enemies Oberon's NP made invincible. */
 export const PIERCE = 3059;
 /**
