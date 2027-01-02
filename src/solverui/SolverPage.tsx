@@ -25,7 +25,7 @@ import type { UpgradeHints } from '../solver/upgrades';
 import type { CeHint } from '../solver/ces';
 import { defaultMc, describeTurns, formatTurns, otherSwapMcs, ownedToMember, slotEnemyNames, supportMember, SUPPORT_POOL_CAP, type CeChoice } from './members';
 import { QuestPicker, type PickedQuest, type QuestPreset } from './QuestPicker';
-import { cePoolFor, dropCes, eventCeFill, withFriendCes, usualCes, eventCesFor, eventPicksFor } from './eventCes';
+import { cePoolFor, dropCes, eventCeFill, friendChoice, withFriendCes, usualCes, eventCesFor, eventPicksFor } from './eventCes';
 import { compareFound, spreadTeams } from './order';
 import { clearName } from '../catalog/catalog';
 import { friendNeed, type FriendNeed } from './friendNeed';
@@ -415,7 +415,7 @@ export function SolverPage({ load, active = true, onRoster = () => {} }: { /** G
         return svt ? [add(tab === 'roster' && o ? ownedToMember(o, svt, `r${no}`, ceOf(s), s.form, s.look) : supportMember(svt, tab === 'roster' ? `g${no}` : `l${i}-${no}`, ceOf(s), s.form, s.look))] : [];
       }) }]));
     const rosterCes = slots.flatMap((s) => ((s.kind === 'roster' || s.kind === 'list') && s.ceNo !== null ? [s.ceNo] : []));
-    const fill = withFriendCes({ roster: [], support: null, usual: usualCes(data.ces, ownedCes, rosterCes) }, data.ces);
+    const fill = friendChoice(withFriendCes({ roster: [], support: null, usual: usualCes(data.ces, ownedCes, rosterCes) }, data.ces));
     members.current = map; ceFillRef.current = fill;
     setRun({ kind: 'team', front: team.slice(0, 3).map((m) => m.key), back: team.slice(3).map((m) => m.key), mc, quest: quest.label,
       q: { id: quest.id, phase: quest.phase, label: quest.label, eventId: quest.eventId }, slotNames: [] });
