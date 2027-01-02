@@ -237,6 +237,10 @@ describe('solve: performance and cancellation', () => {
     expect(r.exhausted).toBe(false);
     expect(r.solutions.length).toBeLessThanOrEqual(2);
   });
+  it('out of time after the first pass (no support NPs): not every line was tried', () => {
+    const q = humanoidQuest([30000], [60000], [9_000_000]), two = [altK(), member(castoriaFull, 'cas')];
+    expect([run(two, mc3, q, { maxMs: 0 }), run(two, mc3, q)].map((r) => [r.exhausted, r.solutions.length])).toEqual([[false, 0], [true, 0]]);
+  });
   it('maxMs bounds the run time', () => {
     const t0 = performance.now();
     const r = run(team, mc3, hard, { maxMs: 30 });

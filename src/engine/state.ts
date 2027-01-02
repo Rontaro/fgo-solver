@@ -762,6 +762,7 @@ export function applyEffect(d: EffectDraft, e: Effect, v: LevelVal, casterKey: s
     };
     const tries = (ei: number): boolean => {
       if (e.opTraits && !hasTrait(es[ei], e.opTraits)) return false;
+      if (e.inState !== undefined && !es[ei].status?.includes(e.inState)) return false;
       const up = caster ? grantUp(caster, es[ei], e) : 0, rate = v.rate ?? e.rate;
       const { tries: n, fails = 0 } = es[ei];
       if (n === undefined) return debuffLands(es[ei], e, up, rate);

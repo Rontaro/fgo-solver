@@ -8,7 +8,7 @@
  * Bhima NP 305401: 6000 then 0 (Rate 0)/2000/3000/4000/5000 with CheckDead. Teams of Chaldea's Laplace that need them: 56165, 24787,
  * 26926, 14774, 55517, 12751, 22563.
  * Kama S3 587650: downTolerance 400 on all enemies, ckOpIndv [3012]; her NP 603702 charms at Rate 800, then damageNpStateIndividualFix 1500 against 3012
- * (team 88856). Mata Hari S2 2523550: 600, Count 1. Chaldea: Rate + chance up - (resistance + what lowers it) >= 1000.
+ * (team 88856). Mata Hari S2 2523550: 600, Count 1; charm Rate 600 on functvals [1], DEF down 200 on all, 300 more INDIVIDUALITIE 3012. Chaldea: Rate + chance up - (resistance + what lowers it) >= 1000.
  */
 import { describe, expect, it } from 'vitest';
 import chenGongRaw from '../../test/fixtures/chen-gong.json';
@@ -64,6 +64,11 @@ describe('resistance to debuffs down on enemies', () => {
   it('and for the resistance of the enemy, when it lands itself', () => {
     const tough = { ...foe(), noDebuff: true, resist: 300 } as Enemy, sure = { ...weaker(3005, 400), svals: Array(10).fill({ Rate: 5000, Value: 400, Turn: 1, Count: -1 }) };
     expect([use([[defDown()]], tough), use([[weaker(3005, 400)], [defDown()]], tough), use([[sure], [defDown()]], tough)].map(lowered)).toEqual([0, 0, 1]);
+  });
+  it('DEF down on the charmed only (Mata Hari S2: males, 60% and 60% more)', () => {
+    const on = { ...charm(600), functvals: t(1) }, more = buff('downDefence', 'enemyAll', { Value: 300 }, { vals: t(3005, 3009), script: { INDIVIDUALITIE: { id: 3012, name: '' } } });
+    const s2 = [weaker(3012, 600, 1), on, defDown(), more], of = (e: Enemy, skill = s2) => (use([skill], e).debuffs ?? []).filter((d) => d.kind === 'defDown').map((d) => d.value);
+    expect([of(foe(1e9, [1])), of(foe()), of(foe(1e9, [1]), s2.slice(1))]).toEqual([[200, 300], [200], [200]]);
   });
   it('one that works once is gone after one debuff, not after an attack (Mata Hari S2)', () => {
     expect(lowered(use([[weaker(3005, 600, 1)], [defDown(800), defDown(800)]]))).toBe(1);

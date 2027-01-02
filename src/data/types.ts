@@ -205,6 +205,8 @@ export interface Effect {
   first?: true;
   /** A debuff that counts only beside a state the same skill puts on the enemy (Abigail (Summer) S1: asleep): the state's traits, which it may be immune to. */
   beside?: number[];
+  /** A debuff only for the enemies in this state (a trait of our statuses on them), which the same skill may have put on them (Mata Hari S2: charmed). */
+  inState?: number;
   /** Counts only while its holder is of this class (Kazuradrop's passive, once she has taken the class of an enemy: ownClass). */
   asClass?: string;
   /** Skill with two outcomes (Atlas script condBranchSkillInfo): only when it is used on its caster, or on another. */

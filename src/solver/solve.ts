@@ -477,7 +477,8 @@ function solveWide(team: readonly TeamMember[], mc: CompactMC, mcLv: number, que
     : m);
   const a = solveOnce(narrow, mc, mcLv, quest, constants, opts);
   const left = opts.maxMs - (performance.now() - t0);
-  if (a.solutions.length || !a.exhausted || left <= 0) return a;
+  // No time for the full search: not every line was tried.
+  if (a.solutions.length || !a.exhausted || left <= 0) return { ...a, exhausted: a.exhausted && a.solutions.length > 0 };
   const b = solveOnce(team, mc, mcLv, quest, constants, { ...opts, maxMs: left });
   return { ...b, best: b.best && a.best && !further(b.best, a.best) ? a.best : b.best ?? a.best, stats: { ...b.stats, ms: performance.now() - t0 } };
 }
@@ -588,7 +589,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     .flatMap((e) => (e.kind === 'enemyStatus' ? e.buffTraits ?? [] : [])).filter((t) => !STATUS_TRAITS.has(t)));
   // Enemy statuses some buff of the team checks (Effect.opTraits), wherever it comes from.
   const statusChecked = new Set(team.flatMap((m) => [...kitsOf(m).flatMap((v) => [...v.skills.flatMap(skillEffects), ...(v.np?.extra ?? []), ...(v.supportNp?.extra ?? []), ...v.passives]),
-    ...(m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : [])]).concat(mc.skills.flatMap((k) => k.effects)).flatMap((e) => [...(e.opTraits ?? []), ...(e.per?.traits ?? [])])
+    ...(m.ce ? [...m.ce.effects, ...m.ce.effectsMlb] : [])]).concat(mc.skills.flatMap((k) => k.effects)).flatMap((e) => [...(e.opTraits ?? []), ...(e.per?.traits ?? []), ...(e.inState !== undefined ? [e.inState] : [])])
     // ... or some NP hits harder for (Locusta: each poison).
     .concat(kits.flatMap((v) => npsOf(v)).flatMap((np) => [...(np.state ? [np.state.trait] : []), ...(np.sum?.onEnemy ? np.sum.traits : [])]))
     .concat(kits.flatMap((v) => npsOf(v)).flatMap((np) => np.seTraits ?? []))
