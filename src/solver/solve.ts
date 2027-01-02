@@ -596,7 +596,10 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const plain = moves.filter((m) => !late(m) && !has(s, m, 'shortenSkill') && !mcUp(m));
       // It needs some charge: tried before the others' charge (which it would spend), after it, and after her own.
       const asks = moves.filter((m) => !late(m) && needy(s, m));
+      // Aozaki Touko S3: for her own NP before she gains any, or for the others' charge once she has some left.
+      const zeroes = moves.filter((m) => !late(m) && m.kind === 'skill' && !!s.front[m.slot]?.svt.skills.find((k) => k.num === m.num)?.atZero);
       o = [
+        ...zeroes,
         ...asks,
         // What makes the Mystic Code stronger comes before its skills (Abigail (Santa) S2), debuffs likelier to land before them (Mozart S3).
         ...moves.filter((m) => !late(m) && mcUp(m)),
@@ -616,6 +619,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
         ...(markChecked.has(RANK_UP) ? plain.filter((m) => ranked(s, m)) : []),
         // Dishes, after what asks for somebody hungry (Beni-Enma S3) and what she digests with (S2).
         ...(cooking ? plain.filter((m) => serves(s, m)) : []),
+        ...zeroes,
         // On cooldown now: usable only once a shorten above cut it to 0.
         ...back,
         // One that cuts cooldowns itself, back only now: what it brings back in turn.
@@ -664,7 +668,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
   // and seals; otherwise skill effects commute and the order needs no place in the memo key.
   const ranked = (s: BattleState, m: Move) => effectsOf(s, m).some((e) => e.rank);
   const cooking = team.some((m) => cooks(m.svt)), serves = (s: BattleState, m: Move) => effectsOf(s, m).some((e) => e.dish);
-  const orderMatters = hasShorten || cooking || cleansers || markChecked.has(RANK_UP) || team.some((m) => m.svt.skills.some((k) => skillEffects(k).some((e) => (e.kind === 'sealSkill' || e.kind === 'stun') && !e.deferred)));
+  const orderMatters = hasShorten || cooking || team.some((m) => m.svt.skills.some((k) => k.atZero)) || cleansers || markChecked.has(RANK_UP) || team.some((m) => m.svt.skills.some((k) => skillEffects(k).some((e) => (e.kind === 'sealSkill' || e.kind === 'stun') && !e.deferred)));
   // Stars covering every star option of the team that does something we
   // model, each used once in a turn (per servant, its costlier form): a hand
   // (or a next hand) of at least this many is as good as any larger one.
@@ -789,6 +793,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       if (u.hp !== undefined) h += `:h${u.hp}`;
       if (u.hpLeft !== undefined || u.mends || u.hpTo || u.bleeds) h += `:w${u.hpLeft ?? ''}${u.bleeds ? `b${u.bleeds.map((b) => `${b.hp}.${b.wait}`).sort().join('_')}` : ''}${u.mends ? 'm' : ''}${u.hpTo ? `${u.hpTo.hp}.${u.hpTo.wait}` : ''}`;
       if (u.points !== undefined && firesFrom(u.key, wave)) h += `:p${u.points}`;
+      if (u.atZero) h += ':z';
       if (u.fed !== undefined) h += `:f${u.fed}.${u.served ?? ''}`;
       if (u.reload) h += `:r${u.reload}.${u.reloaded}`;
       if (u.pending.length) h += `:${pendingHash(u, wave)}`;
@@ -1024,7 +1029,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     return effects.some((e) => e.target === 'ptOne' || e.branch) || sk.hp!.some((h) => h.target === 'ptOne') ? s.front.flatMap((u) => (u ? [u.key] : [])) : [undefined];
   }
   /** A demerit, or a heal that spoils a buff for low HP: never forced. */
-  const spoils = (s: BattleState, sk: Skill, effects: readonly Effect[] = sk.effects): boolean => effects.some((e) => isHarmful(e) || e.rank || e.dish) || (!!s.lowHp && givesHp(sk));
+  const spoils = (s: BattleState, sk: Skill, effects: readonly Effect[] = sk.effects): boolean => effects.some((e) => isHarmful(e) || e.rank || e.dish) || (!!s.lowHp && givesHp(sk)) || !!sk.atZero;
 
   function expand(s: BattleState, m: Move, last: boolean): Option[] {
     const out: Option[] = [];
@@ -1404,7 +1409,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
       const x = steps[i];
       const sk = x.kind === 'mc' ? mc.skills[x.num! - 1] : s.front.find((u) => u?.key === x.unit)?.svt.skills.find((k) => k.num === x.num);
       // Star effects count only when stars matter (then the step is not pure charge).
-      if (!sk || x.opt || (s.lowHp && takesHp(sk)) || !sk.effects.every((e) => (e.kind === 'gainNp' && !e.deferred && !e.byStars) || (!starsMatter && (e.kind === 'gainStar' || e.kind === 'regainStar')))) continue;
+      if (!sk || x.opt || sk.atZero || (s.lowHp && takesHp(sk)) || !sk.effects.every((e) => (e.kind === 'gainNp' && !e.deferred && !e.byStars) || (!starsMatter && (e.kind === 'gainStar' || e.kind === 'regainStar')))) continue;
       const caster = x.kind === 'mc' ? null : s.front.find((u) => u?.key === x.unit)!;
       const idx = caster ? caster.skillLv[x.num! - 1] - 1 : mcIdx;
       if (s.wave + sk.cooldown[idx] < quest.waves.length || (caster && mute(caster))) continue;
@@ -1708,7 +1713,7 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     if (x.opt) return true;
     const u = x.kind === 'mc' ? null : [...s.front, ...s.back].find((v) => v?.key === x.unit)!;
     const sk = u ? u.svt.skills.find((k) => k.num === x.num) : mc.skills[x.num! - 1];
-    return (!!s.lowHp && !!sk?.hp?.length) || !!sk?.effects.some((e) => e.deferred || isHarmful(e) || e.kind === 'cleanse' || !!e.rank || !!e.dish || e.kind === 'feed' || e.fed !== undefined || !!e.byStars || e.grow || e.kind === 'regainNp' || (starsMatter && e.kind === 'regainStar'));
+    return (!!s.lowHp && !!sk?.hp?.length) || !!sk?.atZero || !!sk?.effects.some((e) => e.deferred || isHarmful(e) || e.kind === 'cleanse' || !!e.rank || !!e.dish || e.kind === 'feed' || e.fed !== undefined || !!e.byStars || e.grow || e.kind === 'regainNp' || (starsMatter && e.kind === 'regainStar'));
   }
   /**
    * A skill that puts its target to sleep at this turn's end (Oberon S3),

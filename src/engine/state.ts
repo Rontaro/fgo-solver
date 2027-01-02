@@ -89,6 +89,8 @@ export interface Unit {
   readonly npPick?: { readonly pick: string; readonly turns: number };
   /** Points of its own gauge (CompactServant.points), up to what the top level asks. Omitted without one (a friend's support too). */
   readonly points?: number;
+  /** Its NP can be fired though its gauge is at 0% (Skill.atZero): kept as a full gauge nothing adds to, until it fires or the turn ends. */
+  readonly atZero?: true;
   /** How much it has eaten (data/meals.ts), only in a party with somebody who cooks; served: how many dishes she made, on herself. */
   readonly fed?: number;
   readonly served?: number;
@@ -574,6 +576,7 @@ function effectOn(u: Unit, e: Effect, v: LevelVal): Unit {
     const p: Pending = { e, v, wait: delay ? e.deferred.turns : 1, times: delay ? 1 : e.deferred.turns };
     return { ...u, pending: [...u.pending, p] };
   }
+  if (u.atZero && (e.kind === 'gainNp' || e.kind === 'multiplyNp' || e.kind === 'lossNp')) return u;
   if (e.kind === 'gainNp') return { ...u, gauge: charge(u.npLv, u.gauge, v.value) };
   if (e.kind === 'feed') return feed(u, v.value);
   if (e.kind === 'multiplyNp') return { ...u, gauge: charge(u.npLv, u.gauge, Math.trunc(u.gauge * v.value / 1000)) };
@@ -1030,6 +1033,20 @@ function aimAt(s: BattleState, slot: number | undefined): number | undefined {
   if (!(ei >= 0 && s.enemies[ei]!.hp > 0)) throw new Error(`enemy slot ${slot} is not alive`);
   return ei;
 }
+/** Aozaki Touko S3 (Skill.atZero; its effects: NP damage up, her NP, the others' charge). */
+function spendAll(front: Front, i: number, skill: Skill, idx: number): void {
+  const u = front[i]!, [dmg, , give] = skill.effects as [Effect, Effect, Effect], had = u.gauge, left = Math.max(0, had - skill.atZero!);
+  let x = had >= skill.atZero! ? effectOn(u, dmg, dmg.lv[idx]) : u;
+  // Between 0% and 1%: neither is sure.
+  if (left === 0) x = { ...x, gauge: 10_000, atZero: true };
+  else {
+    x = { ...x, gauge: 0 };
+    if (left >= 100) front.forEach((o, j) => { if (o && j !== i) front[j] = effectOn(o, give, give.lv[idx]); });
+  }
+  front[i] = x;
+}
+/** The unit once its NP at 0% is gone: fired, or the turn is over. */
+export const backToZero = (u: Unit): Unit => { if (!u.atZero) return u; const { atZero: _, ...rest } = u; return { ...rest, gauge: 0 }; };
 /** States of skill rank up it holds. */
 export const ranksUp = (u: Unit): number => u.buffs.reduce((n, b) => n + (b.kind === 'mark' && b.buffTraits?.includes(RANK_UP) ? 1 : 0), 0);
 /** What a skill needs (Skill.needs) and is not there. */
@@ -1073,7 +1090,8 @@ export function useSkill(state: BattleState, unitKey: string, num: 1 | 2 | 3, ta
   const rank = Math.min(ranksUp(u), Math.max(0, ...skill.effects.map((e) => e.rank ?? 0)));
   if (rank) { let n = rank; d.front[ui] = { ...d.front[ui]!, buffs: d.front[ui]!.buffs.filter((b) => !(b.buffTraits?.includes(RANK_UP) && n-- > 0)) }; }
   const dish = dishNow(u, skill);
-  for (const e of skill.effects) if ((e.rank ?? 0) <= rank && (!e.dish || e.dish === dish)) applyEffect(d, e, e.lv[idx], unitKey, targetKey, foe);
+  if (skill.atZero) spendAll(d.front, ui, skill, idx);
+  else for (const e of skill.effects) if ((e.rank ?? 0) <= rank && (!e.dish || e.dish === dish)) applyEffect(d, e, e.lv[idx], unitKey, targetKey, foe);
   // Who else cooks (two of her) goes on from there.
   if (dish) { const next = (x: Unit | null) => (x?.served === undefined ? x : { ...x, served: x.served + 1 }); d.front = d.front.map(next); d.back = d.back.map((x) => next(x)!); }
   if (opt) for (const e of skill.starOption!.effects) applyEffect(d, e, e.lv[idx], unitKey, targetKey, foe);
@@ -1218,7 +1236,7 @@ export function endTurn(state: BattleState): BattleState {
   // Star regeneration of the units on the field this turn (before buffs tick).
   let stars = state.starsNext;
   for (const u of state.front) for (const b of u?.buffs ?? []) if (b.kind === 'regainStar') stars += b.value;
-  const front: Front = state.front.map((u) => (u ? tick(regainNp(state.lowHp ? tickHp(u) : u), state.lowHp) : null));
+  const front: Front = state.front.map((u0) => { const u = u0 && backToZero(u0); return u ? tick(regainNp(state.lowHp ? tickHp(u) : u), state.lowHp) : null; });
   // Charge taken from the others (Amor S1), before any charge for the party: the least is left.
   for (const u of state.front) for (const p of u?.pending ?? []) if (p.e.deferred?.aura && p.e.kind === 'absorbNp' && p.wait <= 1) absorbNp(front, u!.key, p.v.value);
   // Buffs for everybody on the field (Miyu's NP).
@@ -1277,7 +1295,7 @@ export function hasTrait(enemy: Enemy, ts: readonly number[]): boolean {
 function absorbNp(front: Front, casterKey: string, most: number): void {
   let sum = 0;
   front.forEach((u, i) => {
-    const n = u && u.key !== casterKey ? Math.min(u.gauge, most) : 0;
+    const n = u && !u.atZero && u.key !== casterKey ? Math.min(u.gauge, most) : 0;
     if (n > 0) { sum += n; front[i] = { ...u!, gauge: u!.gauge - n }; }
   });
   const i = front.findIndex((u) => u?.key === casterKey);

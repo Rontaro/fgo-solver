@@ -1,4 +1,5 @@
 // Explicit .ts: scripts/build-data.mjs loads this file with Node directly (type stripping).
+import { atZeroOf } from './at-zero.ts';
 import { guardsOf } from './guard.ts';
 import { healedMark, healsOf, type Healing } from './heals.ts';
 import { dishOf, ifHungry, mealEffect, serves } from './meals.ts';
@@ -1923,6 +1924,8 @@ function skillsOf(raw: any[], base: ConvOpts, report?: PartDrops[]): Skill[] {
   const byNum = new Map<number, any>();
   for (const s of raw) if (!byNum.has(s.num) || s.priority > byNum.get(s.num).priority) byNum.set(s.num, s);
   return [...byNum.values()].sort((a, b) => a.num - b.num).map((s) => {
+    const zero = atZeroOf(s);
+    if (zero) return { num: s.num, cooldown: s.coolDown, ...zero };
     // Per skill: what it cannot model makes only this skill unavailable.
     const unsupported: string[] = [], restrict: string[] = [], drops: string[] = [];
     const pick = base.npTypes && npPicker(s);

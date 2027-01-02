@@ -381,6 +381,8 @@ export interface Guard {
 
 export interface Skill {
   num: 1 | 2 | 3; cooldown: number[]; effects: Effect[];
+  /** It takes so much NP from its caster, and at 0% her NP can be fired (Aozaki Touko S3, data/at-zero.ts): one of its effects or another, not all. */
+  atZero?: number;
   /** Its heals, for who gains NP from them (data/heals.ts). */
   heals?: Healing[];
   /** What it does to keep the party alive; omitted when nothing. */
