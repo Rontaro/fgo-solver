@@ -155,7 +155,7 @@ export function solveStory(q: StoryQuest, team: readonly TeamMember[], mc: Compa
       for (const from of beam) {
         if (over()) break;
         const look = (st: State, steps: Step[]) => { const p = finish(q, from, st, steps, npOrders(st.s)[0]!, true, mc, mcLv, constants); return { p, v: p.won ? 1000 : worth(q, p, per, constants, care) }; };
-        const pool: { st: State; steps: Step[]; v: number }[] = [{ st: from, steps: [], v: look(from, []).v }], seen = new Set<string>();
+        const pool: { st: State; steps: Step[]; v: number; p: Played }[] = [{ st: from, steps: [], ...look(from, []) }], seen = new Set<string>();
         let lines = pool.slice();
         while (lines.length && !over()) {
           const next: typeof pool = [];
@@ -165,15 +165,16 @@ export function solveStory(q: StoryQuest, team: readonly TeamMember[], mc: Compa
             const steps = [...l.steps, step], key = steps.map((x) => JSON.stringify(x)).sort().join();
             if (seen.has(key)) continue;
             seen.add(key);
-            next.push({ st, steps, v: look(st, steps).v });
+            next.push({ st, steps, ...look(st, steps) });
           }
           next.sort((a, b) => b.v - a.v);
           lines = next.slice(0, inner);
           pool.push(...lines);
         }
         pool.sort((a, b) => b.v - a.v);
-        for (const l of pool.slice(0, inner * 2)) for (const order of npOrders(l.st.s)) for (const big of standing(l.st.s, true).length > 1 ? [true, false] : [true]) {
-          const p = finish(q, from, l.st, l.steps, order, big, mc, mcLv, constants);
+        for (const l of pool.slice(0, inner * 2)) for (const [k, order] of npOrders(l.st.s).entries()) for (const big of standing(l.st.s, true).length > 1 ? [true, false] : [true]) {
+          // the first one has been looked at already
+          const p = k === 0 && big ? l.p : finish(q, from, l.st, l.steps, order, big, mc, mcLv, constants);
           if (p.won) {
             const s = summary([...from.turns, p.turn], p.st.deaths), k = JSON.stringify(s.turns.map((t) => t.steps));
             if (!found.has(k)) { const better = score(s) < bestScore(); found.set(k, s); if (better) opts.onSolution?.(s); }

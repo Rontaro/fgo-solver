@@ -10,7 +10,7 @@ import { compareStories, solveStory, type StoryResult, type StorySolution } from
 
 /** Passes of the beam in each round, teams that go on to it, share of the time by its end. */
 const ROUNDS: readonly { passes?: readonly [number, number]; keep: number; until: number }[] = [
-  { passes: [0, 2], keep: Infinity, until: 0.45 }, { passes: [2, 4], keep: 10, until: 0.65 }, { passes: [4, 6], keep: 4, until: 0.8 }, { passes: [6, 99], keep: 2, until: 1 },
+  { passes: [0, 1], keep: Infinity, until: 0.4 }, { passes: [1, 2], keep: 16, until: 0.5 }, { passes: [2, 4], keep: 8, until: 0.7 }, { passes: [4, 6], keep: 3, until: 0.85 }, { passes: [6, 99], keep: 2, until: 1 },
 ];
 
 export interface Tried { team: readonly TeamMember[]; r: StoryResult; best?: StorySolution }
