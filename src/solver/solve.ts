@@ -136,6 +136,8 @@ export interface SolveOptions {
   memoCap?: number;
   /** Searches of this team that ran out of time: given again, each goes on from where it stopped (what it has tried is not tried again). */
   keep?: Keep;
+  /** Several searches of one team side by side: this one goes on from every n-th end of the first turn (from i) only. `exhausted` then speaks of its part. */
+  part?: { i: number; n: number };
   /** Testing only: false turns off the bounds and dominance prunes (the memo stays). */
   prune?: boolean;
 }
@@ -1854,10 +1856,23 @@ function search(team: readonly TeamMember[], mc: CompactMC, mcLv: number, quest:
     return u.svt.skills.find((k) => k.num === x.num)!.cooldown[u.skillLv[x.num! - 1] - 1];
   }
 
+  const { i: partOf = 0, n: parts = 1 } = opts.part ?? {};
+  /**
+   * An end of the first turn that another search of the same team goes on from (SolveOptions.part). By the steps that led there:
+   * every part walks the first turn in the same order, so they all come to the same ends by the same steps.
+   */
+  function others(): boolean {
+    if (parts < 2) return false;
+    let h = 2166136261;
+    for (const c of stepsKey(cur(), -1)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    return ((h ^ h >>> 15) >>> 0) % parts !== partOf;
+  }
+
   function waveCleared(s: BattleState): void {
     if (s.wave === lastWave) { found(); return; }
     turnClears[turnClears.length - 1].set(stepsKey(cur(), -1), s);
     if (prune && (swapDelayed(s) || delayDominated(s) || idleSleeper(s) || sleeperDominated(s))) { stats.delayPrunes++; return; }
+    if (s.wave === 0 && others()) return;
     const x = nextWave(endTurn(s), quest, constants);
     if (s.wave > 0 || lastWave < 2) { path.push([]); turnNode(x); path.pop(); return; }
     // The best ends of the first turn first: as many nodes after it as in it.

@@ -275,6 +275,17 @@ describe('solve: a search that goes on from where it stopped (Keep)', () => {
     expect(Math.min(...turns.map((x) => x.flat().filter((s) => s.kind !== 'np').length))).toBe(Math.min(...whole.solutions.map((s) => s.actions)));
     if (!whole.solutions.length) expect(r.best).toEqual(whole.best);
   }, 60_000);
+  it.each([['feasible', team, 150000], ['just out of reach', wide, 200000]])('%s: three searches with a part of the first turn each are together the whole one', (_, who, hp) => {
+    const q = humanoidQuest([30000, 30000, 30000], [60000, 60000, 60000], [hp]), whole = run(who, mc3, q, { maxMs: 20_000 });
+    const parts = [0, 1, 2].map((i) => run(who, mc3, q, { maxMs: 20_000, part: { i, n: 3 } })), turns = parts.flatMap((r) => r.solutions.map((s) => s.turns));
+    expect(parts.every((r) => r.exhausted)).toBe(true);
+    const spent = (x: Solution['turns']) => x.map((t) => t.filter((s) => s.kind !== 'np').length);
+    expect(whole.solutions.filter((s) => !turns.some((x) => spent(x).every((n, i) => n <= spent(s.turns)[i]!)))).toEqual([]);
+    expect(turns.length > 0).toBe(whole.solutions.length > 0);
+    // None does all the work; one without a line goes on with the support NPs, which the whole search had no need of.
+    log('parts:', parts.map((r) => r.stats.nodes), 'nodes instead of', whole.stats.nodes);
+    if (!whole.solutions.length) for (const r of parts) expect(r.stats.nodes).toBeLessThan(whole.stats.nodes);
+  }, 60_000);
 });
 
 // --- brute-force reference -------------------------------------------------

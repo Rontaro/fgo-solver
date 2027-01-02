@@ -4,7 +4,7 @@ import type { Enemy, Quest } from '../engine/state';
 import { storyFromAtlas } from '../engine/story';
 import { altria, castoria, constants, kaleidoscope, mcCombat, member } from '../engine/test-helpers';
 import { poolSize, SolverPool, type PoolWorker } from './pool';
-import { handleMessage, type AutocompletePayload, type InMsg, type OutMsg } from './worker-handler';
+import { handleMessage, type AutocompletePayload, type InMsg, type OutMsg, type SolvePayload } from './worker-handler';
 
 const foe = { hp: 1, className: 'saber', attribute: 'earth', traits: [], tdRate: 1000 } as unknown as Enemy;
 const quest: Quest = { waves: [[foe]] };
@@ -17,7 +17,7 @@ const payload = (extra: Partial<AutocompletePayload>): AutocompletePayload => ({
   maxMs: 5000, maxPerTeam: 1000, ownKeys: [], eventId: 0, ...extra } as AutocompletePayload);
 
 /** Runs a search on n workers that live in this thread. fail: the workers that crash. */
-function run(n: number, extra: Partial<AutocompletePayload>, fail: number[] = []) {
+function run(n: number, extra: Partial<AutocompletePayload>, fail: number[] = [], whole?: SolvePayload) {
   const sent: InMsg[][] = [];
   const make = (): PoolWorker => {
     const got: InMsg[] = [], at = sent.push(got) - 1;
@@ -32,7 +32,7 @@ function run(n: number, extra: Partial<AutocompletePayload>, fail: number[] = []
     const out: OutMsg[] = [], pool = new SolverPool(make, n);
     pool.onmessage = ({ data }) => { out.push(data); if (data.type === 'done' || data.type === 'error') end({ out, sent }); };
     pool.onerror = ({ message }) => end({ out, error: message, sent });
-    pool.postMessage({ type: 'solve', id: 1, payload: payload(extra) });
+    pool.postMessage({ type: 'solve', id: 1, payload: whole ?? payload(extra) });
   });
 }
 const teamsOf = (out: OutMsg[]) => out.flatMap((m) => (m.type === 'solution' ? [m.team!.join()] : []));
@@ -63,6 +63,46 @@ describe('SolverPool', () => {
     expect(new Set(teamsOf(r.out)).size).toBe(2);
     expect(r.out.at(-1)).toMatchObject({ type: 'done', result: { exhausted: false } });
     expect((await run(2, {}, [0, 1])).error).toBe('out of memory');
+  });
+  const team = (extra: Partial<SolvePayload>): SolvePayload => ({ kind: 'team', team: [attacker(1, 10_000), attacker(2, 10_000), attacker(3, 10_000)], mc: mcCombat, mcLv: 10, constants,
+    quest: { waves: [[foe], [foe], [foe]] }, maxMs: 5000, ownKeys: [], ...extra } as SolvePayload);
+  it('one team: each worker its share of the first turn, every line once, no hints when somebody has one', async () => {
+    const lines = (out: OutMsg[]) => out.flatMap((m) => (m.type === 'solution' ? [JSON.stringify(m.solution.turns)] : []));
+    const one = await run(1, {}, [], team({})), three = await run(3, {}, [], team({}));
+    expect(lines(one.out).length).toBeGreaterThan(1);
+    // Two ends of the first turn that lead to the same place later are two lines here, when two workers have them.
+    expect(new Set(lines(three.out)).size).toBe(lines(three.out).length);
+    expect(lines(one.out).filter((x) => !lines(three.out).includes(x))).toEqual([]);
+    expect(three.sent.map((x) => x.flatMap((m) => (m.type === 'solve' ? [(m.payload as SolvePayload).part] : [])))).toEqual([0, 1, 2].map((i) => [{ i, n: 3 }]));
+    expect(three.out.at(-1)).toMatchObject({ type: 'done', result: { exhausted: true } });
+    expect(three.out.some((m) => m.type === 'hints')).toBe(false);
+  });
+  it('one team without a 3T: the hints once; with a worker that crashed, not every line was tried', async () => {
+    const hard = team({ quest: { waves: [[foe], [foe], [{ ...foe, hp: 3_000_000 }]] }, maxMs: 2000 }), r = await run(3, {}, [], hard), broken = await run(3, {}, [1], hard);
+    expect(r.out.filter((m) => m.type === 'hints')).toHaveLength(1);
+    expect(r.out.filter((m) => m.type === 'done')).toHaveLength(1);
+    expect(r.out.at(-1)).toMatchObject({ type: 'done', result: { exhausted: true, solutions: [], best: { wave: 3 }, upgrades: expect.anything() } });
+    expect(r.sent.map((x) => x.length)).toEqual([2, 1, 1]);
+    expect(broken.out.at(-1)).toMatchObject({ type: 'done', result: { exhausted: false } });
+    expect((await run(2, {}, [0, 1], hard)).error).toBe('out of memory');
+  }, 30_000);
+  it('one team: nobody waits long for a worker that has nothing when another is through with its share', async () => {
+    const workers: PoolWorker[] = [], out: OutMsg[] = [], t0 = performance.now(), stats = { ms: 10, nodes: 1, memoHits: 0 }, solution = { turns: [[{ kind: 'np', unit: 'r1' }]] };
+    await new Promise<void>((end) => {
+      const pool = new SolverPool(() => { const w: PoolWorker = { onmessage: null, onerror: null, terminate: () => {}, postMessage: () => {} }; workers.push(w); return w; }, 2);
+      pool.onmessage = ({ data }) => { out.push(data); if (data.type === 'done') end(); };
+      pool.postMessage({ type: 'solve', id: 1, payload: team({}) });
+      const say = (i: number, m: unknown) => workers[i]!.onmessage!({ data: m } as MessageEvent<OutMsg>);
+      say(1, { type: 'solution', id: 1, solution, team: ['r1@k0'] });
+      say(0, { type: 'solution', id: 1, solution });
+      say(0, { type: 'solution', id: 1, solution });
+      say(1, { type: 'solution', id: 1, solution, team: ['r1@k1'] });
+      say(0, { type: 'done', id: 1, result: { solutions: [solution], exhausted: true, best: null, stats } });
+    });
+    expect(performance.now() - t0).toBeLessThan(3000);
+    // With a CE of the user's only before there is a line without it, and no line twice.
+    expect(out.map((m) => (m.type === 'solution' ? m.team?.[0] ?? 'as it is' : m.type))).toEqual(['r1@k0', 'as it is', 'done']);
+    expect(out.at(-1)).toMatchObject({ result: { exhausted: false } });
   });
   it('how many: a core for the page, two at most on a phone', () => {
     expect(poolSize({ hardwareConcurrency: 8, userAgent: 'Windows' })).toBe(4);
