@@ -178,6 +178,7 @@ function questIndex(wars) {
           id: q.id, name: q.name, type: q.type, phases,
           ...(spot.name && { spot: spot.name }),
           ...(q.recommendLv && { lv: String(q.recommendLv) }),
+          ...(q.type === 'main' && (q.chapterSubStr || q.chapterSubId) && { sec: q.chapterSubStr || String(q.chapterSubId) }),
           openedAt: q.openedAt, closedAt: q.closedAt,
         });
       }
